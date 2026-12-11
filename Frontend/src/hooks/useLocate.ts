@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { haversineKm, IZTAPALAPA } from '../fleet/sim'
+import { isInMexico, OUTSIDE_MEXICO_MSG } from '../lib/location'
 import type { LatLngTuple } from '../types'
 
 const OPTIONS: PositionOptions = { enableHighAccuracy: true, timeout: 8000, maximumAge: 60000 }
@@ -19,6 +20,10 @@ export function useLocate(onFound: (p: LatLngTuple) => void, auto = true) {
     navigator.geolocation.getCurrentPosition(
       (g) => {
         const here: LatLngTuple = [g.coords.latitude, g.coords.longitude]
+        if (!isInMexico(here[0], here[1])) {
+          setNote(OUTSIDE_MEXICO_MSG)
+          return
+        }
         if (haversineKm(here, IZTAPALAPA) > 60) {
           setNote('Estás fuera de la zona de cobertura; usamos Iztapalapa. Mueve el pin si quieres.')
           return

@@ -54,8 +54,21 @@ export function useAddressSuggestion(street: string, setStreet: (v: string) => v
     setSuggestion(null)
   }, [suggestion, setStreet])
 
+  /** Dirección elegida de la búsqueda: se pone como texto automático y cancela consultas en curso. */
+  const applyText = useCallback(
+    (text: string) => {
+      seq.current += 1
+      autoFilled.current = text
+      setStreet(text)
+      setSuggestion(null)
+      setLoading(false)
+    },
+    [setStreet],
+  )
+
   return {
     lookup,
+    applyText,
     loading,
     /** Solo si difiere de lo que ya está escrito. */
     suggestion: suggestion && suggestion !== street.trim() ? suggestion : null,

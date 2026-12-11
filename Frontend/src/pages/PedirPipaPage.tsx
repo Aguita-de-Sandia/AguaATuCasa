@@ -7,17 +7,19 @@ import {
   Clock,
   Droplets,
   HandCoins,
-  ListChecks,
+  Home,
   Navigation,
   Route,
   Truck,
+  Users,
   Zap,
 } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { ApiError, createBidOrder, getWeather, useApi } from '../api'
+import { ApiError, createBidOrder, getWeather, updateMyLiters, useApi } from '../api'
 import { ConfirmedLocationCard, LocationFields } from '../components/client/LocationFields'
 import { PenaltyBanner } from '../components/client/PenaltyBanner'
+import { ShareEstimate } from '../components/client/ShareEstimate'
 import { StepIndicator } from '../components/client/StepIndicator'
 import { TaxBreakdown, WeatherChip } from '../components/client/TaxBreakdown'
 import { FleetMarkers } from '../components/map/FleetMarkers'
@@ -29,11 +31,19 @@ import { useFleet } from '../hooks/useFleet'
 import { useAddressSuggestion } from '../hooks/useAddressSuggestion'
 import { useLocate } from '../hooks/useLocate'
 import { mxn } from '../lib/format'
-import { composeAddress, isAddressValid, type ConfirmedLocation } from '../lib/location'
+import {
+  composeAddress,
+  isAddressValid,
+  MAX_STREET,
+  isInMexico,
+  OUTSIDE_MEXICO_MSG,
+  type ConfirmedLocation,
+} from '../lib/location'
 import { clientBlockedMessage } from '../lib/penalties'
-import type { FleetTruck, LatLngTuple, Order, Quote, QuotesResponse, TooSmallQuote, Weather } from '../types'
+import type { AddressResult, FleetTruck, LatLngTuple, Order, Quote, QuotesResponse, TooSmallQuote, Weather } from '../types'
 
 const LITER_CHIPS = [1000, 2500, 5000, 10000]
+const GROUP_CHIPS = [5000, 10000, 15000, 20000]
 const STEPS = ['Ubicación', 'Litros', 'Pipa y precio', 'Confirmar']
 
 function median(nums: number[]): number {
@@ -95,13 +105,80 @@ function slotsFor(day: Date, workHours: string | undefined): string[] {
   return out
 }
 
+/** Chips + campo numérico de litros (usado para "mis litros" y "litros del grupo"). */
+function LitersInput({
+  id,
+  label,
+  value,
+  chips,
+  onChange,
+  hint,
+}: {
+  id: string
+  label: string
+  value: number
+  chips: number[]
+  onChange: (n: number) => void
+  hint?: string
+}) {
+  return (
+    <div>
+      <span className="etiqueta text-ink-muted" id={`${id}-label`}>
+        {label}
+      </span>
+      <div className="mt-2 grid grid-cols-4 gap-2" role="group" aria-labelledby={`${id}-label`}>
+        {chips.map((n) => (
+          <button
+            key={n}
+            type="button"
+            onClick={() => onChange(n)}
+            aria-pressed={value === n}
+            className={`min-h-11 rounded-xl px-2 py-3 text-sm font-bold transition ${
+              value === n
+                ? 'bg-turquesa-600 text-white'
+                : 'bg-surface-sunken text-ink-muted ring-1 ring-line hover:bg-azul-cielo-100'
+            }`}
+          >
+            {n.toLocaleString('es-MX')}
+          </button>
+        ))}
+      </div>
+      <label htmlFor={id} className="mt-3 block etiqueta text-ink-muted">
+        Otra cantidad
+      </label>
+      <div className="relative mt-1">
+        <input
+          id={id}
+          type="number"
+          min={100}
+          step={100}
+          inputMode="numeric"
+          value={value || ''}
+          onChange={(e) => onChange(Math.max(0, Number(e.target.value) || 0))}
+          aria-describedby={hint ? `${id}-hint` : undefined}
+          className="w-full rounded-xl border border-line-strong bg-surface-raised py-2.5 pr-10 pl-3 text-lg font-extrabold"
+        />
+        <span className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-sm font-bold text-ink-subtle">
+          L
+        </span>
+      </div>
+      {hint && (
+        <p id={`${id}-hint`} className="mt-1.5 nota text-ink-subtle">
+          {hint}
+        </p>
+      )}
+    </div>
+  )
+}
+
 const PRIMARY =
   'inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-xl bg-turquesa-600 px-4 py-3 text-sm font-bold text-white hover:bg-turquesa-700 active:bg-turquesa-800 disabled:opacity-50'
 
 // ---------------------------------------------------------------- página
 
 /**
- * Pedir pipa en 4 pasos: Ubicación (se confirma) → Litros → Pipa y precio → Confirmar.
+ * Pedir pipa en 4 pasos: Ubicación (se confirma) → Litros (solo o con vecinos) → Pipa y precio →
+ * Confirmar (pagar el precio de la pipa o proponer el mío).
  * No se manda nada al servidor hasta el último paso; mover el pin obliga a confirmar otra vez.
  */
 export function PedirPipaPage() {
@@ -116,31 +193,32 @@ export function PedirPipaPage() {
   const [loc, setLoc] = useState<ConfirmedLocation | null>(null)
   const [focus, setFocus] = useState<{ lat: number; lng: number; seq: number } | null>(null)
   const focusSeq = useRef(0)
+  const [outsideNote, setOutsideNote] = useState<string | null>(null)
 
   const [step, setStep] = useState(0)
   const [collapsed, setCollapsed] = useState(false)
 
-  const [liters, setLiters] = useState(2500)
+  // Paso 2: ¿para quién? Solo el hogar, o compartida (cada hogar paga su parte)
+  const [shared, setShared] = useState(false)
+  const [liters, setLiters] = useState(2500) // los míos (o todos, si es solo para mi casa)
+  const [groupLiters, setGroupLiters] = useState(10000) // total con vecinos
+  const totalLiters = shared ? Math.max(liters, groupLiters) : liters
   const [quotes, setQuotes] = useState<Quote[]>([])
   const [tooSmall, setTooSmall] = useState<TooSmallQuote[]>([])
   const [loadingQuotes, setLoadingQuotes] = useState(false)
   const [quotesError, setQuotesError] = useState<string | null>(null)
   const [selectedId, setSelectedId] = useState<number | null>(null)
 
-  // Paso 3: elegir pipa o proponer precio (estilo DiDi)
-  const [mode, setMode] = useState<'listed' | 'offer'>('listed')
+  // Paso 4: confirmar; ¿cuánto quieres pagar? El precio de la pipa o el mío (estilo DiDi)
+  const [chosen, setChosen] = useState<Quote | null>(null)
+  const [payChoice, setPayChoice] = useState<'listed' | 'offer'>('listed')
   const [offerInput, setOfferInput] = useState('')
   const [offerError, setOfferError] = useState<string | null>(null)
   const [minSuggested, setMinSuggested] = useState<number | null>(null)
   const [offering, setOffering] = useState(false)
-
-  // Paso 4: confirmar
-  const [chosen, setChosen] = useState<Quote | null>(null)
-  const [offerAmount, setOfferAmount] = useState<number | null>(null)
   const [when, setWhen] = useState<'asap' | 'later'>('asap')
   const [dayIdx, setDayIdx] = useState(0)
   const [slot, setSlot] = useState('')
-  const [maxBudget, setMaxBudget] = useState('')
   const [submitting, setSubmitting] = useState(false)
   const [submitError, setSubmitError] = useState<string | null>(null)
 
@@ -153,16 +231,30 @@ export function PedirPipaPage() {
     setFocus({ lat, lng, seq: focusSeq.current })
   }
 
-  const { lookup, loading: loadingAddress, suggestion, useSuggestion } = useAddressSuggestion(street, setStreet)
+  const { lookup, applyText, loading: loadingAddress, suggestion, useSuggestion } = useAddressSuggestion(street, setStreet)
 
   /** Pin movido a mano (toque o arrastre): se completa la dirección de ese punto. */
   function movePin(p: LatLngTuple) {
+    setOutsideNote(null)
     setPos(p)
     lookup(p[0], p[1])
   }
 
+  /** Dirección elegida del buscador: mueve el pin y completa la calle; aún hay que confirmar. */
+  function pickAddress(r: AddressResult) {
+    if (!isInMexico(r.lat, r.lng)) {
+      setOutsideNote(OUTSIDE_MEXICO_MSG)
+      return
+    }
+    setOutsideNote(null)
+    setPos([r.lat, r.lng])
+    focusOn(r.lat, r.lng)
+    applyText(r.label.slice(0, MAX_STREET))
+  }
+
   const { note: geoNote, locate } = useLocate((here) => {
     if (loc) return
+    setOutsideNote(null)
     setPos(here)
     focusOn(here[0], here[1])
     lookup(here[0], here[1])
@@ -178,7 +270,7 @@ export function PedirPipaPage() {
       if (showSpinner) setLoadingQuotes(true)
       try {
         const res = await request<QuotesResponse>(
-          `/api/quotes?lat=${locLat.toFixed(6)}&lng=${locLng.toFixed(6)}&liters=${Math.max(1, Math.round(liters))}&include_too_small=1`,
+          `/api/quotes?lat=${locLat.toFixed(6)}&lng=${locLng.toFixed(6)}&liters=${Math.max(1, Math.round(totalLiters))}&include_too_small=1`,
         )
         if (cancelled) return
         syncServerClock(res.server_time)
@@ -198,7 +290,7 @@ export function PedirPipaPage() {
       window.clearTimeout(t)
       window.clearInterval(iv)
     }
-  }, [request, locLat, locLng, liters])
+  }, [request, locLat, locLng, totalLiters])
 
   useEffect(() => {
     let cancelled = false
@@ -218,10 +310,15 @@ export function PedirPipaPage() {
   const cheapest = quotes.length ? Math.min(...quotes.map((q) => q.total)) : 0
   const medianTotal = median(quotes.map((q) => q.total))
   const offerValue = Number(offerInput) || 0
+  /** Lo que me toca de un monto del grupo (proporcional a mis litros). */
+  const partOf = (total: number) => (shared && totalLiters > 0 ? (total * liters) / totalLiters : total)
 
   const liveChosen = chosen ? (quotes.find((q) => q.provider_id === chosen.provider_id) ?? chosen) : null
   const chosenTruck: FleetTruck | undefined = chosen ? trucks.find((t) => t.id === chosen.provider_id) : undefined
-  const isOfferTarget = liveChosen === null && offerAmount !== null
+  // Con pipa elegida se puede pagar su precio o proponer el mío; sin pipa elegida solo se propone.
+  const isOffer = payChoice === 'offer' || liveChosen === null
+  const counterOffer = isOffer && liveChosen !== null && offerValue > 0 && offerValue < liveChosen.total
+  const sendsBid = isOffer && offerValue > 0 && (liveChosen === null || offerValue < liveChosen.total)
 
   const days = useMemo(() => nextDays(), [])
   const slots = useMemo(
@@ -242,7 +339,6 @@ export function PedirPipaPage() {
   function changeLocation() {
     setLoc(null)
     setChosen(null)
-    setOfferAmount(null)
     setSelectedId(null)
     setQuotes([])
     setTooSmall([])
@@ -263,7 +359,10 @@ export function PedirPipaPage() {
 
   function startConfirm(q: Quote) {
     setChosen(q)
-    setOfferAmount(null)
+    setPayChoice('listed')
+    setOfferInput('')
+    setOfferError(null)
+    setMinSuggested(null)
     setWhen('asap')
     setDayIdx(0)
     setSlot('')
@@ -272,14 +371,12 @@ export function PedirPipaPage() {
     setStep(3)
   }
 
-  function startOfferConfirm() {
-    if (!(offerValue > 0)) {
-      setOfferError('Escribe cuánto quieres pagar por el total.')
-      return
-    }
+  /** Sin elegir una pipa: se propone un precio y las pipas cercanas responden. */
+  function startOffer() {
     setChosen(null)
-    setOfferAmount(Math.round(offerValue * 100) / 100)
+    setPayChoice('offer')
     setOfferError(null)
+    setMinSuggested(null)
     setWhen('asap')
     setDayIdx(0)
     setSlot('')
@@ -287,7 +384,33 @@ export function PedirPipaPage() {
     setStep(3)
   }
 
+  /** Cambia el total de litros (p. ej. a lo que carga una pipa) cuidando que alcance con los míos. */
+  function setTotal(n: number) {
+    if (shared) {
+      setGroupLiters(n)
+      setLiters((m) => Math.min(m, n))
+    } else {
+      setLiters(n)
+    }
+  }
+
   // ---- envío (solo con la ubicación confirmada)
+
+  /** Pedido creado: si es compartido, mis litros quedan como los míos y se invita a los vecinos. */
+  async function finish(order: Order) {
+    if (shared) {
+      if (liters < totalLiters) {
+        try {
+          await updateMyLiters(request, order.id, Math.round(liters))
+        } catch {
+          // se puede ajustar luego en "¿Cuántos litros necesitas?" del pedido
+        }
+      }
+      navigate(`/pedido/${order.id}`, { state: { invite: true } })
+    } else {
+      navigate(`/pedido/${order.id}`)
+    }
+  }
 
   async function sendOffer(amount: number, scheduledAt?: string) {
     if (!loc) return
@@ -296,14 +419,14 @@ export function PedirPipaPage() {
     setMinSuggested(null)
     try {
       const order = await createBidOrder(request, {
-        liters: Math.round(liters),
+        liters: Math.round(totalLiters),
         lat: loc.lat,
         lng: loc.lng,
         address: loc.address,
         offer_total: Math.round(amount * 100) / 100,
         scheduled_at: scheduledAt,
       })
-      navigate(`/pedido/${order.id}`)
+      await finish(order)
     } catch (err) {
       if (err instanceof ApiError && err.code === 'offer_too_low') {
         const min = Number(err.details?.min_suggested)
@@ -334,48 +457,39 @@ export function PedirPipaPage() {
       scheduledAt = toIsoLocal(d)
     }
     setSubmitError(null)
-    // Oferta propia desde el paso anterior
-    if (isOfferTarget && offerAmount !== null) {
+    // Precio propio (estilo DiDi): menos que el de la pipa, o sin pipa elegida. Se manda como
+    // oferta a las pipas cercanas; aceptan o contraofertan y tú eliges.
+    if (sendsBid) {
       setSubmitting(true)
-      await sendOffer(offerAmount, scheduledAt || undefined)
+      await sendOffer(offerValue, scheduledAt || undefined)
       setSubmitting(false)
       return
     }
     if (!liveChosen) return
-    // El cliente escribió menos de lo que cobra la pipa: se manda como oferta (estilo DiDi)
-    // a esta pipa y a las cercanas; aceptan o contraofertan y él elige.
-    const myPrice = Number(maxBudget)
-    if (myPrice > 0 && myPrice < liveChosen.total) {
-      setSubmitting(true)
-      await sendOffer(myPrice, scheduledAt || undefined)
-      setSubmitting(false)
-      return
-    }
     setSubmitting(true)
     try {
       const order = await request<Order>('/api/orders/direct', {
         method: 'POST',
         body: {
           provider_id: liveChosen.provider_id,
-          liters: Math.round(liters),
+          liters: Math.round(totalLiters),
           lat: loc.lat,
           lng: loc.lng,
           address: loc.address,
           scheduled_at: scheduledAt || undefined,
-          max_budget: maxBudget ? Number(maxBudget) : undefined,
         },
       })
-      navigate(`/pedido/${order.id}`)
+      await finish(order)
     } catch (err) {
       setSubmitError(clientBlockedMessage(err) ?? (err instanceof Error ? err.message : 'No se pudo crear el pedido.'))
       setSubmitting(false)
     }
   }
 
-  const counterOffer = liveChosen !== null && Number(maxBudget) > 0 && Number(maxBudget) < liveChosen.total
   const busy = submitting || offering
 
   // ---- pie con la acción principal de cada paso
+  const groupTooSmall = shared && groupLiters < liters
   let footer: React.ReactNode = null
   if (step === 0) {
     footer = (
@@ -391,18 +505,18 @@ export function PedirPipaPage() {
     )
   } else if (step === 1) {
     footer = (
-      <button type="button" disabled={liters < 100} onClick={() => setStep(2)} className={PRIMARY}>
-        Continuar con {liters.toLocaleString('es-MX')} L
+      <button
+        type="button"
+        disabled={liters < 100 || groupTooSmall}
+        onClick={() => setStep(2)}
+        className={PRIMARY}
+      >
+        {shared
+          ? `Continuar · tus ${liters.toLocaleString('es-MX')} L de ${totalLiters.toLocaleString('es-MX')} L`
+          : `Continuar con ${liters.toLocaleString('es-MX')} L`}
       </button>
     )
-  } else if (step === 2 && mode === 'offer') {
-    footer = (
-      <button type="button" disabled={!(offerValue > 0) || liters < 100} onClick={startOfferConfirm} className={PRIMARY}>
-        <HandCoins className="h-4 w-4" aria-hidden />
-        {offerValue > 0 ? `Continuar con $${mxn(offerValue)}` : 'Escribe tu precio'}
-      </button>
-    )
-  } else if (step === 2 && mode === 'listed') {
+  } else if (step === 2) {
     const sel = quotes.find((q) => q.provider_id === selectedId)
     footer = (
       <button type="button" disabled={!sel} onClick={() => sel && startConfirm(sel)} className={PRIMARY}>
@@ -411,6 +525,7 @@ export function PedirPipaPage() {
       </button>
     )
   } else if (step === 3) {
+    const needsPrice = isOffer && !(offerValue > 0)
     footer = (
       <>
         {submitError && (
@@ -418,28 +533,28 @@ export function PedirPipaPage() {
             {submitError}
           </p>
         )}
-        <button type="button" disabled={busy} onClick={() => void handleConfirm()} className={PRIMARY}>
-          <Navigation className="h-4 w-4" aria-hidden />
-          {isOfferTarget && offerAmount !== null
-            ? busy
-              ? 'Enviando oferta...'
-              : `Ofertar $${mxn(offerAmount)}`
-            : counterOffer
+        <button type="button" disabled={busy || needsPrice} onClick={() => void handleConfirm()} className={PRIMARY}>
+          {sendsBid ? <HandCoins className="h-4 w-4" aria-hidden /> : <Navigation className="h-4 w-4" aria-hidden />}
+          {needsPrice
+            ? 'Escribe tu precio'
+            : sendsBid
               ? busy
                 ? 'Enviando oferta...'
-                : `Ofertar $${mxn(Number(maxBudget))}`
+                : `Ofertar $${mxn(offerValue)}`
               : busy
                 ? 'Creando pedido...'
                 : `Pedir pipa · $${mxn(liveChosen?.total ?? 0)}`}
         </button>
         <p className="mt-1.5 nota text-ink-subtle">
-          No se cobra nada ahora: invitas a tus vecinos y el pago se hace hasta que el grupo junta el total.
+          {shared
+            ? 'No se cobra nada ahora. Al pedir te damos un link de WhatsApp para invitar a tus vecinos; nadie paga hasta que el grupo junta el total.'
+            : 'No se cobra nada ahora: pagas hasta que la pipa acepta y tú confirmas el precio final.'}
         </p>
       </>
     )
   }
 
-  const stepTitle = ['¿Dónde te entregamos?', '¿Cuántos litros?', 'Elige tu pipa o tu precio', 'Revisa y pide'][step]
+  const stepTitle = ['¿Dónde te entregamos?', '¿Cuántos litros?', 'Elige tu pipa', 'Revisa y pide'][step]
 
   return (
     <div className="flex h-full min-h-0 w-full flex-col overflow-hidden lg:flex-row">
@@ -448,7 +563,13 @@ export function PedirPipaPage() {
         className={`isolate min-h-32 lg:h-auto lg:flex-1 ${collapsed ? 'flex-1' : 'h-[40dvh] shrink-0'}`}
       >
         <MapBase center={pos} zoom={14} label="Mapa de pipas disponibles">
-          <PinLayer pos={pos} onMove={movePin} draggable={!loc} focus={focus} />
+          <PinLayer
+            pos={pos}
+            onMove={movePin}
+            onOutside={() => setOutsideNote(OUTSIDE_MEXICO_MSG)}
+            draggable={!loc}
+            focus={focus}
+          />
           <FleetMarkers trucks={trucks} selectedId={selectedId} onSelect={setSelectedId} />
         </MapBase>
       </div>
@@ -509,64 +630,99 @@ export function PedirPipaPage() {
                   loadingAddress={loadingAddress}
                   suggestion={suggestion}
                   onUseSuggestion={useSuggestion}
-                  note={geoNote}
+                  note={outsideNote ?? geoNote}
+                  bias={{ lat: pos[0], lng: pos[1] }}
+                  onPickResult={pickAddress}
                 />
               </>
             )}
 
             {/* ---------------------------------------------- 2. Litros */}
             {step === 1 && (
-              <div>
-                <span className="etiqueta text-ink-muted" id="pedir-litros-label">
-                  Litros que necesitas
-                </span>
-                <div className="mt-2 grid grid-cols-4 gap-2" role="group" aria-labelledby="pedir-litros-label">
-                  {LITER_CHIPS.map((n) => (
-                    <button
-                      key={n}
-                      type="button"
-                      onClick={() => setLiters(n)}
-                      aria-pressed={liters === n}
-                      className={`min-h-11 rounded-xl px-2 py-3 text-sm font-bold transition ${
-                        liters === n
-                          ? 'bg-turquesa-600 text-white'
-                          : 'bg-surface-sunken text-ink-muted ring-1 ring-line hover:bg-azul-cielo-100'
-                      }`}
-                    >
-                      {n.toLocaleString('es-MX')}
-                    </button>
-                  ))}
-                </div>
-                <label htmlFor="pedir-litros" className="mt-3 block etiqueta text-ink-muted">
-                  Otra cantidad
-                </label>
-                <div className="relative mt-1">
-                  <input
-                    id="pedir-litros"
-                    type="number"
-                    min={100}
-                    step={100}
-                    inputMode="numeric"
-                    value={liters || ''}
-                    onChange={(e) => setLiters(Math.max(0, Number(e.target.value) || 0))}
-                    className="w-full rounded-xl border border-line-strong bg-surface-raised py-2.5 pr-10 pl-3 text-lg font-extrabold"
-                  />
-                  <span className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-sm font-bold text-ink-subtle">
-                    L
-                  </span>
-                </div>
-                <p className="mt-2 nota text-ink-subtle">
-                  Cada pipa carga una cantidad distinta: en el siguiente paso verás cuáles alcanzan para tu pedido.
-                  Si tus vecinos se suman, cada hogar paga solo su parte.
-                </p>
-              </div>
+              <>
+                <fieldset>
+                  <legend className="etiqueta text-ink-muted">¿Para quién es la pipa?</legend>
+                  <div className="mt-2 grid gap-2 sm:grid-cols-2 lg:grid-cols-1 xl:grid-cols-2" role="radiogroup" aria-label="¿Para quién es la pipa?">
+                    {(
+                      [
+                        [false, 'Solo para mi casa', 'Pides los litros de tu hogar y pagas todo.', Home],
+                        [true, 'La compartimos con vecinos', 'Cada hogar pone sus litros y paga solo su parte.', Users],
+                      ] as const
+                    ).map(([val, title, desc, Icon]) => (
+                      <button
+                        key={title}
+                        type="button"
+                        role="radio"
+                        aria-checked={shared === val}
+                        onClick={() => setShared(val)}
+                        className={`flex min-h-11 items-start gap-2.5 rounded-2xl border p-3 text-left transition ${
+                          shared === val
+                            ? 'border-turquesa-600 bg-turquesa-100/60 ring-2 ring-turquesa-600/20'
+                            : 'border-line bg-surface-raised hover:bg-surface-sunken'
+                        }`}
+                      >
+                        <Icon className="mt-0.5 h-5 w-5 shrink-0 text-turquesa-600" aria-hidden />
+                        <span className="min-w-0">
+                          <span className="block text-sm font-extrabold text-ink">{title}</span>
+                          <span className="block nota text-ink-subtle">{desc}</span>
+                        </span>
+                      </button>
+                    ))}
+                  </div>
+                </fieldset>
+
+                <LitersInput
+                  id="pedir-litros"
+                  label={shared ? '¿Cuántos litros quieres tú?' : 'Litros que necesitas'}
+                  value={liters}
+                  chips={LITER_CHIPS}
+                  onChange={setLiters}
+                  hint={
+                    shared
+                      ? undefined
+                      : 'Cada pipa carga una cantidad distinta: en el siguiente paso verás cuáles alcanzan para tu pedido.'
+                  }
+                />
+
+                {shared && (
+                  <>
+                    <LitersInput
+                      id="pedir-litros-grupo"
+                      label="¿Cuántos litros en total calculas con tus vecinos?"
+                      value={groupLiters}
+                      chips={GROUP_CHIPS}
+                      onChange={setGroupLiters}
+                      hint="Suma los litros de todos los hogares, contigo. Por ejemplo, 4 hogares × 2,500 L = 10,000 L."
+                    />
+                    {groupTooSmall && (
+                      <p role="alert" className="rounded-xl border border-error/30 bg-error/10 px-3 py-2 text-xs font-semibold text-error">
+                        El total del grupo no puede ser menor que tus litros.
+                      </p>
+                    )}
+                    {!groupTooSmall && (
+                      <ShareEstimate total={cheapest} myLiters={liters} groupLiters={totalLiters} />
+                    )}
+                    <p className="nota text-ink-subtle">
+                      {cheapest > 0
+                        ? 'Calculado con la pipa más barata de hoy; el precio final depende de la que elijas.'
+                        : 'En cuanto haya precios te mostramos tu parte aproximada.'}{' '}
+                      Después de pedir te damos un link de WhatsApp para invitar a tus vecinos. Nadie paga hasta que el
+                      grupo junta el total.
+                    </p>
+                  </>
+                )}
+              </>
             )}
 
             {/* ---------------------------------------------- 3. Pipa y precio */}
             {step === 2 && (
               <>
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <p className="text-sm font-bold text-ink">{liters.toLocaleString('es-MX')} L</p>
+                  <p className="text-sm font-bold text-ink">
+                    {shared
+                      ? `${totalLiters.toLocaleString('es-MX')} L en total · tus ${liters.toLocaleString('es-MX')} L`
+                      : `${liters.toLocaleString('es-MX')} L`}
+                  </p>
                   <button
                     type="button"
                     onClick={() => setStep(1)}
@@ -577,105 +733,7 @@ export function PedirPipaPage() {
                   <WeatherChip weather={weather ?? undefined} label={weather ? weather.label : undefined} />
                 </div>
 
-                <div
-                  role="radiogroup"
-                  aria-label="Cómo quieres pedir"
-                  className="grid grid-cols-2 gap-1 rounded-xl border border-line bg-surface-sunken p-1"
-                >
-                  {(
-                    [
-                      ['listed', 'Elegir una pipa', ListChecks],
-                      ['offer', 'Propón tu precio', HandCoins],
-                    ] as const
-                  ).map(([m, label, Icon]) => (
-                    <button
-                      key={m}
-                      type="button"
-                      role="radio"
-                      aria-checked={mode === m}
-                      onClick={() => setMode(m)}
-                      className={`inline-flex min-h-11 items-center justify-center gap-1.5 rounded-lg px-2 py-2 text-xs font-bold transition ${
-                        mode === m ? 'bg-surface-raised text-turquesa-700 shadow-2xs' : 'text-ink-muted hover:text-ink'
-                      }`}
-                    >
-                      <Icon className="h-4 w-4" aria-hidden />
-                      {label}
-                    </button>
-                  ))}
-                </div>
-
-                {mode === 'offer' && (
-                  <div className="space-y-2.5 rounded-2xl border border-turquesa-400/40 bg-turquesa-100/40 p-3">
-                    <label htmlFor="pedir-oferta" className="etiqueta text-ink-muted">
-                      ¿Cuánto quieres pagar por {liters.toLocaleString('es-MX')} L? (total, IVA incluido)
-                    </label>
-                    <div className="relative">
-                      <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 font-bold text-ink-subtle">
-                        $
-                      </span>
-                      <input
-                        id="pedir-oferta"
-                        type="number"
-                        min={1}
-                        step={10}
-                        inputMode="decimal"
-                        value={offerInput}
-                        onChange={(e) => {
-                          setOfferInput(e.target.value)
-                          setOfferError(null)
-                          setMinSuggested(null)
-                        }}
-                        placeholder={medianTotal ? String(Math.round(medianTotal)) : 'Tu oferta'}
-                        aria-describedby="pedir-oferta-ayuda"
-                        className="w-full rounded-xl border border-line-strong bg-surface-raised py-2.5 pr-3 pl-7 text-lg font-extrabold"
-                      />
-                    </div>
-                    <div id="pedir-oferta-ayuda" aria-live="polite" className="space-y-1.5 text-xs text-ink-muted">
-                      {quotes.length > 0 ? (
-                        <div className="flex flex-wrap items-center gap-1.5">
-                          <span>Precios de hoy:</span>
-                          <button
-                            type="button"
-                            onClick={() => setOfferInput(String(Math.ceil(cheapest)))}
-                            className="inline-flex min-h-11 items-center rounded-full bg-surface-raised px-3 py-1 font-bold text-ink ring-1 ring-line hover:bg-azul-cielo-100"
-                          >
-                            Más barata ${mxn(cheapest)}
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => setOfferInput(String(Math.ceil(medianTotal)))}
-                            className="inline-flex min-h-11 items-center rounded-full bg-surface-raised px-3 py-1 font-bold text-ink ring-1 ring-line hover:bg-azul-cielo-100"
-                          >
-                            Mediana ${mxn(medianTotal)}
-                          </button>
-                        </div>
-                      ) : (
-                        <p>Aún no hay precios de referencia para estos litros.</p>
-                      )}
-                      {cheapest > 0 && offerValue > 0 && offerValue < cheapest * 0.5 && (
-                        <p className="rounded-lg bg-error/10 px-2.5 py-1.5 font-semibold text-error">
-                          Es una oferta muy baja: casi seguro ninguna pipa la tomará.
-                        </p>
-                      )}
-                      {cheapest > 0 && offerValue >= cheapest * 0.5 && offerValue < cheapest * 0.8 && (
-                        <p className="rounded-lg bg-ambar-50 px-2.5 py-1.5 font-semibold text-ink ring-1 ring-ambar-500/40">
-                          Está por debajo de lo normal: puede que pocas pipas acepten o te contraofertarán.
-                        </p>
-                      )}
-                    </div>
-                    {offerError && (
-                      <div role="alert" className="rounded-xl border border-error/30 bg-error/10 px-3 py-2 text-xs font-semibold text-error">
-                        <p>{offerError}</p>
-                      </div>
-                    )}
-                    <p className="nota text-ink-subtle">
-                      Las pipas cercanas aceptan tu precio o te contraofertan; tú eliges la que más te convenga. No se
-                      cobra nada hasta que el grupo junta el total.
-                    </p>
-                  </div>
-                )}
-
-                {mode === 'listed' && (
+                {(
                   <div>
                     <h2 className="etiqueta text-ink-muted">
                       Pipas cerca de ti{quotes.length > 0 && ` (${quotes.length})`}
@@ -691,10 +749,10 @@ export function PedirPipaPage() {
                     {!loadingQuotes && !quotesError && quotes.length === 0 && (
                       <p className="mt-2 rounded-xl bg-surface-sunken px-3 py-3 text-sm text-ink-muted">
                         {tooSmall.length > 0
-                          ? `Ninguna pipa carga ${liters.toLocaleString('es-MX')} L. La más grande disponible carga ${Math.max(
+                          ? `Ninguna pipa carga ${totalLiters.toLocaleString('es-MX')} L. La más grande disponible carga ${Math.max(
                               ...tooSmall.map((s) => s.capacity_l),
                             ).toLocaleString('es-MX')} L; pide esa cantidad o menos.`
-                          : `Ninguna pipa activa tiene capacidad para ${liters.toLocaleString('es-MX')} L ahora mismo. Prueba con menos litros.`}
+                          : `Ninguna pipa activa tiene capacidad para ${totalLiters.toLocaleString('es-MX')} L ahora mismo. Prueba con menos litros.`}
                       </p>
                     )}
                     <ul className="mt-2 space-y-2">
@@ -722,7 +780,12 @@ export function PedirPipaPage() {
                                       {q.driver} · {q.plate}
                                     </p>
                                   </div>
-                                  <p className="cifra-md text-ink">${mxn(q.total)}</p>
+                                  <div className="shrink-0 text-right">
+                                    <p className="cifra-md text-ink">${mxn(q.total)}</p>
+                                    {shared && (
+                                      <p className="nota font-bold text-turquesa-700">Tu parte ≈ ${mxn(partOf(q.total))}</p>
+                                    )}
+                                  </div>
                                 </div>
                                 <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1">
                                   <ProviderReputation
@@ -767,6 +830,14 @@ export function PedirPipaPage() {
                         )
                       })}
                     </ul>
+                    <button
+                      type="button"
+                      onClick={startOffer}
+                      className="mt-3 inline-flex min-h-11 w-full items-center justify-center gap-1.5 rounded-xl border border-turquesa-600 px-3 py-2 text-sm font-bold text-turquesa-700 hover:bg-turquesa-100"
+                    >
+                      <HandCoins className="h-4 w-4" aria-hidden />
+                      {quotes.length > 0 ? '¿Prefieres proponer tu precio?' : 'Proponer mi precio'}
+                    </button>
                     {tooSmall.length > 0 && (
                       <div className="mt-4">
                         <h3 className="etiqueta text-ink-subtle">Pipas muy chicas para tu pedido</h3>
@@ -786,11 +857,11 @@ export function PedirPipaPage() {
                               </div>
                               <p className="mt-1 text-xs font-semibold text-ink-muted">
                                 Solo carga {s.capacity_l.toLocaleString('es-MX')} L — no alcanza para tus{' '}
-                                {liters.toLocaleString('es-MX')} L
+                                {totalLiters.toLocaleString('es-MX')} L
                               </p>
                               <button
                                 type="button"
-                                onClick={() => setLiters(s.capacity_l)}
+                                onClick={() => setTotal(s.capacity_l)}
                                 className="mt-2 min-h-11 rounded-lg border border-turquesa-600 px-3 py-1 text-left text-xs font-bold text-turquesa-700 hover:bg-turquesa-100"
                               >
                                 Pedir {s.capacity_l.toLocaleString('es-MX')} L con esta pipa
@@ -806,7 +877,7 @@ export function PedirPipaPage() {
             )}
 
             {/* ---------------------------------------------- 4. Confirmar */}
-            {step === 3 && (liveChosen || isOfferTarget) && (
+            {step === 3 && (
               <>
                 <div className="rounded-2xl border border-line bg-surface p-3">
                   {liveChosen ? (
@@ -818,7 +889,10 @@ export function PedirPipaPage() {
                             {liveChosen.driver} · {liveChosen.plate}
                           </p>
                         </div>
-                        <p className="cifra-md text-ink">${mxn(liveChosen.total)}</p>
+                        <div className="shrink-0 text-right">
+                          <p className="cifra-md text-ink">${mxn(liveChosen.total)}</p>
+                          <p className="nota text-ink-subtle">precio de la pipa</p>
+                        </div>
                       </div>
                       <div className="mt-1.5 flex flex-wrap items-center gap-2">
                         <ProviderReputation
@@ -839,17 +913,39 @@ export function PedirPipaPage() {
                       )}
                     </>
                   ) : (
-                    <div className="flex items-start justify-between gap-2">
-                      <div className="min-w-0">
-                        <p className="text-sm font-extrabold text-ink">Tu oferta</p>
-                        <p className="nota text-ink-subtle">Las pipas cercanas la aceptan o te contraofertan.</p>
-                      </div>
-                      <p className="cifra-md text-ink">${mxn(offerAmount ?? 0)}</p>
+                    <div className="min-w-0">
+                      <p className="text-sm font-extrabold text-ink">Sin elegir pipa</p>
+                      <p className="nota text-ink-subtle">Las pipas cercanas aceptan tu precio o te contraofertan.</p>
                     </div>
                   )}
-                  <p className="mt-2 break-words border-t border-line pt-2 nota text-ink-subtle">
-                    {liters.toLocaleString('es-MX')} L · {loc?.address}
-                  </p>
+                  <dl className="mt-2 space-y-0.5 border-t border-line pt-2 text-xs text-ink-muted">
+                    {shared ? (
+                      <>
+                        <div className="flex justify-between gap-2">
+                          <dt>Tus litros</dt>
+                          <dd className="font-bold text-ink">{liters.toLocaleString('es-MX')} L</dd>
+                        </div>
+                        <div className="flex justify-between gap-2">
+                          <dt>Total del grupo</dt>
+                          <dd className="font-bold text-ink">{totalLiters.toLocaleString('es-MX')} L</dd>
+                        </div>
+                        {(liveChosen || offerValue > 0) && (
+                          <div className="flex justify-between gap-2">
+                            <dt>Tu parte aprox.</dt>
+                            <dd className="font-bold text-turquesa-700">
+                              ≈ ${mxn(partOf(sendsBid ? offerValue : (liveChosen?.total ?? 0)))}
+                            </dd>
+                          </div>
+                        )}
+                      </>
+                    ) : (
+                      <div className="flex justify-between gap-2">
+                        <dt>Litros</dt>
+                        <dd className="font-bold text-ink">{liters.toLocaleString('es-MX')} L</dd>
+                      </div>
+                    )}
+                    <div className="break-words pt-0.5 nota text-ink-subtle">{loc?.address}</div>
+                  </dl>
                 </div>
 
                 <fieldset>
@@ -925,28 +1021,123 @@ export function PedirPipaPage() {
                   </div>
                 )}
 
-                {liveChosen && (
-                  <div>
-                    <label htmlFor="pedir-tope" className="etiqueta text-ink-muted">
-                      ¿Cuánto quieres pagar? (opcional)
-                    </label>
-                    <input
-                      id="pedir-tope"
-                      type="number"
-                      min={0}
-                      value={maxBudget}
-                      onChange={(e) => setMaxBudget(e.target.value)}
-                      placeholder={`Precio de la pipa: $${mxn(liveChosen.total)}`}
-                      className="mt-1 min-h-11 w-full rounded-xl border border-line-strong bg-surface-raised px-3 py-2.5"
-                    />
-                    {counterOffer && (
-                      <p className="mt-1.5 nota text-turquesa-700">
-                        Mandaremos tu oferta de ${mxn(Number(maxBudget))} a {liveChosen.name} y a otras pipas
-                        cercanas. Pueden aceptarla o proponerte otro precio, y tú eliges.
-                      </p>
-                    )}
-                  </div>
-                )}
+                {/* ¿Cuánto quieres pagar? El precio de la pipa o el mío */}
+                <fieldset>
+                  <legend className="etiqueta text-ink-muted">¿Cuánto quieres pagar?</legend>
+                  {liveChosen && (
+                    <div className="mt-1 grid gap-2" role="radiogroup" aria-label="¿Cuánto quieres pagar?">
+                      {(
+                        [
+                          ['listed', `Pagar el precio de la pipa: $${mxn(liveChosen.total)}`, Truck,
+                            shared
+                              ? `Tu parte aprox. $${mxn(partOf(liveChosen.total))} de $${mxn(liveChosen.total)}. Se confirma sin regatear.`
+                              : 'Sin regatear: la pipa lo acepta y listo.'],
+                          ['offer', 'Proponer mi precio', HandCoins,
+                            'Ofrece menos y las pipas aceptan o contraofertan; tú eliges.'],
+                        ] as const
+                      ).map(([val, title, Icon, desc]) => (
+                        <button
+                          key={val}
+                          type="button"
+                          role="radio"
+                          aria-checked={payChoice === val}
+                          onClick={() => {
+                            setPayChoice(val)
+                            setOfferError(null)
+                          }}
+                          className={`flex min-h-11 items-start gap-2.5 rounded-2xl border p-3 text-left transition ${
+                            payChoice === val
+                              ? 'border-turquesa-600 bg-turquesa-100/60 ring-2 ring-turquesa-600/20'
+                              : 'border-line bg-surface-raised hover:bg-surface-sunken'
+                          }`}
+                        >
+                          <Icon className="mt-0.5 h-5 w-5 shrink-0 text-turquesa-600" aria-hidden />
+                          <span className="min-w-0">
+                            <span className="block text-sm font-extrabold text-ink">{title}</span>
+                            <span className="block nota text-ink-subtle">{desc}</span>
+                          </span>
+                        </button>
+                      ))}
+                    </div>
+                  )}
+
+                  {isOffer && (
+                    <div className="mt-2 space-y-2.5 rounded-2xl border border-turquesa-400/40 bg-turquesa-100/40 p-3">
+                      <label htmlFor="pedir-oferta" className="etiqueta text-ink-muted">
+                        {shared
+                          ? `¿Cuánto pagaría el grupo en total por ${totalLiters.toLocaleString('es-MX')} L? (IVA incluido)`
+                          : `¿Cuánto quieres pagar por ${totalLiters.toLocaleString('es-MX')} L? (total, IVA incluido)`}
+                      </label>
+                      <div className="relative">
+                        <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 font-bold text-ink-subtle">
+                          $
+                        </span>
+                        <input
+                          id="pedir-oferta"
+                          type="number"
+                          min={1}
+                          step={10}
+                          inputMode="decimal"
+                          value={offerInput}
+                          onChange={(e) => {
+                            setOfferInput(e.target.value)
+                            setOfferError(null)
+                            setMinSuggested(null)
+                          }}
+                          placeholder={liveChosen ? String(Math.round(liveChosen.total * 0.9)) : medianTotal ? String(Math.round(medianTotal)) : 'Tu oferta'}
+                          aria-describedby="pedir-oferta-ayuda"
+                          className="w-full rounded-xl border border-line-strong bg-surface-raised py-2.5 pr-3 pl-7 text-lg font-extrabold"
+                        />
+                      </div>
+                      <div id="pedir-oferta-ayuda" aria-live="polite" className="space-y-1.5 text-xs text-ink-muted">
+                        <p>
+                          Si ofreces menos, las pipas pueden aceptar o contraofertar; en 3 min el agente te aconseja.
+                        </p>
+                        {quotes.length > 0 && (
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span>Precios de hoy:</span>
+                            <button
+                              type="button"
+                              onClick={() => setOfferInput(String(Math.ceil(cheapest)))}
+                              className="inline-flex min-h-11 items-center rounded-full bg-surface-raised px-3 py-1 font-bold text-ink ring-1 ring-line hover:bg-azul-cielo-100"
+                            >
+                              Más barata ${mxn(cheapest)}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setOfferInput(String(Math.ceil(medianTotal)))}
+                              className="inline-flex min-h-11 items-center rounded-full bg-surface-raised px-3 py-1 font-bold text-ink ring-1 ring-line hover:bg-azul-cielo-100"
+                            >
+                              Mediana ${mxn(medianTotal)}
+                            </button>
+                          </div>
+                        )}
+                        {shared && offerValue > 0 && (
+                          <p className="font-bold text-turquesa-700">Tu parte con ese precio: ≈ ${mxn(partOf(offerValue))}</p>
+                        )}
+                        {counterOffer && liveChosen && (
+                          <p className="text-turquesa-700">
+                            Mandaremos tu oferta de ${mxn(offerValue)} a {liveChosen.name} y a otras pipas cercanas.
+                            Pueden aceptarla o proponerte otro precio, y tú eliges.
+                          </p>
+                        )}
+                        {liveChosen && offerValue >= liveChosen.total && (
+                          <p>Es igual o mayor al precio de la pipa: pagarás ${mxn(liveChosen.total)}.</p>
+                        )}
+                        {cheapest > 0 && offerValue > 0 && offerValue < cheapest * 0.5 && (
+                          <p className="rounded-lg bg-error/10 px-2.5 py-1.5 font-semibold text-error">
+                            Es una oferta muy baja: casi seguro ninguna pipa la tomará.
+                          </p>
+                        )}
+                        {cheapest > 0 && offerValue >= cheapest * 0.5 && offerValue < cheapest * 0.8 && (
+                          <p className="rounded-lg bg-ambar-50 px-2.5 py-1.5 font-semibold text-ink ring-1 ring-ambar-500/40">
+                            Está por debajo de lo normal: puede que pocas pipas acepten o te contraofertarán.
+                          </p>
+                        )}
+                      </div>
+                    </div>
+                  )}
+                </fieldset>
 
                 {offerError && (
                   <p role="alert" className="rounded-xl border border-error/30 bg-error/10 px-3 py-2 text-xs font-semibold text-error">
@@ -955,12 +1146,7 @@ export function PedirPipaPage() {
                       <button
                         type="button"
                         onClick={() => {
-                          if (isOfferTarget) {
-                            setOfferAmount(minSuggested)
-                            setOfferInput(String(Math.ceil(minSuggested)))
-                          } else {
-                            setMaxBudget(String(minSuggested))
-                          }
+                          setOfferInput(String(Math.ceil(minSuggested)))
                           setOfferError(null)
                           setMinSuggested(null)
                         }}

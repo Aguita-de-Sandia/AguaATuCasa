@@ -97,6 +97,9 @@ def _provision(uid):
 @pytest.fixture()
 def client(db_url):
     _reset(db_url)
+    from services import settlement_service
+
+    settlement_service.reset_sweep_cache()
     import app as app_module
 
     os.environ.pop("GEMINI_API_KEY", None)  # load_dotenv() de app.py puede traerla del .env

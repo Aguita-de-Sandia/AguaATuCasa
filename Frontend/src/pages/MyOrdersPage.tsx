@@ -1,9 +1,8 @@
-import { ArrowRight, Bot, Droplets, MapPin, PlusCircle } from 'lucide-react'
+import { ArrowRight, Droplets, MapPin, PlusCircle } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useApi } from '../api'
 import { StatusBadge } from '../components/StatusBadge'
-import { useAppAuth } from '../context/authState'
 
 interface MyOrderItem {
   id: number
@@ -73,7 +72,6 @@ function OrderRow({ o }: { o: MyOrderItem }) {
 /** Lista de pedidos donde participa mi hogar (GET /api/orders/mine). */
 export function MyOrdersPage() {
   const { request } = useApi()
-  const { user } = useAppAuth()
   const [orders, setOrders] = useState<MyOrderItem[] | null>(null)
   const [error, setError] = useState<string | null>(null)
 
@@ -111,15 +109,6 @@ export function MyOrdersPage() {
             <PlusCircle className="h-4 w-4" aria-hidden />
             Pedir pipa
           </Link>
-          {user?.role === 'solicitante' && (
-            <Link
-              to="/pedido/nuevo"
-              className="inline-flex min-h-11 items-center gap-1.5 rounded-xl border border-line-strong bg-surface-raised px-4 py-2.5 text-sm font-bold text-ink-muted hover:bg-surface-sunken"
-            >
-              <Bot className="h-4 w-4" aria-hidden />
-              Con el agente
-            </Link>
-          )}
         </div>
       </div>
 

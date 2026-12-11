@@ -13,6 +13,7 @@ Bloqueo: una liquidación 'pendiente' con due_at vencido suspende a la pipa por 
 cotizaciones ni solicitudes y no puede ofertar ni aceptar pedidos nuevos). 'reportada' no bloquea.
 """
 
+import time
 from datetime import datetime, timedelta
 from decimal import Decimal
 
@@ -127,15 +128,35 @@ def _close_week(conn, prov, ws: datetime, we: datetime, now_ts: float) -> int:
     return 1
 
 
+SWEEP_EVERY_S = 300           # el barrido global corre a lo más cada 5 min por proceso
+_last_sweep: tuple | None = None   # (semana en curso, instante real del último barrido)
+
+
+def reset_sweep_cache() -> None:
+    global _last_sweep
+    _last_sweep = None
+
+
 def sweep(conn, now_ts: float) -> None:
-    """Cierra las semanas de todas las pipas que lo necesitan (barato: solo las que no están al día)."""
+    """Cierra las semanas de todas las pipas que lo necesitan (barato: solo las que no están al día).
+
+    Se llama en cada cotización/solicitud, pero solo hay trabajo real cuando cambia la semana o una
+    pipa nueva llega con semanas por cerrar; por eso se limita a una vez cada SWEEP_EVERY_S por
+    proceso (y siempre que cambie la semana en curso). Las rutas de una sola pipa (ganancias,
+    liquidaciones, suspension) siguen cerrando sus semanas al instante con close_weeks.
+    """
+    global _last_sweep
     cur_start = _week_start(now_ts)
+    mono = time.monotonic()
+    if _last_sweep and _last_sweep[0] == cur_start and mono - _last_sweep[1] < SWEEP_EVERY_S:
+        return
     rows = conn.execute(
         "SELECT id FROM providers WHERE settlements_closed_until IS NULL OR settlements_closed_until < %s",
         (cur_start,),
     ).fetchall()
     for r in rows:
         close_weeks(conn, r["id"], now_ts)
+    _last_sweep = (cur_start, mono)
 
 
 # ---------------------------------------------------------------- suspensión

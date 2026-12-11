@@ -1,18 +1,28 @@
-import type { ReactNode } from 'react'
+import { lazy, Suspense, type ReactNode } from 'react'
 import { HashRouter, Navigate, Route, Routes, useLocation } from 'react-router-dom'
 import { SsoCallback } from './components/auth/SsoCallback'
 import { Layout } from './components/Layout'
 import { AppAuthProvider } from './context/AuthContext'
 import { getHomePathForSide, rememberNext, takeNext, useAppAuth } from './context/authState'
-import { JoinOrderPage } from './pages/JoinOrderPage'
-import { MyOrdersPage } from './pages/MyOrdersPage'
-import { LoginPage } from './pages/LoginPage'
-import { NewOrderPage } from './pages/NewOrderPage'
-import { OnboardingPage } from './pages/OnboardingPage'
-import { PedirPipaPage } from './pages/PedirPipaPage'
-import { OrderDetailPage } from './pages/OrderDetailPage'
-import { ProviderApp } from './provider/ProviderApp'
 import type { Side } from './types'
+
+// Cada pantalla se baja solo cuando se visita (los exports son nombrados, de ahí el .then).
+const LoginPage = lazy(() => import('./pages/LoginPage').then((m) => ({ default: m.LoginPage })))
+const OnboardingPage = lazy(() => import('./pages/OnboardingPage').then((m) => ({ default: m.OnboardingPage })))
+const PedirPipaPage = lazy(() => import('./pages/PedirPipaPage').then((m) => ({ default: m.PedirPipaPage })))
+const MyOrdersPage = lazy(() => import('./pages/MyOrdersPage').then((m) => ({ default: m.MyOrdersPage })))
+const OrderDetailPage = lazy(() => import('./pages/OrderDetailPage').then((m) => ({ default: m.OrderDetailPage })))
+const JoinOrderPage = lazy(() => import('./pages/JoinOrderPage').then((m) => ({ default: m.JoinOrderPage })))
+const ProviderApp = lazy(() => import('./provider/ProviderApp').then((m) => ({ default: m.ProviderApp })))
+
+/** Esqueleto ligero mientras se baja el código de una pantalla. */
+function PageSkeleton() {
+  return (
+    <div role="status" aria-label="Cargando" className="flex h-full min-h-[40vh] w-full items-center justify-center bg-surface">
+      <div className="h-10 w-10 animate-spin rounded-full border-4 border-line border-t-turquesa-600" />
+    </div>
+  )
+}
 
 function FullScreenMessage({ children }: { children: ReactNode }) {
   return (
@@ -79,6 +89,7 @@ export default function App() {
   return (
     <AppAuthProvider>
       <HashRouter>
+        <Suspense fallback={<PageSkeleton />}>
         <Routes>
           <Route path="/login" element={<LoginPage />} />
           <Route path="/sso-callback" element={<SsoCallback />} />
@@ -101,7 +112,7 @@ export default function App() {
             }
           >
             <Route path="/pedir" element={<PedirPipaPage />} />
-            <Route path="/pedido/nuevo" element={<NewOrderPage />} />
+            <Route path="/pedido/nuevo" element={<Navigate to="/pedir" replace />} />
             <Route path="/mis-pedidos" element={<MyOrdersPage />} />
             <Route path="/pedido/:id" element={<OrderDetailPage />} />
             <Route path="/unirse/:code" element={<JoinOrderPage />} />
@@ -119,6 +130,7 @@ export default function App() {
 
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
+        </Suspense>
       </HashRouter>
     </AppAuthProvider>
   )

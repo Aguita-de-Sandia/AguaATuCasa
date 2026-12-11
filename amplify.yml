@@ -26,3 +26,18 @@ applications:
         paths:
           - node_modules/**/*
           - .pnpm-store/**/*
+    # Cabeceras HTTP (Amplify Hosting). Los archivos de /assets llevan hash en el nombre: se cachean
+    # un año; index.html y el resto se revalidan siempre para que un deploy nuevo se vea al instante.
+    customHeaders:
+      - pattern: '/assets/**'
+        headers:
+          - key: Cache-Control
+            value: 'public, max-age=31536000, immutable'
+      - pattern: '/index.html'
+        headers:
+          - key: Cache-Control
+            value: 'no-cache'
+      - pattern: '/*.svg'
+        headers:
+          - key: Cache-Control
+            value: 'public, max-age=86400'

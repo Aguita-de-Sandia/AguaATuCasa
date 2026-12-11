@@ -1,5 +1,6 @@
 import { Show, UserButton } from '@clerk/react'
-import { Bot, ClipboardList, MapPin, type LucideIcon } from 'lucide-react'
+import { ClipboardList, MapPin, type LucideIcon } from 'lucide-react'
+import { Suspense } from 'react'
 import { Link, NavLink, Outlet, useLocation } from 'react-router-dom'
 import { useAppAuth } from '../context/authState'
 import { Logo } from './Logo'
@@ -8,8 +9,15 @@ import { SideSwitcher } from './SideSwitcher'
 const NAV_ITEMS: { to: string; label: string; short: string; icon: LucideIcon }[] = [
   { to: '/pedir', label: 'Pedir pipa', short: 'Pedir', icon: MapPin },
   { to: '/mis-pedidos', label: 'Mis pedidos', short: 'Pedidos', icon: ClipboardList },
-  { to: '/pedido/nuevo', label: 'Pedido con el agente', short: 'Agente', icon: Bot },
 ]
+
+function RouteFallback() {
+  return (
+    <div role="status" aria-label="Cargando" className="flex min-h-[40vh] items-center justify-center">
+      <div className="h-8 w-8 animate-spin rounded-full border-4 border-line border-t-turquesa-600" />
+    </div>
+  )
+}
 
 /**
  * Shell del CLIENTE: cabecera compacta, navegación lateral (escritorio) o inferior
@@ -82,10 +90,14 @@ export function Layout() {
 
       <main className={fullBleed ? 'min-h-0 min-w-0' : 'min-h-0 min-w-0 overflow-x-hidden overflow-y-auto overscroll-contain'}>
         {fullBleed ? (
-          <Outlet />
+          <Suspense fallback={<RouteFallback />}>
+            <Outlet />
+          </Suspense>
         ) : (
           <div className="mx-auto w-full min-w-0 max-w-5xl px-4 py-4 md:px-6 md:py-6">
+            <Suspense fallback={<RouteFallback />}>
             <Outlet />
+          </Suspense>
           </div>
         )}
       </main>

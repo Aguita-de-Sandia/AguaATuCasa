@@ -1,11 +1,11 @@
-"""Geocodificación inversa del punto de entrega (Nominatim, con caché). Requiere sesión."""
+"""Geocodificación del punto de entrega: inversa (Nominatim) y búsqueda al escribir (Photon). Requiere sesión."""
 
 from flask import Blueprint, jsonify, request
 
 from api.fleet import _coord
 from core.auth import require_user
 from core.errors import ApiError
-from services import geocode_service
+from services import geocode_search_service, geocode_service
 
 bp = Blueprint("geocode", __name__)
 
@@ -19,3 +19,20 @@ def reverse_geocode():
     if found is None:
         raise ApiError(404, "not_found", "No encontramos una dirección para ese punto")
     return jsonify(found)
+
+
+def _opt_coord(name: str, lo: float, hi: float):
+    raw = request.args.get(name)
+    return None if raw in (None, "") else _coord(raw, name, lo, hi)
+
+
+@bp.get("/api/geocode/search")
+@require_user
+def search_geocode():
+    """Sugerencias de direcciones mexicanas para el autocompletado (lat/lng sesgan el resultado)."""
+    q = request.args.get("q", "")
+    lat = _opt_coord("lat", -90, 90)
+    lng = _opt_coord("lng", -180, 180)
+    if (lat is None) != (lng is None):
+        lat = lng = None
+    return jsonify(geocode_search_service.search(q, lat, lng))

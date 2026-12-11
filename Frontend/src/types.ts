@@ -346,6 +346,19 @@ export interface ReverseAddress {
   postcode: string
 }
 
+/** Sugerencia de dirección mexicana (GET /api/geocode/search). */
+export interface AddressResult {
+  label: string
+  street: string
+  number: string
+  neighborhood: string
+  borough: string
+  state: string
+  postcode: string
+  lat: number
+  lng: number
+}
+
 export interface Taxes {
   water: number
   service: number

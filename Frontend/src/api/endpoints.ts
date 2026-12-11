@@ -1,4 +1,5 @@
 import type {
+  AddressResult,
   BankAccount,
   BankAccountInput,
   BidsResponse,
@@ -42,6 +43,16 @@ export function getWeather(request: Request, lat: number, lng: number) {
 /** Dirección del punto (geocodificación inversa). 404 si no hay resultado. */
 export function reverseGeocode(request: Request, lat: number, lng: number) {
   return request<ReverseAddress>(`/api/geocode/reverse?lat=${lat.toFixed(6)}&lng=${lng.toFixed(6)}`)
+}
+
+/** Sugerencias de direcciones mexicanas al escribir; lat/lng (centro del mapa) las acercan. */
+export function searchAddresses(request: Request, q: string, bias?: { lat: number; lng: number }) {
+  const params = new URLSearchParams({ q })
+  if (bias) {
+    params.set('lat', bias.lat.toFixed(4))
+    params.set('lng', bias.lng.toFixed(4))
+  }
+  return request<AddressResult[]>(`/api/geocode/search?${params.toString()}`)
 }
 
 /** Crea un pedido con oferta propia (mode = 'bid'). */

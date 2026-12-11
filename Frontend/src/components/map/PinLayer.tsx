@@ -1,6 +1,7 @@
 import L from 'leaflet'
 import { useEffect } from 'react'
 import { Marker, useMap, useMapEvents } from 'react-leaflet'
+import { isInMexico } from '../../lib/location'
 import type { LatLngTuple } from '../../types'
 import { pinIcon } from './icons'
 
@@ -13,16 +14,21 @@ export function PinLayer({
   onMove,
   draggable = true,
   focus = null,
+  onOutside,
 }: {
   pos: LatLngTuple
   onMove?: (p: LatLngTuple) => void
   draggable?: boolean
   focus?: { lat: number; lng: number; seq: number } | null
+  /** Se tocó o soltó el pin fuera de México (no se mueve). */
+  onOutside?: () => void
 }) {
   const map = useMap()
   useMapEvents({
     click: (e) => {
-      if (draggable) onMove?.([e.latlng.lat, e.latlng.lng])
+      if (!draggable) return
+      if (!isInMexico(e.latlng.lat, e.latlng.lng)) onOutside?.()
+      else onMove?.([e.latlng.lat, e.latlng.lng])
     },
   })
   useEffect(() => {
@@ -43,7 +49,13 @@ export function PinLayer({
       zIndexOffset={900}
       eventHandlers={{
         dragend: (e) => {
-          const ll = (e.target as L.Marker).getLatLng()
+          const marker = e.target as L.Marker
+          const ll = marker.getLatLng()
+          if (!isInMexico(ll.lat, ll.lng)) {
+            marker.setLatLng(pos)
+            onOutside?.()
+            return
+          }
           onMove?.([ll.lat, ll.lng])
         },
       }}

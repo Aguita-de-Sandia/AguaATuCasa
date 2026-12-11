@@ -19,7 +19,7 @@ import {
   Wallet,
 } from 'lucide-react'
 import { useEffect, useState, type ReactNode } from 'react'
-import { Link, useParams } from 'react-router-dom'
+import { Link, useLocation, useParams } from 'react-router-dom'
 import { ApiError, useApi } from '../api'
 import { OfertaCard } from '../components/OfertaCard'
 import { RatingCard } from '../components/RatingCard'
@@ -92,6 +92,7 @@ function NowCard({
 
 export function OrderDetailPage() {
   const { id } = useParams<{ id: string }>()
+  const routerState = useLocation().state
   const { user } = useAppAuth()
   const { request } = useApi()
   const { order, setOrder, loading, error, refresh } = useOrder(id)
@@ -302,6 +303,8 @@ export function OrderDetailPage() {
     )
   }
 
+  // Recién creado como pedido compartido: la invitación va primero y destacada.
+  const justShared = Boolean((routerState as { invite?: boolean } | null)?.invite)
   const inviteUrl = `${window.location.origin}/#/unirse/${order.invite_code}`
   const whatsappUrl = `https://wa.me/?text=${encodeURIComponent(
     `¡Vamos a juntarnos para una pipa de agua en ${order.zone}! ` +
@@ -699,10 +702,14 @@ export function OrderDetailPage() {
         </div>
 
         {/* Columna lateral: grupo, dinero y detalles plegables */}
-        <div className="space-y-3">
+        <div className={`space-y-3 ${justShared ? 'order-first lg:order-none' : ''}`}>
           {/* Invitar vecinos (con contrato o cancelado ya nadie puede unirse) */}
           {!contractSigned && !isCancelled && (
-            <section className="rounded-2xl border border-turquesa-400/40 bg-turquesa-100/70 p-4">
+            <section
+              className={`rounded-2xl border border-turquesa-400/40 bg-turquesa-100/70 p-4 ${
+                justShared ? 'ring-2 ring-turquesa-600/30' : ''
+              }`}
+            >
               <div className="flex items-start gap-2.5">
                 <Link2 className="mt-0.5 h-5 w-5 shrink-0 text-turquesa-700" aria-hidden />
                 <div className="min-w-0 flex-1">
@@ -710,6 +717,11 @@ export function OrderDetailPage() {
                   <p className="text-xs text-ink-muted">
                     Comparte el link para que reserven sus litros y el reparto se calcule solo.
                   </p>
+                  {justShared && (
+                    <p className="mt-1 text-xs font-semibold text-turquesa-800">
+                      Nadie paga hasta que el grupo junta el total. Mientras tanto puedes ajustar tus litros más abajo.
+                    </p>
+                  )}
                   <p className="mt-1.5 truncate rounded-lg bg-surface-raised px-2.5 py-1 font-mono text-xs text-turquesa-800 ring-1 ring-turquesa-400/40">
                     {inviteUrl}
                   </p>

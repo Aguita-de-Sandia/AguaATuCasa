@@ -357,3 +357,11 @@ UPDATE cancellations SET penalty_status = 'condonada'
 --    conserva para el historial, pero quedan condonadas y fuera del bloqueo (after_payment = false).
 UPDATE cancellations SET penalty_status = 'condonada'
  WHERE penalty_status = 'pendiente' AND NOT after_payment AND phase IN ('firmado','en_camino');
+
+-- Índices de rendimiento (idempotentes). Consultas calientes: solicitudes abiertas por estado,
+-- viajes activos por pipa (cotizar) y ofertas por pipa (solicitudes de la pipa).
+CREATE INDEX IF NOT EXISTS idx_orders_status ON orders (status);
+CREATE INDEX IF NOT EXISTS idx_orders_active_trip ON orders (provider_id, dispatched_at DESC)
+    WHERE status = 'funded' AND dispatched_at IS NOT NULL;
+CREATE INDEX IF NOT EXISTS idx_bids_provider ON bids (provider_id);
+CREATE INDEX IF NOT EXISTS idx_orders_created ON orders (created_at DESC);

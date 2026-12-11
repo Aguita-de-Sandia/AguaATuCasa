@@ -1,0 +1,22 @@
+# Mantiene despierta la API en Render Free (se duerme tras 15 min sin tráfico; el arranque en frío
+# tarda 30-60 s). Pega a /api/health cada 10 min de 12:00 a 05:59 UTC (6:00-23:59 CDMX).
+# Nota: GitHub puede retrasar los cron de Actions unos minutos y los pausa si el repo está
+# 60 días sin actividad.
+name: keep-warm
+
+on:
+  schedule:
+    - cron: '*/10 12-23,0-5 * * *'
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: GET /api/health
+        run: |
+          curl --silent --show-error --fail --max-time 60 --retry 2 --retry-delay 5 \
+            https://agua-en-tu-casa-api.onrender.com/api/health

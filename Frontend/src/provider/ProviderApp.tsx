@@ -1,17 +1,18 @@
 import { UserButton } from '@clerk/react'
 import { Bot, House, Inbox, Tags, Truck, UserRound, type LucideIcon } from 'lucide-react'
-import type { ReactNode } from 'react'
+import { lazy, Suspense, type ReactNode } from 'react'
 import { NavLink, Route, Routes } from 'react-router-dom'
 import { Logo } from '../components/Logo'
 import { SideSwitcher } from '../components/SideSwitcher'
-import { ProviderDeliveryPage } from '../pages/ProviderDeliveryPage'
-import { ProviderInterviewPage } from '../pages/ProviderInterviewPage'
-import { AgenteSection } from './sections/AgenteSection'
-import { CuentaSection } from './sections/CuentaSection'
-import { InicioSection } from './sections/InicioSection'
-import { PedidosSection } from './sections/PedidosSection'
-import { SolicitudesSection } from './sections/SolicitudesSection'
-import { TarifaSection } from './sections/TarifaSection'
+
+const ProviderDeliveryPage = lazy(() => import('../pages/ProviderDeliveryPage').then((m) => ({ default: m.ProviderDeliveryPage })))
+const ProviderInterviewPage = lazy(() => import('../pages/ProviderInterviewPage').then((m) => ({ default: m.ProviderInterviewPage })))
+const AgenteSection = lazy(() => import('./sections/AgenteSection').then((m) => ({ default: m.AgenteSection })))
+const CuentaSection = lazy(() => import('./sections/CuentaSection').then((m) => ({ default: m.CuentaSection })))
+const InicioSection = lazy(() => import('./sections/InicioSection').then((m) => ({ default: m.InicioSection })))
+const PedidosSection = lazy(() => import('./sections/PedidosSection').then((m) => ({ default: m.PedidosSection })))
+const SolicitudesSection = lazy(() => import('./sections/SolicitudesSection').then((m) => ({ default: m.SolicitudesSection })))
+const TarifaSection = lazy(() => import('./sections/TarifaSection').then((m) => ({ default: m.TarifaSection })))
 
 const NAV: { to: string; label: string; icon: LucideIcon; end?: boolean }[] = [
   { to: '/proveedor', label: 'Inicio', icon: House, end: true },
@@ -64,6 +65,13 @@ export function ProviderApp() {
       </nav>
 
       <main className="@container min-h-0 overflow-y-auto md:overflow-hidden">
+        <Suspense
+          fallback={
+            <div role="status" aria-label="Cargando" className="flex h-full min-h-[40vh] items-center justify-center">
+              <div className="h-8 w-8 animate-spin rounded-full border-4 border-line border-t-turquesa-600" />
+            </div>
+          }
+        >
         <Routes>
           <Route index element={<InicioSection />} />
           <Route path="solicitudes" element={<SolicitudesSection />} />
@@ -75,6 +83,7 @@ export function ProviderApp() {
           <Route path="entrevista" element={<ScrollPanel><ProviderInterviewPage /></ScrollPanel>} />
           <Route path="*" element={<InicioSection />} />
         </Routes>
+        </Suspense>
       </main>
     </div>
   )

@@ -3,6 +3,8 @@
 El reloj (`fleet_logic.now`) y el traído de datos (`fetcher`) son reemplazables para las pruebas.
 """
 
+import re
+
 from clients import geocode_client
 from services import fleet_logic as fleet
 
@@ -13,6 +15,15 @@ MAX_CACHE = 5000
 fetcher = geocode_client.reverse
 _cache: dict = {}
 
+
+
+def _col(neighborhood: str) -> str:
+    """'Col. X' sin repetir cuando el dato ya dice 'Colonia X' (OSM en CDMX)."""
+    if not neighborhood:
+        return ""
+    if re.match(r"(?i)^(col\.?|colonia|barrio|fracc\.?|fraccionamiento|unidad|pueblo|ampliaci[oó]n)\b", neighborhood):
+        return neighborhood
+    return f"Col. {neighborhood}"
 
 def reset_cache() -> None:
     _cache.clear()
@@ -37,7 +48,7 @@ def format_address(raw: dict | None) -> dict | None:
     if not street and not neighborhood:
         return None
     first = f"{street} {number}".strip() if street else ""
-    parts = [first, f"Col. {neighborhood}" if neighborhood else "", borough]
+    parts = [first, _col(neighborhood), borough]
     seen, out = set(), []
     for p in parts:
         if p and p.lower() not in seen:
