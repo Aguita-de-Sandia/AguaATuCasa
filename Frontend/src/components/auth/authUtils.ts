@@ -1,6 +1,7 @@
 /** Mensajes en español para los errores de Clerk. */
 const MESSAGES: Record<string, string> = {
   form_identifier_not_found: 'No encontramos una cuenta con ese correo. Crea una cuenta primero.',
+  form_password_incorrect: 'Correo o contraseña incorrectos.',
   form_param_format_invalid: 'Revisa el formato del dato que escribiste.',
   form_code_incorrect: 'El código no es correcto. Revísalo e inténtalo de nuevo.',
   verification_failed: 'No se pudo verificar el código. Pide uno nuevo.',
@@ -14,16 +15,19 @@ const MESSAGES: Record<string, string> = {
   captcha_invalid: 'No se pudo verificar que eres una persona. Recarga la página.',
 }
 
-export function spanishError(err: unknown): string {
+/** Código real del error de Clerk (las respuestas de la API lo traen en errors[0]). */
+export function clerkCode(err: unknown): string | undefined {
   const e = err as { code?: string; errors?: Array<{ code?: string }> } | null
-  const code = e?.code ?? e?.errors?.[0]?.code
+  return e?.errors?.[0]?.code ?? e?.code
+}
+
+export function spanishError(err: unknown): string {
+  const code = clerkCode(err)
   if (code && MESSAGES[code]) return MESSAGES[code]
   if (code?.startsWith('form_password')) return 'La contraseña no cumple los requisitos. Prueba con una más larga.'
   return 'Algo salió mal. Inténtalo de nuevo en un momento.'
 }
 
-export const HOME_URL = () => `${window.location.origin}/#/`
-export const CALLBACK_URL = () => `${window.location.origin}/#/sso-callback`
 
 /** Navega tras finalizar la sesión (decorateUrl puede devolver una URL absoluta). */
 export function goHome(decorateUrl: (to: string) => string) {

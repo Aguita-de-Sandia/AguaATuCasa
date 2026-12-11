@@ -1,4 +1,3 @@
-import { useClerk } from '@clerk/react'
 import { Droplets, Truck } from 'lucide-react'
 import { useState } from 'react'
 import { Navigate, useLocation } from 'react-router-dom'
@@ -15,9 +14,8 @@ const CHOICES: Array<{ side: Side; title: string; subtitle: string; icon: typeof
 export function LoginPage() {
   const { isLoaded, isSignedIn, side } = useAppAuth()
   const location = useLocation()
-  const clerk = useClerk()
   const [intent, setIntentState] = useState<Side | null>(() => getIntent())
-  // Clerk manda aquí con ?modo=registro (p. ej. Google sin cuenta o al pedir el usuario)
+  // Clerk manda aquí con ?modo=registro (p. ej. desde el botón "Crear cuenta")
   const [tab, setTab] = useState<'signin' | 'signup'>(() =>
     new URLSearchParams(location.search).get('modo') === 'registro' ? 'signup' : 'signin',
   )
@@ -28,20 +26,10 @@ export function LoginPage() {
     return <Navigate to={side ? (takeNext() ?? getHomePathForSide(side)) : '/onboarding'} replace />
   }
 
-  const back = `${window.location.origin}/#/`
 
   function choose(s: Side) {
     setIntent(s)
     setIntentState(s)
-  }
-
-  function openHosted() {
-    if (tab === 'signup' && intent) setIntent(intent)
-    if (tab === 'signin') {
-      void clerk.redirectToSignIn({ signInForceRedirectUrl: back, signUpForceRedirectUrl: back })
-    } else {
-      void clerk.redirectToSignUp({ signUpForceRedirectUrl: back, signInForceRedirectUrl: back })
-    }
   }
 
   const showRoleChooser = tab === 'signup' && !roleConfirmed
@@ -149,12 +137,6 @@ export function LoginPage() {
             </div>
           )}
 
-          <p className="text-center text-xs text-ink-muted">
-            ¿Problemas?{' '}
-            <button type="button" onClick={openHosted} className="font-bold text-turquesa-700 hover:underline">
-              Abrir la página de acceso
-            </button>
-          </p>
         </div>
       </div>
     </div>

@@ -1,25 +1,16 @@
-import { useClerk, useSignUp } from '@clerk/react'
+import { useSignUp } from '@clerk/react'
 import { useState, type FormEvent } from 'react'
-import { goHome, HOME_URL, inputClass, primaryBtn, spanishError } from './authUtils'
-import { GoogleButton, OrDivider } from './GoogleButton'
+import { goHome, inputClass, primaryBtn, spanishError } from './authUtils'
 
-/** Crear cuenta: Google o correo + contraseña + código de verificación. */
+/** Crear cuenta: correo + contraseña + código de verificación (todo dentro de la app). */
 export function SignUpForm() {
   const { signUp, fetchStatus } = useSignUp()
-  const clerk = useClerk()
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [code, setCode] = useState('')
   const [sent, setSent] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const busy = fetchStatus === 'fetching'
-
-  // Google va por la página de acceso de Clerk: si Clerk vuelve directo aquí desde Google trae
-  // parámetros de más de 2 KB y el firewall de Amplify (CloudFront) responde 403.
-  async function google() {
-    setError(null)
-    await clerk.redirectToSignUp({ signInForceRedirectUrl: HOME_URL(), signUpForceRedirectUrl: HOME_URL() })
-  }
 
   async function create(e: FormEvent) {
     e.preventDefault()
@@ -40,14 +31,12 @@ export function SignUpForm() {
       const { error: fin } = await signUp.finalize({ navigate: ({ decorateUrl }) => goHome(decorateUrl) })
       if (fin) setError(spanishError(fin))
     } else {
-      setError('Falta un dato para crear tu cuenta. Usa "Abrir la página de acceso".')
+      setError('Falta un dato para crear tu cuenta. Inténtalo de nuevo.')
     }
   }
 
   return (
     <div className="space-y-3">
-      <GoogleButton onClick={() => void google()} disabled={busy} />
-      <OrDivider />
       {!sent ? (
         <form onSubmit={(e) => void create(e)} className="space-y-2">
           <label className="block text-xs font-bold" htmlFor="su-email">
