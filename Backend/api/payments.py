@@ -11,7 +11,7 @@ from core.auth import require_client, require_onboarded_provider, require_provid
 from core.db import get_conn
 from core.errors import ApiError
 from repositories.orders_repo import get_my_member, lock_order, touch
-from services import contract_service, payment_service, settlement_service
+from services import contract_service, funding_service, payment_service, settlement_service
 from services import fleet_logic as fleet
 from services.fleet_service import is_simulated
 from services.order_service import maybe_mark_accepted
@@ -72,6 +72,7 @@ def accept(order_id):
 def provider_orders():
     status = request.args.get("status")
     with get_conn() as conn:
+        funding_service.sweep(conn)
         if status:
             rows = conn.execute(
                 "SELECT id FROM orders WHERE provider_id = %s AND status = %s ORDER BY created_at DESC, id DESC",

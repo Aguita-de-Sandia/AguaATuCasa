@@ -40,7 +40,7 @@ def _window_text(sched_ts):
 
 # ---------------------------------------------------------------- crear
 def create_bid_order(conn, household_id, liters, lat, lng, address, offer_total, sched_ts, t,
-                     water_type=None) -> int:
+                     water_type=None, funding_hours=None) -> int:
     quotes = build_quotes(conn, liters, lat, lng, t, water_type=water_type)
     if quotes:
         cheapest = min(Decimal(str(q["total"])) for q in quotes)
@@ -58,13 +58,15 @@ def create_bid_order(conn, household_id, liters, lat, lng, address, offer_total,
         row = conn.execute(
             f"""INSERT INTO orders (organizer_id, raw_text, liters_total, time_window, max_budget,
                                     status, version, invite_code, lat, lng, address, scheduled_at,
-                                    mode, created_at, updated_at, offer_at, water_type)
+                                    mode, created_at, updated_at, offer_at, water_type,
+                                    funding_hours, delivery_mode)
                 VALUES (%s, %s, %s, %s, %s, 'draft', 0, %s, %s, %s, %s, {sched_sql}, 'bid',
-                        to_timestamp(%s), to_timestamp(%s), to_timestamp(%s), %s)
+                        to_timestamp(%s), to_timestamp(%s), to_timestamp(%s), %s, %s, %s)
                 ON CONFLICT (invite_code) DO NOTHING RETURNING id""",
             (household_id, f"Oferta propia: {liters:,} L por ${offer_total:,.2f}", liters,
              _window_text(sched_ts), offer_total, new_invite_code(), lat, lng, address, sched_ts,
-             t, t, t, water_type),
+             t, t, t, water_type, funding_hours,
+             "scheduled" if sched_ts is not None else "asap"),
         ).fetchone()
         if row:
             order_id = row["id"]

@@ -1,6 +1,6 @@
 """Reglas de negocio de órdenes: recalcular litros, invalidar ofertas, miembros."""
 
-from services import contract_service
+from services import contract_service, funding_service
 from services.fleet_service import maybe_dispatch, requote_direct
 
 
@@ -57,7 +57,7 @@ def fund_if_complete(conn, order_id: int) -> bool:
     ).fetchone()
     if pending:
         return False
-    conn.execute("UPDATE orders SET status = 'funded' WHERE id = %s", (order_id,))
+    funding_service.mark_funded(conn, order_id)
     maybe_dispatch(conn, order_id)
     return True
 
@@ -73,3 +73,5 @@ def maybe_mark_accepted(conn, order: dict) -> None:
         conn.execute("UPDATE orders SET status = 'accepted', updated_at = now() WHERE id = %s", (o["id"],))
         # Nace el contrato: foto inmutable del pedido (API_V3.md §2).
         contract_service.sign(conn, o["id"])
+        # Ya se puede pagar: empieza a correr el plazo para juntar el pago.
+        funding_service.start_deadline(conn, o["id"])

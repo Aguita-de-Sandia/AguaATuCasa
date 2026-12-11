@@ -10,6 +10,8 @@ from core.db import get_conn
 from core.errors import ApiError
 from core.utils import num
 from repositories.orders_repo import get_my_member, lock_order, touch
+from services import fleet_logic as fleet
+from services import funding_service
 from services.order_service import fund_if_complete
 from services.order_view import serialize_order
 
@@ -46,6 +48,7 @@ def simulated_pay(order_id: int, household_id: int, key: str):
         if me["payment_status"] == "confirmed":
             return _replay(conn, order_id, household_id, me["id"])
 
+        funding_service.require_not_expired(order, fleet.now())
         if order["status"] != "accepted":
             raise ApiError(409, "order_not_accepted", "La orden no está aceptada; aún no se puede pagar")
         if me["accepted_version"] != order["version"]:

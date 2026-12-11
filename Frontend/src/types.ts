@@ -243,7 +243,19 @@ export interface Order {
   contract_folio?: string | null
   cancellation?: Cancellation | null
   water_type?: WaterType | null
+  /** Plazo para juntar el pago (desde que la pipa acepta). */
+  funding_deadline?: string | null
+  funding_hours?: number | null
+  funding_extended?: boolean
+  /** Momento local (ms) en que vence el plazo: evita depender del reloj del servidor. */
+  funding_deadline_ms?: number | null
+  delivery_mode?: 'asap' | 'scheduled'
+  funded_at?: string | null
+  contract_status?: ContractStatus | null
+  cancel_reason?: string | null
 }
+
+export type ContractStatus = 'pendiente_firma' | 'firmado_pendiente_pago' | 'vigente' | 'cancelado'
 
 export interface Settlement {
   order_id: string

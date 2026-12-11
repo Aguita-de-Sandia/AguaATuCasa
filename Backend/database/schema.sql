@@ -422,3 +422,36 @@ UPDATE providers SET water_type = 'tratada'
  WHERE water_type IS NULL AND clerk_user_id LIKE 'demo\_%' AND id % 3 = 0;
 UPDATE providers SET water_type = 'potable'
  WHERE water_type IS NULL AND clerk_user_id LIKE 'demo\_%';
+
+-- ---------------------------------------------------------------------
+-- API v8 (API_V8.md): plazo para juntar el pago, entrega "cuándo" al pagar y contrato vigente
+-- hasta que el pedido esté pagado completo. Idempotente.
+-- funding_hours: plazo elegido (2|6|12|24|48); NULL = default según miembros al aceptarse.
+-- funding_deadline: se fija cuando el pedido pasa a 'accepted' (ya se puede pagar).
+-- delivery_mode: 'asap' | 'scheduled' (se elige al pagar); scheduled_at ya existía.
+-- funded_at: instante en que el pedido quedó pagado completo (referencia de retraso en 'asap').
+-- cancel_reason: 'funding_expired' cuando el plazo venció (cancelación automática sin sanción).
+-- ---------------------------------------------------------------------
+ALTER TABLE orders ADD COLUMN IF NOT EXISTS funding_hours     INTEGER;
+ALTER TABLE orders ADD COLUMN IF NOT EXISTS funding_deadline  TIMESTAMPTZ;
+ALTER TABLE orders ADD COLUMN IF NOT EXISTS funding_extended  BOOLEAN NOT NULL DEFAULT false;
+ALTER TABLE orders ADD COLUMN IF NOT EXISTS delivery_mode     TEXT NOT NULL DEFAULT 'asap';
+ALTER TABLE orders ADD COLUMN IF NOT EXISTS funded_at         TIMESTAMPTZ;
+ALTER TABLE orders ADD COLUMN IF NOT EXISTS cancel_reason     TEXT;
+ALTER TABLE orders DROP CONSTRAINT IF EXISTS orders_funding_hours_check;
+ALTER TABLE orders ADD CONSTRAINT orders_funding_hours_check
+    CHECK (funding_hours IS NULL OR funding_hours IN (2, 6, 12, 24, 48));
+ALTER TABLE orders DROP CONSTRAINT IF EXISTS orders_delivery_mode_check;
+ALTER TABLE orders ADD CONSTRAINT orders_delivery_mode_check
+    CHECK (delivery_mode IN ('asap', 'scheduled'));
+-- La cancelación automática por plazo vencido la registra el sistema.
+ALTER TABLE cancellations DROP CONSTRAINT IF EXISTS cancellations_by_party_check;
+ALTER TABLE cancellations ADD CONSTRAINT cancellations_by_party_check
+    CHECK (by_party IN ('client', 'provider', 'system'));
+CREATE INDEX IF NOT EXISTS idx_orders_funding_deadline ON orders (funding_deadline)
+    WHERE status = 'accepted';
+-- Respaldo de datos previos (seguro de repetir): pedidos con cita pasan a 'scheduled'; los ya
+-- pagados toman updated_at como momento de pago.
+UPDATE orders SET delivery_mode = 'scheduled' WHERE scheduled_at IS NOT NULL AND delivery_mode = 'asap';
+UPDATE orders SET funded_at = updated_at
+ WHERE funded_at IS NULL AND status IN ('funded', 'delivered', 'settled');

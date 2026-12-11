@@ -10,6 +10,7 @@ import { getActiveSide } from '../context/activeSide'
  */
 import type {
   Cancellation,
+  ContractStatus,
   FundingSummary,
   LogEntry,
   Member,
@@ -96,6 +97,14 @@ interface BOrder {
   contract_folio?: string | null
   cancellation?: Cancellation | null
   water_type?: WaterType | null
+  funding_deadline?: string | null
+  funding_hours?: number | null
+  funding_extended?: boolean
+  seconds_to_deadline?: number | null
+  delivery_mode?: 'asap' | 'scheduled' | null
+  funded_at?: string | null
+  contract_status?: ContractStatus | null
+  cancel_reason?: string | null
 }
 
 interface BSettlementRow {
@@ -224,6 +233,8 @@ function mapMember(m: BMember, o: BOrder, me: UserProfile | null): Member {
     buyer_confirmed: m.delivery_status === 'confirmed' ? true : m.delivery_status === 'disputed' ? false : null,
     buyer_received_liters: m.confirmed_liters,
     buyer_issue_note: m.note,
+    refund_due: m.refund_due ?? null,
+    refund_status: m.refund_status ?? null,
   }
 }
 
@@ -320,6 +331,19 @@ export function mapOrder(o: BOrder, me: UserProfile | null): Order {
     contract_folio: o.contract_folio ?? null,
     cancellation: o.cancellation ?? null,
     water_type: o.water_type ?? null,
+    funding_deadline: o.funding_deadline ?? null,
+    funding_hours: o.funding_hours ?? null,
+    funding_extended: Boolean(o.funding_extended),
+    funding_deadline_ms:
+      typeof o.seconds_to_deadline === 'number'
+        ? Date.now() + o.seconds_to_deadline * 1000
+        : o.funding_deadline
+          ? Date.parse(o.funding_deadline)
+          : null,
+    delivery_mode: o.delivery_mode ?? 'asap',
+    funded_at: o.funded_at ?? null,
+    contract_status: o.contract_status ?? null,
+    cancel_reason: o.cancel_reason ?? null,
   }
 }
 
@@ -393,7 +417,7 @@ export async function backendApi<T>(
   let m: RegExpMatchArray | null
 
   if (method === 'POST' && path === '/api/orders') {
-    const r = await raw<{ order: BOrder }>(ctx, 'POST', '/api/orders', clean({ text: body.text, liters: body.liters, lat: body.lat, lng: body.lng, address: body.address, water_type: body.water_type }))
+    const r = await raw<{ order: BOrder }>(ctx, 'POST', '/api/orders', clean({ text: body.text, liters: body.liters, lat: body.lat, lng: body.lng, address: body.address, water_type: body.water_type, funding_hours: body.funding_hours }))
     return asOrder(r.order)
   }
 
@@ -410,8 +434,8 @@ export async function backendApi<T>(
           lat: body.lat,
           lng: body.lng,
           address: body.address,
-          scheduled_at: body.scheduled_at,
           water_type: body.water_type,
+          funding_hours: body.funding_hours,
           max_budget: body.max_budget !== undefined ? Number(body.max_budget) : undefined,
         }),
       ),
@@ -430,8 +454,8 @@ export async function backendApi<T>(
         lng: body.lng,
         address: body.address,
         offer_total: Number(body.offer_total),
-        scheduled_at: body.scheduled_at,
         water_type: body.water_type,
+        funding_hours: body.funding_hours,
       }),
     )
     return asOrder('order' in r ? r.order : r)
@@ -448,6 +472,17 @@ export async function backendApi<T>(
 
   if (method === 'PATCH' && /^\/api\/orders\/[^/]+\/members\/me$/.test(path)) {
     const r = await raw<BOrder | { order: BOrder }>(ctx, 'PATCH', path, { liters: Number(body.liters) })
+    return asOrder('order' in r ? r.order : r)
+  }
+
+  // Cuándo la quiere (solo organizador) y extender el plazo para juntar el pago: devuelven el pedido.
+  if (method === 'PUT' && /^\/api\/orders\/[^/]+\/schedule$/.test(path)) {
+    const r = await raw<BOrder | { order: BOrder }>(ctx, 'PUT', path, clean({ mode: body.mode, scheduled_at: body.scheduled_at }))
+    return asOrder('order' in r ? r.order : r)
+  }
+
+  if (method === 'POST' && /^\/api\/orders\/[^/]+\/funding\/extend$/.test(path)) {
+    const r = await raw<BOrder | { order: BOrder }>(ctx, 'POST', path, {})
     return asOrder('order' in r ? r.order : r)
   }
 

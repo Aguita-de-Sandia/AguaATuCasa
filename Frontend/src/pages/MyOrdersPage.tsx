@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useApi } from '../api'
 import { StatusBadge } from '../components/StatusBadge'
+import { formatRemaining, useNowMs } from '../lib/funding'
 
 interface MyOrderItem {
   id: number
@@ -15,6 +16,9 @@ interface MyOrderItem {
   invite_code: string
   is_organizer: boolean
   created_at: string | null
+  funding_deadline?: string | null
+  seconds_to_deadline?: number | null
+  cancel_reason?: string | null
 }
 
 type Tone = 'slate' | 'sky' | 'emerald' | 'amber' | 'rose' | 'indigo'
@@ -22,9 +26,9 @@ type Tone = 'slate' | 'sky' | 'emerald' | 'amber' | 'rose' | 'indigo'
 /** Estado + lo que le toca hacer a mi hogar en cada uno. */
 const LABEL: Record<string, { text: string; tone: Tone; next: string }> = {
   draft: { text: 'Esperando búsqueda', tone: 'slate', next: 'Falta encontrar pipa' },
-  offered: { text: 'Oferta lista', tone: 'amber', next: 'Revisa y acepta tu parte' },
+  offered: { text: 'Oferta lista', tone: 'amber', next: 'Firma el contrato y paga tu parte' },
   no_offer: { text: 'Sin oferta válida', tone: 'rose', next: 'Sube tu máximo o busca otra pipa' },
-  accepted: { text: 'Por pagar', tone: 'sky', next: 'Paga tu parte con CoDi' },
+  accepted: { text: 'Por pagar', tone: 'sky', next: 'Paga tu parte para que el contrato quede vigente' },
   funded: { text: 'Pagado', tone: 'emerald', next: 'Sigue la pipa y confirma al recibir' },
   delivered: { text: 'Entregado', tone: 'emerald', next: 'Califica tu pedido' },
   settled: { text: 'Liquidado', tone: 'emerald', next: 'Listo' },
@@ -33,8 +37,21 @@ const LABEL: Record<string, { text: string; tone: Tone; next: string }> = {
 
 const CLOSED = ['delivered', 'settled', 'cancelled']
 
-function OrderRow({ o }: { o: MyOrderItem }) {
-  const label = LABEL[o.status] ?? { text: o.status, tone: 'slate' as const, next: '' }
+function OrderRow({ o, nowMs, loadedAt }: { o: MyOrderItem; nowMs: number; loadedAt: number }) {
+  const base = LABEL[o.status] ?? { text: o.status, tone: 'slate' as const, next: '' }
+  const expired = o.status === 'cancelled' && o.cancel_reason === 'funding_expired'
+  const label = expired ? { ...base, text: 'No se juntó el pago', tone: 'amber' as const, next: '' } : base
+  // Plazo para juntar el pago (solo mientras el pedido espera pagos).
+  const deadlineMs =
+    typeof o.seconds_to_deadline === 'number'
+      ? loadedAt + o.seconds_to_deadline * 1000
+      : o.funding_deadline
+        ? Date.parse(o.funding_deadline)
+        : null
+  const secsLeft =
+    deadlineMs !== null && !CLOSED.includes(o.status) && ['offered', 'accepted'].includes(o.status)
+      ? Math.max(0, Math.floor((deadlineMs - nowMs) / 1000))
+      : null
   return (
     <li>
       <Link
@@ -55,6 +72,18 @@ function OrderRow({ o }: { o: MyOrderItem }) {
             {label.next && !CLOSED.includes(o.status) && (
               <p className="mt-2 text-sm font-bold text-turquesa-700">{label.next}</p>
             )}
+            {secsLeft !== null && (
+              <p className={`mt-1 text-xs font-bold ${secsLeft < 3600 ? 'text-pendiente' : 'text-ink-muted'}`}>
+                {secsLeft === 0
+                  ? 'El plazo para juntar el pago venció'
+                  : `${secsLeft < 60 ? 'Queda' : 'Quedan'} ${formatRemaining(secsLeft)} para juntar el pago`}
+              </p>
+            )}
+            {expired && (
+              <p className="mt-2 text-xs text-ink-muted">
+                No se juntó el pago a tiempo. Nadie fue sancionado y se devuelve lo pagado.
+              </p>
+            )}
           </div>
           <div className="flex shrink-0 items-center gap-2 text-right">
             <div>
@@ -74,12 +103,17 @@ export function MyOrdersPage() {
   const { request } = useApi()
   const [orders, setOrders] = useState<MyOrderItem[] | null>(null)
   const [error, setError] = useState<string | null>(null)
+  const [loadedAt, setLoadedAt] = useState(() => Date.now())
+  const nowMs = useNowMs(30000)
 
   useEffect(() => {
     let cancelled = false
     request<MyOrderItem[]>('/api/orders/mine')
       .then((list) => {
-        if (!cancelled) setOrders(list)
+        if (!cancelled) {
+          setLoadedAt(Date.now())
+          setOrders(list)
+        }
       })
       .catch((err: unknown) => {
         if (!cancelled) setError(err instanceof Error ? err.message : 'No se pudieron cargar tus pedidos.')
@@ -145,7 +179,7 @@ export function MyOrdersPage() {
           </h2>
           <ul className="space-y-3">
             {active.map((o) => (
-              <OrderRow key={o.id} o={o} />
+              <OrderRow key={o.id} o={o} nowMs={nowMs} loadedAt={loadedAt} />
             ))}
           </ul>
         </section>
@@ -158,7 +192,7 @@ export function MyOrdersPage() {
           </h2>
           <ul className="space-y-3">
             {past.map((o) => (
-              <OrderRow key={o.id} o={o} />
+              <OrderRow key={o.id} o={o} nowMs={nowMs} loadedAt={loadedAt} />
             ))}
           </ul>
         </section>

@@ -156,11 +156,34 @@ def phase_of(conn, order) -> str:
     return "sin_contrato"
 
 
+def contract_status(conn, order, household_id=None) -> str:
+    """Estado del contrato para quien mira (API_V8.md §5): pendiente_firma | firmado_pendiente_pago |
+    vigente | cancelado. Solo es vigente (obliga) con el pedido pagado completo."""
+    if order["status"] == "cancelled":
+        return "cancelado"
+    if order["status"] in ("funded", "delivered", "settled"):
+        return "vigente"
+    if order["status"] == "accepted":
+        return "firmado_pendiente_pago"
+    if household_id is not None:
+        m = conn.execute("SELECT accepted_version FROM order_members WHERE order_id = %s AND household_id = %s",
+                         (order["id"], household_id)).fetchone()
+        if m and m["accepted_version"] is not None and m["accepted_version"] == order["version"]:
+            return "firmado_pendiente_pago"
+    return "pendiente_firma"
+
+
 def is_late(conn, order, now: float) -> bool:
     """La pipa no llegó 60 min después de la hora pactada o de su ETA de viaje."""
     if order["status"] != "funded" or _delivery_started(conn, order["id"]):
         return False
-    if order["scheduled_at"] is not None and now > order["scheduled_at"].timestamp() + LATE_S:
+    # Referencia de la hora pactada: la cita si la entrega es programada; si es 'asap', el momento en que
+    # se pagó completo (mientras la pipa no haya salido). Con la pipa en camino manda su ETA (abajo).
+    if order.get("delivery_mode") == "scheduled" or order.get("funded_at") is None:
+        ref = order["scheduled_at"].timestamp() if order["scheduled_at"] is not None else None
+    else:
+        ref = order["funded_at"].timestamp() if order["dispatched_at"] is None else None
+    if ref is not None and now > ref + LATE_S:
         return True
     if order["dispatched_at"] is not None and now > order["dispatched_at"].timestamp() + fleet.TRIP_S + LATE_S:
         return True
@@ -342,7 +365,7 @@ def terms(conn, order) -> list:
     return items
 
 
-def contract_view(conn, order, now: float) -> dict:
+def contract_view(conn, order, now: float, household_id=None) -> dict:
     c = json_value(order["contract"]) or {}
     policy = c.get("cancel_policy")
     if policy is None:       # aún sin contrato: la política que se firmaría con el total y la pipa actuales
@@ -354,6 +377,7 @@ def contract_view(conn, order, now: float) -> dict:
         "policy": policy,
         "contract": json_value(order["contract"]),
         "signed": is_signed(order),
+        "contract_status": contract_status(conn, order, household_id),
         "phase": phase_of(conn, order),
         "terms": terms(conn, order),
         "cancel_quote": cancel_quotes(conn, order, now),
@@ -371,7 +395,7 @@ def cancellation_json(row) -> dict | None:
     if not row:
         return None
     return {
-        "id": row["id"], "by": "client" if row["by_party"] == "client" else "provider",
+        "id": row["id"], "by": row["by_party"] if row["by_party"] in ("client", "system") else "provider",
         "phase": row["phase"], "penalty": num(row["penalty"]), "refund_total": num(row["refund_total"]),
         "reason": row["reason"], "penalty_status": row["penalty_status"],
         "collected_via": _collected_via(row),
@@ -398,6 +422,10 @@ def record_cancellation(conn, order, by, now, *, household_id=None, provider_id=
         (order["id"], by, household_id, provider_id, phase, penalty, refund_total, reason, status,
          after_payment, now),
     ).fetchone()
+
+
+def mark_refunds(conn, order_id, deduct: Decimal = Decimal("0")) -> Decimal:
+    return _mark_refunds(conn, order_id, deduct)
 
 
 def _mark_refunds(conn, order_id, deduct: Decimal = Decimal("0")) -> Decimal:

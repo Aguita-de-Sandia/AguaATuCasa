@@ -21,7 +21,7 @@ import {
 } from 'lucide-react'
 import { useEffect, useState, type ReactNode } from 'react'
 import { Link, useLocation, useParams } from 'react-router-dom'
-import { ApiError, useApi } from '../api'
+import { ApiError, extendFunding, fundingErrorMessage, useApi } from '../api'
 import { OfertaCard } from '../components/OfertaCard'
 import { RatingCard } from '../components/RatingCard'
 import { TrackingCard } from '../components/TrackingCard'
@@ -34,6 +34,8 @@ import { CancelOrderDialog } from '../components/client/CancelOrderDialog'
 import { CancellationCard } from '../components/client/CancellationCard'
 import { Collapsible } from '../components/client/Collapsible'
 import { ContractDialog } from '../components/client/ContractDialog'
+import { ContractStatusChip, FundingCountdown, FundingExpiredCard, ScheduleChooser } from '../components/client/FundingBits'
+import { isPendingFunding, secondsToFunding, useNowMs } from '../lib/funding'
 import { WaterTypeBadge } from '../components/client/WaterTypeBadge'
 import { OrderTimeline, type TimelineStep } from '../components/client/OrderTimeline'
 import { ReportCard } from '../components/client/ReportCard'
@@ -108,6 +110,7 @@ export function OrderDetailPage() {
   const [contractDialog, setContractDialog] = useState<'accept' | 'view' | null>(null)
   const [cancelOpen, setCancelOpen] = useState(false)
   const [tab, setTab] = useState<string | null>(null)
+  const [extending, setExtending] = useState(false)
   const isDesktop = useMediaQuery('(min-width: 1024px)')
 
   // Entrega / Reporte de problema
@@ -138,6 +141,7 @@ export function OrderDetailPage() {
   // Si nadie toma el pedido en 2 minutos se sugiere subir el máximo.
   const WAIT_MS = 2 * 60 * 1000
   const [nowMs, setNowMs] = useState(() => Date.now())
+  const nowTick = useNowMs(15000)
   const [newBudget, setNewBudget] = useState<number | null>(null)
   const [raising, setRaising] = useState(false)
   useEffect(() => {
@@ -251,7 +255,7 @@ export function OrderDetailPage() {
       })
       setOrder(updated)
       setContractDialog(null)
-      showToast('ok', `Aceptaste tu parte en la versión v${order.offer.version}.`)
+      showToast('ok', 'Firmaste el contrato. Paga tu parte para que quede vigente.')
     } catch (err) {
       if (err instanceof ApiError && err.status === 409) {
         showToast('warn', 'La oferta cambió. Recargando la versión vigente...')
@@ -262,6 +266,19 @@ export function OrderDetailPage() {
       }
     } finally {
       setAccepting(false)
+    }
+  }
+
+  async function handleExtend() {
+    if (!order) return
+    setExtending(true)
+    try {
+      setOrder(await extendFunding(request, order.id))
+      showToast('ok', 'Listo: tienen 24 h más para juntar el pago.')
+    } catch (err) {
+      showToast('warn', fundingErrorMessage(err, 'No se pudo extender el plazo.'))
+    } finally {
+      setExtending(false)
     }
   }
 
@@ -319,15 +336,6 @@ export function OrderDetailPage() {
     order.funding.total > 0
       ? Math.min(100, Math.round((order.funding.confirmed / order.funding.total) * 100))
       : 0
-  const allMembersAccepted =
-    order.offer !== null &&
-    order.members.length > 0 &&
-    order.members.every((m) => m.accepted && m.accepted_version === order.offer?.version)
-  const canPayNow =
-    Boolean(order.offer?.provider_accepted) &&
-    allMembersAccepted &&
-    Boolean(myMember) &&
-    myMember!.payment_status !== 'confirmed'
   const iAccepted = Boolean(myMember?.accepted && myMember.accepted_version === order.offer?.version)
   const iPaid = myMember?.payment_status === 'confirmed'
   const deliveryOpen = order.status === 'funded' || order.status === 'delivering'
@@ -335,13 +343,35 @@ export function OrderDetailPage() {
   const arrived =
     phase === 'llego' || phase === 'entregada' || order.status === 'delivering' || order.status === 'completed'
   const finished = order.status === 'completed' || order.status === 'disputed'
+  // La pipa ya salió: el organizador ya no puede cambiar el horario.
+  const dispatched = phase === 'en_camino' || phase === 'llego' || phase === 'entregada' || arrived
+  const contractStatus =
+    order.contract_status ??
+    (isCancelled ? 'cancelado' : paidStatus ? 'vigente' : contractSigned ? 'firmado_pendiente_pago' : 'pendiente_firma')
+  const pendingFunding = isPendingFunding(order)
+  const secsLeft = secondsToFunding(order, nowTick)
+  const urgentFunding = pendingFunding && secsLeft !== null && secsLeft < 3600
+  const offerStage = Boolean(order.offer) && !biddingOpen && !deliveryOpen && !finished && !isCancelled && Boolean(myMember)
+  // El horario ("¿Cuándo la quieres?") va dentro de la tarjeta "Te toca a ti"; si no hay tarjeta de pago, en la barra del grupo.
+  const scheduleInCard = offerStage
+  const scheduleNode = (
+    <ScheduleChooser
+      order={order}
+      isOrganizer={isOrganizer}
+      locked={dispatched}
+      onChanged={(o) => {
+        setOrder(o)
+        showToast('ok', 'Guardamos cuándo quieres la pipa.')
+      }}
+      onError={(msg) => showToast('warn', msg)}
+    />
+  )
 
-  // Línea de tiempo en el orden del flujo: elegir pipa → firmar contrato → pagar → seguir la pipa.
-  // Pendiente = acción ("Firmar contrato"); cumplido = resultado con palomita ("Contrato firmado").
+  // Línea de tiempo en el orden del flujo: elegir pipa → firmar y pagar → seguir la pipa.
+  // Firmar y pagar es un solo paso: el contrato solo vale cuando se completa el pago.
   const steps: TimelineStep[] = [
     { key: 'pipa', label: 'Elegir pipa', doneLabel: 'Pipa elegida', reached: Boolean(order.offer) || contractSigned },
-    { key: 'contrato', label: 'Firmar contrato', doneLabel: 'Contrato firmado', reached: contractSigned },
-    { key: 'pagado', label: 'Pagar', doneLabel: 'Pagado', reached: paidStatus },
+    { key: 'contrato', label: 'Firmar y pagar', doneLabel: 'Firmado y pagado', reached: paidStatus || contractStatus === 'vigente' },
     {
       key: 'camino',
       label: 'Pipa en camino',
@@ -354,7 +384,12 @@ export function OrderDetailPage() {
   // ---------------------------------------------------------------- qué sigue (hero)
   let now: ReactNode = null
   if (isCancelled) {
-    now = <CancellationCard order={order} me={myMember} />
+    now =
+      order.cancel_reason === 'funding_expired' ? (
+        <FundingExpiredCard me={myMember} />
+      ) : (
+        <CancellationCard order={order} me={myMember} />
+      )
   } else if (finished) {
     now = (
       <NowCard
@@ -490,44 +525,71 @@ export function OrderDetailPage() {
       />
     )
   } else if (order.offer) {
-    // Oferta lista / fondeando: el siguiente paso depende de qué falta
+    // Oferta lista / fondeando: firmar y pagar son un solo paso (el contrato vale solo con el pago).
+    const myShare = myMember ? `$${mxn(myMember.amount_mxn)}` : ''
+    const contractNote = (
+      <p className="rounded-xl bg-surface-sunken px-3 py-2 text-xs text-ink-muted">
+        El contrato solo es válido cuando se completa el pago. Si no se paga, nadie queda comprometido.
+      </p>
+    )
     if (myMember && !iAccepted) {
       now = (
-        <NowCard tone="action" icon={<FileText className="h-6 w-6" aria-hidden />} title="Firma el contrato y acepta tu parte">
+        <NowCard tone="action" icon={<FileText className="h-6 w-6" aria-hidden />} title="Firma el contrato y paga tu parte">
+          <div className="flex flex-wrap items-center gap-2">
+            <ContractStatusChip status={contractStatus} />
+          </div>
           <p>
             {order.offer.provider.name} · total ${mxn(order.offer.total_mxn)} MXN. Tu parte:{' '}
-            <strong className="text-ink">${mxn(myMember.amount_mxn)}</strong> por {myMember.liters.toLocaleString('es-MX')} L.
+            <strong className="text-ink">{myShare}</strong> por {myMember.liters.toLocaleString('es-MX')} L.
           </p>
+          {scheduleNode}
+          {contractNote}
           <button type="button" disabled={accepting} onClick={() => setContractDialog('accept')} className={PRIMARY_BTN}>
             <CheckCircle2 className="h-4 w-4" aria-hidden />
-            Firmar contrato y aceptar mi parte
+            Firmar contrato y pagar · {myShare}
           </button>
         </NowCard>
       )
-    } else if (!order.offer.provider_accepted) {
+    } else if (myMember && !iPaid && order.status !== 'funding') {
+      // Firmé, pero todavía no se puede pagar: falta que la pipa acepte o que firmen los demás hogares.
+      const waitingPipa = !order.offer.provider_accepted
       now = (
-        <NowCard tone="info" icon={<Hourglass className="h-6 w-6" aria-hidden />} title={`Esperando a ${order.offer.provider.name}`}>
-          <p>La pipa tiene que aceptar el pedido antes de que se pueda pagar. No se cobra nada todavía.</p>
+        <NowCard
+          tone="info"
+          icon={waitingPipa ? <Hourglass className="h-6 w-6" aria-hidden /> : <Users className="h-6 w-6" aria-hidden />}
+          title={waitingPipa ? `Esperando a ${order.offer.provider.name}` : 'Esperando a los demás hogares'}
+        >
+          <div className="flex flex-wrap items-center gap-2">
+            <ContractStatusChip status={contractStatus} />
+          </div>
+          <p>
+            {waitingPipa
+              ? `Ya firmaste. Cuando la pipa acepte el pedido podrás pagar tu parte (${myShare}).`
+              : `Ya firmaste. Falta que los demás hogares firmen; en cuanto todos lo hagan podrás pagar tu parte (${myShare}).`}{' '}
+            No se cobra nada todavía.
+          </p>
+          {scheduleNode}
+          {contractNote}
         </NowCard>
       )
-    } else if (myMember && !allMembersAccepted) {
-      now = (
-        <NowCard tone="info" icon={<Users className="h-6 w-6" aria-hidden />} title="Esperando a los demás hogares">
-          <p>Aceptaste la versión v{order.offer.version}. Todos deben aceptar antes de pagar.</p>
-        </NowCard>
-      )
-    } else if (myMember && (canPayNow || iPaid)) {
+    } else if (myMember) {
       now = (
         <NowCard
           tone={iPaid ? 'ok' : 'action'}
           icon={<Wallet className="h-6 w-6" aria-hidden />}
-          title={iPaid ? 'Pagaste tu parte' : 'Paga tu parte'}
+          title={iPaid ? 'Pagaste tu parte' : 'Paga tu parte para que el contrato quede vigente'}
         >
-          {iPaid && (
+          <div className="flex flex-wrap items-center gap-2">
+            <ContractStatusChip status={contractStatus} />
+          </div>
+          {iPaid ? (
             <p>
               Tu parte está en resguardo. La pipa sale cuando el grupo complete el total ({fundingPercent} % pagado).
             </p>
+          ) : (
+            contractNote
           )}
+          {scheduleNode}
           <CodiPayCard
             orderId={order.id}
             paid={iPaid}
@@ -816,7 +878,7 @@ export function OrderDetailPage() {
 
   const activeTab =sideTabs.find((t) => t.key === tab) ?? sideTabs[0]
 
-  const fundingSection = order.offer ? (
+  const fundingSection = order.offer && !isCancelled ? (
     <section className="rounded-2xl border border-line bg-surface-raised p-3 shadow-2xs" aria-label="Pago del grupo">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h2 className="titulo-md text-ink">Pago del grupo</h2>
@@ -843,6 +905,26 @@ export function OrderDetailPage() {
           : 'La pipa sale cuando el grupo complete el pago.'}
         {contractSigned && ' Precio y litros bloqueados por el contrato firmado.'}
       </p>
+      {pendingFunding && (
+        <div
+          className={`mt-2 flex flex-wrap items-center justify-between gap-2 rounded-xl px-3 py-2 text-xs ${
+            urgentFunding ? 'bg-ambar-50 ring-1 ring-ambar-500/50' : 'bg-surface-sunken'
+          }`}
+        >
+          <FundingCountdown order={order} />
+          {isOrganizer && !order.funding_extended && (
+            <button
+              type="button"
+              disabled={extending}
+              onClick={() => void handleExtend()}
+              className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-turquesa-600 px-3 py-1.5 font-bold text-turquesa-700 hover:bg-turquesa-100 disabled:opacity-50"
+            >
+              {extending ? 'Extendiendo...' : 'Extender 24 h'}
+            </button>
+          )}
+        </div>
+      )}
+      {!scheduleInCard && !isCancelled && !finished && <div className="mt-2">{scheduleNode}</div>}
     </section>
   ) : null
 
@@ -886,7 +968,8 @@ export function OrderDetailPage() {
             >
               {biddingOpen ? 'Recibiendo ofertas' : STATUS_LABEL[order.status]}
             </StatusBadge>
-            {contractSigned && <StatusBadge tone="emerald">Contrato · {order.contract_folio}</StatusBadge>}
+            {!isCancelled && order.offer && <ContractStatusChip status={contractStatus} />}
+            {contractSigned && order.contract_folio && <StatusBadge tone="emerald">Folio {order.contract_folio}</StatusBadge>}
             <WaterTypeBadge type={order.water_type} />
             {(contractSigned || (isOrganizer && !isCancelled && !finished)) && (
               <div className="flex flex-wrap gap-2 lg:ml-auto">

@@ -100,6 +100,11 @@ function ContractBody({
           </label>
         </div>
       )}
+      {mode === 'accept' && (
+        <p className="text-xs text-ink-muted">
+          El contrato solo es válido cuando se completa el pago. Si no se paga, nadie queda comprometido.
+        </p>
+      )}
 
       <div className="flex flex-wrap justify-end gap-2 pt-1">
         <button
@@ -116,7 +121,7 @@ function ContractBody({
             onClick={onAccept}
             className="rounded-xl bg-aceptado px-4 py-2 text-xs font-bold text-white hover:bg-aceptado/90 disabled:opacity-50"
           >
-            {accepting ? 'Firmando...' : 'Firmar y aceptar mi parte'}
+            {accepting ? 'Firmando...' : 'Firmar contrato y pagar'}
           </button>
         )}
       </div>

@@ -11,7 +11,7 @@ from core.errors import ApiError
 from core.utils import money, new_invite_code, num, split
 from repositories.orders_repo import get_my_member, lock_order, touch
 from services import agent_service as agent
-from services import contract_service
+from services import contract_service, funding_service
 from services import fleet_logic as fleet
 from services.fleet_service import capacity_error, parse_water_filter
 from services.order_service import recalc_liters, reset_to_draft, upsert_member
@@ -74,6 +74,18 @@ def _require_organizer(order: dict):
         raise ApiError(403, "not_organizer", "Solo el organizador puede hacer esto")
 
 
+def _legacy_schedule(body: dict):
+    """`scheduled_at` en la creación sigue aceptándose (compatibilidad); la entrega ahora se elige al
+    pagar con PUT /api/orders/<id>/schedule. -> (timestamp | None, delivery_mode)."""
+    raw = body.get("scheduled_at")
+    if raw in (None, ""):
+        return None, "asap"
+    ts = fleet.parse_iso(raw)
+    if ts is None or ts <= fleet.now():
+        raise ApiError(400, "invalid_scheduled_at", "scheduled_at debe ser una fecha futura (ISO-8601)")
+    return ts, "scheduled"
+
+
 # ---------------------------------------------------------------- crear
 @bp.post("/api/orders")
 @require_client
@@ -99,6 +111,8 @@ def create_order():
     address = body.get("address")
     address = address.strip()[:200] if isinstance(address, str) and address.strip() else None
     water = parse_water_filter(body.get("water_type"))
+    funding_hours = funding_service.parse_hours(body.get("funding_hours"))
+    sched_ts, delivery_mode = _legacy_schedule(body)
 
     with get_conn() as conn:
         contract_service.require_not_blocked(conn, g.household["id"])
@@ -108,11 +122,14 @@ def create_order():
             code = new_invite_code()
             row = conn.execute(
                 """INSERT INTO orders (organizer_id, raw_text, liters_total, zone, time_window,
-                                       max_budget, status, invite_code, lat, lng, address, water_type)
-                   VALUES (%s, %s, %s, %s, %s, %s, 'draft', %s, %s, %s, %s, %s)
+                                       max_budget, status, invite_code, lat, lng, address, water_type,
+                                       funding_hours, scheduled_at, delivery_mode)
+                   VALUES (%s, %s, %s, %s, %s, %s, 'draft', %s, %s, %s, %s, %s, %s,
+                           to_timestamp(%s), %s)
                    ON CONFLICT (invite_code) DO NOTHING RETURNING id""",
                 (g.household["id"], text.strip(), liters, parsed.get("zone"),
-                 parsed.get("time_window"), max_budget, code, lat, lng, address, water),
+                 parsed.get("time_window"), max_budget, code, lat, lng, address, water,
+                 funding_hours, sched_ts, delivery_mode),
             ).fetchone()
             if row:
                 order_id = row["id"]
@@ -237,10 +254,14 @@ def leave_order(order_id):
 @bp.post("/api/orders/<int:order_id>/negotiate")
 @require_client
 def negotiate_order(order_id):
+    body = _body()
+    funding_hours = funding_service.parse_hours(body.get("funding_hours"))
     with get_conn() as conn:
         order = lock_order(conn, order_id)
         _require_organizer(order)
         _require_editable(order)
+        if funding_hours is not None:
+            conn.execute("UPDATE orders SET funding_hours = %s WHERE id = %s", (funding_hours, order_id))
         missing = []
         if not order["liters_total"] or order["liters_total"] <= 0:
             missing.append("liters")
@@ -306,10 +327,11 @@ def negotiate_order(order_id):
 @bp.get("/api/orders/mine")
 @require_user
 def my_orders():
+    now = fleet.now()
     with get_conn() as conn:
+        funding_service.sweep(conn, now)
         rows = conn.execute(
-            """SELECT o.id, o.status, o.liters_total, o.zone, o.total_price, o.invite_code,
-                      o.organizer_id, o.created_at, m.share AS my_share, m.liters AS my_liters
+            """SELECT o.*, m.share AS my_share, m.liters AS my_liters
                  FROM order_members m JOIN orders o ON o.id = m.order_id
                 WHERE m.household_id = %s
                 ORDER BY o.created_at DESC, o.id DESC""",
@@ -327,6 +349,11 @@ def my_orders():
             "invite_code": r["invite_code"],
             "is_organizer": r["organizer_id"] == g.household["id"],
             "created_at": r["created_at"].isoformat() if r["created_at"] else None,
+            "funding_deadline": r["funding_deadline"].isoformat() if r["funding_deadline"] else None,
+            "seconds_to_deadline": funding_service.seconds_to_deadline(r, now),
+            "delivery_mode": r["delivery_mode"] or "asap",
+            "scheduled_at": r["scheduled_at"].isoformat() if r["scheduled_at"] else None,
+            "cancel_reason": r["cancel_reason"],
         }
         for r in rows
     ])
@@ -404,5 +431,56 @@ def get_contract(order_id):
             ).fetchone())
         if not allowed:
             raise ApiError(403, "forbidden", "No tienes acceso a esta orden")
-        out = contract_service.contract_view(conn, o, fleet.now())
+        funding_service.expire_if_due(conn, order_id)
+        o = conn.execute("SELECT * FROM orders WHERE id = %s", (order_id,)).fetchone()
+        out = contract_service.contract_view(conn, o, fleet.now(), g.household["id"])
     return jsonify(out)
+
+
+# ---------------------------------------------------------------- plazo de pago y entrega (API_V8.md)
+@bp.post("/api/orders/<int:order_id>/funding/extend")
+@require_client
+def extend_funding(order_id):
+    """Suma 24 h al plazo para juntar el pago; solo el organizador y solo una vez."""
+    expired = False
+    with get_conn() as conn:
+        order = lock_order(conn, order_id)
+        _require_organizer(order)
+        if funding_service.expire_if_due(conn, order_id):
+            expired = True
+        elif not funding_service.is_pending(order):
+            raise ApiError(409, "order_not_pending_funding",
+                           "Este pedido no está esperando el pago completo")
+        else:
+            funding_service.extend(conn, order)
+            return jsonify(serialize_order(conn, order_id, g.household["id"]))
+    if expired:    # la cancelación ya se guardó; ahora sí se responde el error
+        raise ApiError(409, "order_not_pending_funding", funding_service.EXPIRED_MESSAGE)
+
+
+@bp.put("/api/orders/<int:order_id>/schedule")
+@require_client
+def set_schedule(order_id):
+    """Elige cuándo se entrega: lo antes posible o a una hora (1 h a 7 días). Antes de que salga la pipa."""
+    body = _body()
+    now = fleet.now()
+    mode, ts = funding_service.validate_schedule(body, now)
+    expired = False
+    with get_conn() as conn:
+        order = lock_order(conn, order_id)
+        _require_organizer(order)
+        if funding_service.expire_if_due(conn, order_id, now):
+            expired = True
+        elif order["status"] not in ("accepted", "funded"):
+            raise ApiError(409, "order_not_schedulable",
+                           "Solo se puede elegir la entrega cuando el pedido está aceptado o pagado")
+        elif order["dispatched_at"] is not None:
+            raise ApiError(409, "already_dispatched", "La pipa ya salió: la entrega ya no se puede cambiar")
+        else:
+            funding_service.set_schedule(conn, order, mode, ts, now)
+            if order["status"] == "funded":
+                from services.fleet_service import maybe_dispatch
+                maybe_dispatch(conn, order_id, now)
+            return jsonify(serialize_order(conn, order_id, g.household["id"]))
+    if expired:
+        raise ApiError(409, "order_not_schedulable", funding_service.EXPIRED_MESSAGE)

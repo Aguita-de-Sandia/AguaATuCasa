@@ -21,7 +21,7 @@ from core.db import get_conn
 from core.errors import ApiError
 from core.utils import money, num, split
 from repositories.orders_repo import lock_order, touch
-from services import bid_service, contract_service, settlement_service
+from services import bid_service, contract_service, funding_service, settlement_service
 from services import fleet_logic as fleet
 from services.fleet_service import (active_trips, capacity_error, maybe_dispatch, provider_view,
                                     quote_for, require_water_match)
@@ -61,6 +61,10 @@ def _item(conn, o, p, view):
         "fits_capacity": o["liters_total"] <= p["capacity_l"],
         "mode": o["mode"] or "negotiated",
         "water_type": o["water_type"],
+        "delivery_mode": o["delivery_mode"] or "asap",
+        "scheduled_at": o["scheduled_at"].isoformat() if o["scheduled_at"] else None,
+        "funding_hours": o["funding_hours"] or funding_service.default_hours(conn, o["id"]),
+        "funding_deadline": o["funding_deadline"].isoformat() if o["funding_deadline"] else None,
         "client_offer": budget if o["mode"] == "bid" else None,
         "my_bid": bid_service.my_bid(conn, o["id"], p["id"]) if o["mode"] == "bid" else None,
     }
@@ -71,6 +75,7 @@ def _item(conn, o, p, view):
 def open_requests():
     t = fleet.now()
     with get_conn() as conn:
+        funding_service.sweep(conn, t)
         p = conn.execute("SELECT * FROM providers WHERE id = %s", (g.provider["id"],)).fetchone()
         view = provider_view(p, active_trips(conn).get(p["id"]), t)
         susp = settlement_service.suspension(conn, p["id"], t)
@@ -181,7 +186,7 @@ def offer(order_id):
                     WHERE order_id = %s""",
                 (ver, secrets.token_hex(6), secrets.token_hex(4), order_id),
             )
-            conn.execute("UPDATE orders SET status = 'funded' WHERE id = %s", (order_id,))
+            funding_service.mark_funded(conn, order_id, t)
             contract_service.sign(conn, order_id)   # el cliente demo firma al aceptar y pagar
             maybe_dispatch(conn, order_id, t)
         touch(conn, order_id)

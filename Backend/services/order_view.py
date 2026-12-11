@@ -8,7 +8,7 @@ from decimal import Decimal
 
 from core.errors import ApiError
 from core.utils import num
-from services import contract_service
+from services import contract_service, funding_service
 from services import fleet_logic as fleet
 from services import tax_service, weather_service
 from services.fleet_service import provider_brief
@@ -19,6 +19,9 @@ def serialize_order(conn, order_id: int, household_id: int | None = None) -> dic
     o = conn.execute("SELECT * FROM orders WHERE id = %s", (order_id,)).fetchone()
     if not o:
         raise ApiError(404, "order_not_found", "No existe la orden")
+    now = fleet.now()
+    if funding_service.expire_if_due(conn, order_id, now):   # plazo vencido: se cancela al mirarla
+        o = conn.execute("SELECT * FROM orders WHERE id = %s", (order_id,)).fetchone()
 
     offer = None
     if o["provider_id"] is not None:
@@ -141,7 +144,8 @@ def serialize_order(conn, order_id: int, household_id: int | None = None) -> dic
         "lat": o["lat"],
         "lng": o["lng"],
         "address": o["address"],
-        "scheduled_at": o["scheduled_at"].isoformat() if o["scheduled_at"] else None,
+        **funding_service.fields(conn, o, now),
+        "contract_status": contract_service.contract_status(conn, o, household_id),
         "mode": o["mode"] or "negotiated",
         "water_type": o["water_type"],
         "my_rating": my_rating,

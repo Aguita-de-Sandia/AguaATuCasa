@@ -24,6 +24,8 @@ from core.utils import money, num
 from repositories import codi_repo
 from repositories.orders_repo import get_my_member, get_order, lock_order, touch
 from services.onboarding_service import normalize_phone
+from services import fleet_logic as fleet
+from services import funding_service
 from services.order_service import fund_if_complete
 from services.order_view import serialize_order
 
@@ -89,6 +91,7 @@ def create_charge(household_id: int, order_id: int) -> tuple[dict, int]:
         # El bloqueo de la orden evita dos QR simultáneos para el mismo miembro.
         order = lock_order(conn, order_id)
         me = get_my_member(conn, order_id, household_id)
+        funding_service.require_not_expired(order, fleet.now())
         if order["status"] != "accepted" or not order["provider_id"]:
             raise ApiError(409, "order_not_accepted", "La orden aún no está aceptada por todos")
         if me["accepted_version"] != order["version"]:
@@ -141,6 +144,7 @@ def create_push_charge(household_id: int, order_id: int, phone_raw) -> tuple[dic
     with get_conn() as conn:
         order = lock_order(conn, order_id)
         me = get_my_member(conn, order_id, household_id)
+        funding_service.require_not_expired(order, fleet.now())
         if order["status"] != "accepted" or not order["provider_id"]:
             raise ApiError(409, "order_not_accepted", "La orden aún no está aceptada por todos")
         if me["accepted_version"] != order["version"]:

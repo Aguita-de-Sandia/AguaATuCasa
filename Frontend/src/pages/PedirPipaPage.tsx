@@ -1,6 +1,5 @@
 import {
   ArrowLeft,
-  CalendarClock,
   CheckCircle2,
   ChevronDown,
   ChevronUp,
@@ -12,9 +11,8 @@ import {
   Route,
   Truck,
   Users,
-  Zap,
 } from 'lucide-react'
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { ApiError, createBidOrder, getWeather, updateMyLiters, useApi } from '../api'
 import { ConfirmedLocationCard, LocationFields } from '../components/client/LocationFields'
@@ -42,7 +40,6 @@ import {
 import { clientBlockedMessage } from '../lib/penalties'
 import type {
   AddressResult,
-  FleetTruck,
   LatLngTuple,
   Order,
   Quote,
@@ -54,6 +51,7 @@ import type {
 
 const LITER_CHIPS = [1000, 2500, 5000, 10000]
 const GROUP_CHIPS = [5000, 10000, 15000, 20000]
+const FUNDING_HOURS = [6, 12, 24, 48]
 const STEPS = ['Ubicación', 'Litros', 'Elegir pipa', 'Confirmar']
 
 function median(nums: number[]): number {
@@ -61,58 +59,6 @@ function median(nums: number[]): number {
   const a = [...nums].sort((x, y) => x - y)
   const mid = Math.floor(a.length / 2)
   return a.length % 2 ? a[mid] : (a[mid - 1] + a[mid]) / 2
-}
-
-// ---------------------------------------------------------------- agenda
-
-function parseHours(workHours: string | undefined): [number, number] {
-  const m = workHours?.match(/(\d{1,2}):(\d{2})\s*[–—-]\s*(\d{1,2}):(\d{2})/)
-  if (!m) return [7 * 60, 19 * 60]
-  return [Number(m[1]) * 60 + Number(m[2]), Number(m[3]) * 60 + Number(m[4])]
-}
-
-function pad(n: number) {
-  return String(n).padStart(2, '0')
-}
-
-/** ISO 8601 con el desfase local, p. ej. 2026-12-10T16:00:00-06:00. */
-function toIsoLocal(d: Date): string {
-  const off = -d.getTimezoneOffset()
-  const sign = off >= 0 ? '+' : '-'
-  const abs = Math.abs(off)
-  return (
-    `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}` +
-    `T${pad(d.getHours())}:${pad(d.getMinutes())}:00${sign}${pad(Math.floor(abs / 60))}:${pad(abs % 60)}`
-  )
-}
-
-function nextDays(): Date[] {
-  const base = new Date()
-  base.setHours(0, 0, 0, 0)
-  return Array.from({ length: 7 }, (_, i) => {
-    const d = new Date(base)
-    d.setDate(base.getDate() + i)
-    return d
-  })
-}
-
-function dayLabel(d: Date, i: number) {
-  if (i === 0) return 'Hoy'
-  if (i === 1) return 'Mañana'
-  return d.toLocaleDateString('es-MX', { weekday: 'short', day: 'numeric', month: 'short' })
-}
-
-function slotsFor(day: Date, workHours: string | undefined): string[] {
-  const [start, end] = parseHours(workHours)
-  const now = new Date()
-  const minLead = now.getTime() + 30 * 60 * 1000
-  const out: string[] = []
-  for (let m = start; m < end; m += 30) {
-    const d = new Date(day)
-    d.setHours(Math.floor(m / 60), m % 60, 0, 0)
-    if (d.getTime() > minLead) out.push(`${pad(Math.floor(m / 60))}:${pad(m % 60)}`)
-  }
-  return out
 }
 
 /** Chips + campo numérico de litros (usado para "mis litros" y "litros del grupo"). */
@@ -227,9 +173,7 @@ export function PedirPipaPage() {
   const [offerError, setOfferError] = useState<string | null>(null)
   const [minSuggested, setMinSuggested] = useState<number | null>(null)
   const [offering, setOffering] = useState(false)
-  const [when, setWhen] = useState<'asap' | 'later'>('asap')
-  const [dayIdx, setDayIdx] = useState(0)
-  const [slot, setSlot] = useState('')
+  const [fundingHours, setFundingHours] = useState<number>(24)
   const [submitting, setSubmitting] = useState(false)
   const [submitError, setSubmitError] = useState<string | null>(null)
 
@@ -338,18 +282,10 @@ export function PedirPipaPage() {
   const partOf = (total: number) => (shared && totalLiters > 0 ? (total * liters) / totalLiters : total)
 
   const liveChosen = chosen ? (quotes.find((q) => q.provider_id === chosen.provider_id) ?? chosen) : null
-  const chosenTruck: FleetTruck | undefined = chosen ? trucks.find((t) => t.id === chosen.provider_id) : undefined
   // Con pipa elegida se puede pagar su precio o proponer el mío; sin pipa elegida solo se propone.
   const isOffer = payChoice === 'offer' || liveChosen === null
   const counterOffer = isOffer && liveChosen !== null && offerValue > 0 && offerValue < liveChosen.total
   const sendsBid = isOffer && offerValue > 0 && (liveChosen === null || offerValue < liveChosen.total)
-
-  const days = useMemo(() => nextDays(), [])
-  const slots = useMemo(
-    () => slotsFor(days[dayIdx], chosenTruck?.work_hours),
-    [days, dayIdx, chosenTruck?.work_hours],
-  )
-  const effectiveSlot = slots.includes(slot) ? slot : (slots[0] ?? '')
 
   // ---- navegación entre pasos
 
@@ -387,9 +323,7 @@ export function PedirPipaPage() {
     setOfferInput('')
     setOfferError(null)
     setMinSuggested(null)
-    setWhen('asap')
-    setDayIdx(0)
-    setSlot('')
+    setFundingHours(24)
     setSubmitError(null)
     setCollapsed(false)
     setStep(3)
@@ -401,9 +335,7 @@ export function PedirPipaPage() {
     setPayChoice('offer')
     setOfferError(null)
     setMinSuggested(null)
-    setWhen('asap')
-    setDayIdx(0)
-    setSlot('')
+    setFundingHours(24)
     setSubmitError(null)
     setStep(3)
   }
@@ -446,7 +378,7 @@ export function PedirPipaPage() {
     }
   }
 
-  async function sendOffer(amount: number, scheduledAt?: string) {
+  async function sendOffer(amount: number) {
     if (!loc) return
     setOffering(true)
     setOfferError(null)
@@ -458,8 +390,8 @@ export function PedirPipaPage() {
         lng: loc.lng,
         address: loc.address,
         offer_total: Math.round(amount * 100) / 100,
-        scheduled_at: scheduledAt,
         water_type: waterType,
+        funding_hours: shared ? fundingHours : undefined,
       })
       await finish(order)
     } catch (err) {
@@ -482,23 +414,12 @@ export function PedirPipaPage() {
 
   async function handleConfirm() {
     if (!loc) return
-    let scheduledAt = ''
-    if (when === 'later') {
-      if (!effectiveSlot) {
-        setSubmitError('No hay horarios disponibles ese día. Elige otro día.')
-        return
-      }
-      const [h, m] = effectiveSlot.split(':').map(Number)
-      const d = new Date(days[dayIdx])
-      d.setHours(h, m, 0, 0)
-      scheduledAt = toIsoLocal(d)
-    }
     setSubmitError(null)
     // Precio propio (estilo DiDi): menos que el de la pipa, o sin pipa elegida. Se manda como
     // oferta a las pipas cercanas; aceptan o contraofertan y tú eliges.
     if (sendsBid) {
       setSubmitting(true)
-      await sendOffer(offerValue, scheduledAt || undefined)
+      await sendOffer(offerValue)
       setSubmitting(false)
       return
     }
@@ -513,8 +434,8 @@ export function PedirPipaPage() {
           lat: loc.lat,
           lng: loc.lng,
           address: loc.address,
-          scheduled_at: scheduledAt || undefined,
           water_type: waterType,
+          funding_hours: shared ? fundingHours : undefined,
         },
       })
       await finish(order)
@@ -1009,77 +930,37 @@ export function PedirPipaPage() {
                   </dl>
                 </div>
 
-                <fieldset>
-                  <legend className="etiqueta text-ink-muted">¿Cuándo la quieres?</legend>
-                  <div className="mt-1 grid grid-cols-2 gap-2" role="radiogroup" aria-label="Cuándo entregar">
-                    {(
-                      [
-                        ['asap', 'Lo antes posible', Zap],
-                        ['later', 'Programar', CalendarClock],
-                      ] as const
-                    ).map(([w, label, Icon]) => (
-                      <button
-                        key={w}
-                        type="button"
-                        role="radio"
-                        aria-checked={when === w}
-                        onClick={() => setWhen(w)}
-                        className={`flex min-h-11 items-center gap-2 rounded-xl border px-3 py-2.5 text-left text-sm font-bold ${
-                          when === w
-                            ? 'border-turquesa-600 bg-turquesa-100/60 text-ink ring-2 ring-turquesa-600/20'
-                            : 'border-line bg-surface-raised text-ink-muted'
-                        }`}
-                      >
-                        <Icon className="h-4 w-4 shrink-0 text-turquesa-600" aria-hidden />
-                        {label}
-                      </button>
-                    ))}
-                  </div>
-                </fieldset>
-
-                {when === 'later' && (
-                  <div className="grid grid-cols-2 gap-2">
-                    <div>
-                      <label htmlFor="pedir-dia" className="etiqueta text-ink-muted">
-                        Día
-                      </label>
-                      <select
-                        id="pedir-dia"
-                        value={dayIdx}
-                        onChange={(e) => setDayIdx(Number(e.target.value))}
-                        className="mt-1 min-h-11 w-full rounded-xl border border-line-strong bg-surface-raised px-2.5 py-2.5"
-                      >
-                        {days.map((d, i) => (
-                          <option key={d.toISOString()} value={i}>
-                            {dayLabel(d, i)}
-                          </option>
-                        ))}
-                      </select>
+                {shared ? (
+                  <fieldset>
+                    <legend className="etiqueta text-ink-muted">¿Cuánto tiempo tienen para juntar el pago?</legend>
+                    <div className="mt-1 grid grid-cols-4 gap-2" role="radiogroup" aria-label="Tiempo para juntar el pago">
+                      {FUNDING_HOURS.map((h) => (
+                        <button
+                          key={h}
+                          type="button"
+                          role="radio"
+                          aria-checked={fundingHours === h}
+                          onClick={() => setFundingHours(h)}
+                          className={`min-h-11 rounded-xl px-2 py-2.5 text-sm font-bold transition ${
+                            fundingHours === h
+                              ? 'bg-turquesa-600 text-white'
+                              : 'bg-surface-sunken text-ink-muted ring-1 ring-line hover:bg-azul-cielo-100'
+                          }`}
+                        >
+                          {h} h
+                        </button>
+                      ))}
                     </div>
-                    <div>
-                      <label htmlFor="pedir-hora" className="etiqueta text-ink-muted">
-                        Hora
-                      </label>
-                      <select
-                        id="pedir-hora"
-                        value={effectiveSlot}
-                        onChange={(e) => setSlot(e.target.value)}
-                        disabled={slots.length === 0}
-                        className="mt-1 min-h-11 w-full rounded-xl border border-line-strong bg-surface-raised px-2.5 py-2.5 disabled:opacity-50"
-                      >
-                        {slots.length === 0 && <option value="">Sin horarios</option>}
-                        {slots.map((s) => (
-                          <option key={s} value={s}>
-                            {s}
-                          </option>
-                        ))}
-                      </select>
-                    </div>
-                    <p className="col-span-2 nota text-ink-subtle">
-                      Horario de la pipa: {chosenTruck?.work_hours ?? '07:00–19:00'}
-                      {chosenTruck?.work_days ? ` · ${chosenTruck.work_days}` : ''}
+                    <p className="mt-1.5 nota text-ink-subtle">
+                      Cuenta desde que la pipa acepte. Si no se junta el pago a tiempo, el pedido se cancela sin sanción y
+                      se devuelve lo pagado.
                     </p>
-                  </div>
+                  </fieldset>
+                ) : (
+                  <p className="flex items-start gap-2 rounded-xl bg-surface-sunken px-3 py-2 text-xs text-ink-muted">
+                    <Clock className="mt-0.5 h-4 w-4 shrink-0 text-turquesa-600" aria-hidden />
+                    Tendrás 2 horas para pagar cuando la pipa acepte.
+                  </p>
                 )}
 
                 {/* ¿Cuánto quieres pagar? El precio de la pipa o el mío */}
