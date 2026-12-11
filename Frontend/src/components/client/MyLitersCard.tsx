@@ -24,7 +24,8 @@ export function MyLitersCard({
 
   const editable = ['confirmed', 'offer_ready', 'no_offer'].includes(order.status)
   const paid = member.payment_status === 'confirmed'
-  const canEdit = editable && !paid
+  const locked = Boolean(order.contract_signed)
+  const canEdit = editable && !paid && !locked
 
   const value = draft ?? member.liters
   const dirty = value !== member.liters
@@ -116,9 +117,11 @@ export function MyLitersCard({
       ) : (
         <p className="mt-2 text-sm text-ink-muted">
           Tus litros: <strong>{member.liters.toLocaleString('es-MX')} L</strong>.{' '}
-          {paid
-            ? 'Ya pagaste, así que ya no se pueden cambiar.'
-            : 'El pedido ya no se puede editar.'}
+          {locked
+            ? 'Ya hay un contrato firmado: el precio y los litros no se pueden cambiar.'
+            : paid
+              ? 'Ya pagaste, así que ya no se pueden cambiar.'
+              : 'El pedido ya no se puede editar.'}
         </p>
       )}
     </section>

@@ -1,16 +1,16 @@
 import { esMX } from '@clerk/localizations'
 import { ClerkProvider, useAuth, useClerk, useUser } from '@clerk/react'
-import { useCallback, useMemo, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
+import { api } from '../api/client'
 import { API_URL_MISSING } from '../api/config'
 import { ConfigError } from '../components/ConfigError'
-import type { UserProfile, UserRole } from '../types'
+import type { MeResponse, Side, UserProfile } from '../types'
 import {
   AuthContext,
   CLERK_PUBLISHABLE_KEY,
+  setIntent,
   type AuthContextValue,
 } from './authState'
-
-const ROLE_STORAGE_KEY = 'aguaflow_role_v2'
 
 // Clerk con la marca de Agua en tu Casa y compacto (cabe en pantalla sin scroll).
 const CLERK_APPEARANCE = {
@@ -31,59 +31,19 @@ const CLERK_APPEARANCE = {
   },
 }
 
-function asRole(raw: unknown): UserRole | null {
-  return raw === 'solicitante' || raw === 'vecino' || raw === 'proveedor' ? raw : null
-}
-
-// El rol se guarda POR CUENTA (antes era uno solo para todo el navegador, así que
-// si alguien elegía "Tengo una pipa", cualquier cuenta abría en modo pipa).
-function readStoredRole(userId: string | undefined): UserRole | null {
-  if (!userId) return null
-  try {
-    localStorage.removeItem(ROLE_STORAGE_KEY) // clave vieja compartida
-    return asRole(localStorage.getItem(`${ROLE_STORAGE_KEY}:${userId}`))
-  } catch {
-    return null
-  }
+interface MeState {
+  uid: string
+  data: MeResponse | null
+  error: string | null
 }
 
 function ClerkAuthBridge({ children }: { children: ReactNode }) {
   const { isLoaded, isSignedIn, user: clerkUser } = useUser()
   const { getToken: clerkGetToken } = useAuth()
   const clerk = useClerk()
-  // Rol elegido en esta sesión (para cambiar al instante, antes de que Clerk responda).
-  const [roleOverride, setRoleOverride] = useState<{ uid: string; role: UserRole } | null>(null)
+  const [meState, setMeState] = useState<MeState | null>(null)
 
   const uid = clerkUser?.id
-  const effectiveRole: UserRole | null =
-    (roleOverride && roleOverride.uid === uid ? roleOverride.role : null) ??
-    asRole(clerkUser?.unsafeMetadata?.role) ??
-    readStoredRole(uid)
-
-  const selectRole = useCallback(
-    async (role: UserRole) => {
-      if (!clerkUser) return
-      setRoleOverride({ uid: clerkUser.id, role })
-      try {
-        localStorage.setItem(`${ROLE_STORAGE_KEY}:${clerkUser.id}`, role)
-      } catch {
-        // ignore
-      }
-      if (clerkUser) {
-        try {
-          await clerkUser.update({
-            unsafeMetadata: {
-              ...clerkUser.unsafeMetadata,
-              role,
-            },
-          })
-        } catch {
-          // Si metadata no está habilitada, se mantiene en localStorage
-        }
-      }
-    },
-    [clerkUser],
-  )
 
   const getToken = useCallback(async () => {
     try {
@@ -93,14 +53,79 @@ function ClerkAuthBridge({ children }: { children: ReactNode }) {
     }
   }, [clerkGetToken])
 
+  const loadMe = useCallback(
+    async (forUid: string): Promise<MeState> => {
+      try {
+        const token = await getToken()
+        const data = await api<MeResponse>('/api/me', { token })
+        return { uid: forUid, data, error: null }
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : 'No se pudo cargar tu cuenta.'
+        return { uid: forUid, data: null, error: msg }
+      }
+    },
+    [getToken],
+  )
+
+  // La fuente de verdad del lado (cliente / pipero) es el backend: GET /api/me.
+  useEffect(() => {
+    if (!uid || !isSignedIn) return
+    let cancelled = false
+    void loadMe(uid).then((s) => {
+      if (!cancelled) setMeState(s)
+    })
+    return () => {
+      cancelled = true
+    }
+  }, [uid, isSignedIn, loadMe])
+
+  const refreshMe = useCallback(async () => {
+    if (!uid) return
+    setMeState(await loadMe(uid))
+  }, [uid, loadMe])
+
+  const chooseSide = useCallback(
+    async (side: Side) => {
+      const name =
+        clerkUser?.fullName ||
+        clerkUser?.firstName ||
+        clerkUser?.username ||
+        clerkUser?.primaryEmailAddress?.emailAddress?.split('@')[0] ||
+        undefined
+      const token = await getToken()
+      // 'cliente' se guarda como 'solicitante' en el backend.
+      await api('/api/me/role', {
+        method: 'POST',
+        token,
+        body: { role: side === 'proveedor' ? 'proveedor' : 'solicitante', name },
+      })
+      await refreshMe()
+    },
+    [clerkUser, getToken, refreshMe],
+  )
+
   const signOut = useCallback(async () => {
-    setRoleOverride(null)
+    setMeState(null)
     await clerk.signOut()
   }, [clerk])
 
+  const signUpAsPipero = useCallback(async () => {
+    setIntent('proveedor')
+    setMeState(null)
+    const back = `${window.location.origin}/#/`
+    // Con callback, Clerk no redirige solo: se abre el registro de inmediato.
+    await clerk.signOut(() => {
+      void clerk.redirectToSignUp({ signUpForceRedirectUrl: back, signInForceRedirectUrl: back })
+    })
+  }, [clerk])
+
+  const current = meState && meState.uid === uid ? meState : null
+  const me = current?.data ?? null
+  const side: Side | null = me?.role_locked ? me.side : null
+
   const value = useMemo<AuthContextValue>(() => {
     const profile: UserProfile | null =
-      isSignedIn && clerkUser && effectiveRole
+      isSignedIn && clerkUser && side
         ? {
             id: clerkUser.id,
             // Si la cuenta no tiene nombre, se usa el usuario o la parte local del correo.
@@ -111,34 +136,49 @@ function ClerkAuthBridge({ children }: { children: ReactNode }) {
               clerkUser.primaryEmailAddress?.emailAddress?.split('@')[0] ||
               'Mi cuenta',
             email: clerkUser.primaryEmailAddress?.emailAddress || '',
-            role: effectiveRole,
+            role: side === 'proveedor' ? 'proveedor' : 'solicitante',
+            side,
           }
         : null
 
     return {
-      isLoaded,
+      // Con sesión, se espera también a /api/me para no mandar a nadie al onboarding por error.
+      isLoaded: isLoaded && (!isSignedIn || current !== null),
       isSignedIn: Boolean(isSignedIn),
       user: profile,
-      hasCompletedOnboarding: Boolean(isSignedIn && effectiveRole),
+      hasCompletedOnboarding: Boolean(isSignedIn && side),
+      side,
+      me,
+      meError: current?.error ?? null,
+      refreshMe,
+      chooseSide,
+      signUpAsPipero,
       getToken,
-      selectRole,
       signOut,
     }
-  }, [clerkUser, effectiveRole, getToken, isLoaded, isSignedIn, selectRole, signOut])
+  }, [
+    chooseSide,
+    clerkUser,
+    current,
+    getToken,
+    isLoaded,
+    isSignedIn,
+    me,
+    refreshMe,
+    side,
+    signOut,
+    signUpAsPipero,
+  ])
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>
 }
 
 export function AppAuthProvider({ children }: { children: ReactNode }) {
   if (!CLERK_PUBLISHABLE_KEY) {
-    return (
-      <ConfigError detail="Falta VITE_CLERK_PUBLISHABLE_KEY" />
-    )
+    return <ConfigError detail="Falta VITE_CLERK_PUBLISHABLE_KEY" />
   }
   if (API_URL_MISSING) {
-    return (
-      <ConfigError detail="Falta VITE_API_URL" />
-    )
+    return <ConfigError detail="Falta VITE_API_URL" />
   }
   return (
     <ClerkProvider
@@ -150,8 +190,8 @@ export function AppAuthProvider({ children }: { children: ReactNode }) {
       signUpFallbackRedirectUrl="/"
       localization={esMX}
       appearance={CLERK_APPEARANCE}
-      >
+    >
       <ClerkAuthBridge>{children}</ClerkAuthBridge>
-      </ClerkProvider>
+    </ClerkProvider>
   )
 }

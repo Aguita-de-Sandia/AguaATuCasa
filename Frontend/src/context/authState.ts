@@ -1,5 +1,5 @@
 import { createContext, useContext } from 'react'
-import type { UserProfile, UserRole } from '../types'
+import type { MeResponse, Side, UserProfile } from '../types'
 
 export const CLERK_PUBLISHABLE_KEY =
   (import.meta.env.VITE_CLERK_PUBLISHABLE_KEY as string | undefined)?.trim() || ''
@@ -10,7 +10,17 @@ export interface AuthContextValue {
   user: UserProfile | null
   hasCompletedOnboarding: boolean
   getToken: () => Promise<string | null>
-  selectRole: (role: UserRole) => Promise<void>
+  /** Lado de la cuenta (fijo desde el onboarding) o null si aún no lo elige. */
+  side: Side | null
+  /** Datos de GET /api/me (penalizaciones, bloqueo). */
+  me: MeResponse | null
+  /** Error al cargar /api/me (no se debe confundir con "sin onboarding"). */
+  meError: string | null
+  refreshMe: () => Promise<void>
+  /** Elige el lado UNA vez (POST /api/me/role). Lanza ApiError (409 role_locked). */
+  chooseSide: (side: Side) => Promise<void>
+  /** Cierra sesión y abre el registro de pipero (otra cuenta, otro correo). */
+  signUpAsPipero: () => Promise<void>
   signOut: () => Promise<void>
 }
 
@@ -24,10 +34,29 @@ export function useAppAuth(): AuthContextValue {
   return ctx
 }
 
-/** Vista por defecto para todos los roles: Pedir pipa. */
-export function getHomePathForRole(role: UserRole): string {
-  void role // todos los roles aterrizan en Pedir pipa
-  return '/pedir'
+/** Pantalla inicial según el lado de la cuenta. */
+export function getHomePathForSide(side: Side): string {
+  return side === 'proveedor' ? '/proveedor' : '/pedir'
+}
+
+const INTENT_KEY = 'aguaflow_intent'
+
+/** Intención elegida en el login (antes de Clerk); el onboarding la preselecciona. */
+export function getIntent(): Side | null {
+  try {
+    const v = localStorage.getItem(INTENT_KEY)
+    return v === 'cliente' || v === 'proveedor' ? v : null
+  } catch {
+    return null
+  }
+}
+
+export function setIntent(side: Side): void {
+  try {
+    localStorage.setItem(INTENT_KEY, side)
+  } catch {
+    // ignore
+  }
 }
 
 const NEXT_KEY = 'aguaflow_next'

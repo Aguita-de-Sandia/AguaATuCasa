@@ -4,12 +4,14 @@ from decimal import Decimal, InvalidOperation
 
 from flask import Blueprint, g, jsonify, request
 
-from core.auth import require_user
+from core.auth import require_client, require_user
 from core.db import get_conn
 from core.errors import ApiError
 from core.utils import money, new_invite_code, num, split
 from repositories.orders_repo import get_my_member, lock_order, touch
 from services import agent_service as agent
+from services import contract_service
+from services import fleet_logic as fleet
 from services.order_service import recalc_liters, reset_to_draft, upsert_member
 from services.order_view import serialize_order
 
@@ -59,6 +61,7 @@ def _text(v, field: str) -> str:
 
 
 def _require_editable(order: dict):
+    contract_service.require_unlocked(order)
     if order["status"] not in EDITABLE:
         raise ApiError(409, "order_not_editable",
                        f"La orden está en estado '{order['status']}' y ya no se puede modificar")
@@ -71,7 +74,7 @@ def _require_organizer(order: dict):
 
 # ---------------------------------------------------------------- crear
 @bp.post("/api/orders")
-@require_user
+@require_client
 def create_order():
     body = _body()
     text = body.get("text")
@@ -88,6 +91,7 @@ def create_order():
     max_budget = _pos_money(parsed["max_budget"], "max_budget") if parsed.get("max_budget") else None
 
     with get_conn() as conn:
+        contract_service.require_not_blocked(conn, g.household["id"])
         order_id = None
         code = None
         for _ in range(8):
@@ -113,7 +117,7 @@ def create_order():
 
 # ---------------------------------------------------------------- corregir
 @bp.patch("/api/orders/<int:order_id>")
-@require_user
+@require_client
 def patch_order(order_id):
     body = _body()
     keys = [k for k in ("liters", "zone", "time_window", "max_budget") if k in body]
@@ -149,7 +153,7 @@ def patch_order(order_id):
 
 # ---------------------------------------------------------------- unirse
 @bp.post("/api/orders/join")
-@require_user
+@require_client
 def join_order():
     body = _body()
     code = body.get("invite_code")
@@ -173,7 +177,7 @@ def join_order():
 
 # ---------------------------------------------------------------- mis litros
 @bp.patch("/api/orders/<int:order_id>/members/me")
-@require_user
+@require_client
 def patch_my_liters(order_id):
     liters = _pos_int(_body().get("liters"), "liters")
     with get_conn() as conn:
@@ -202,7 +206,7 @@ def patch_my_liters(order_id):
 
 # ---------------------------------------------------------------- salir
 @bp.post("/api/orders/<int:order_id>/leave")
-@require_user
+@require_client
 def leave_order(order_id):
     with get_conn() as conn:
         order = lock_order(conn, order_id)
@@ -222,7 +226,7 @@ def leave_order(order_id):
 
 # ---------------------------------------------------------------- negociar
 @bp.post("/api/orders/<int:order_id>/negotiate")
-@require_user
+@require_client
 def negotiate_order(order_id):
     with get_conn() as conn:
         order = lock_order(conn, order_id)
@@ -362,4 +366,28 @@ def get_order(order_id):
         if not allowed:
             raise ApiError(403, "forbidden", "No tienes acceso a esta orden")
         out = serialize_order(conn, order_id, g.household["id"])
+    return jsonify(out)
+
+
+@bp.get("/api/orders/<int:order_id>/contract")
+@require_user
+def get_contract(order_id):
+    """Contrato del pedido, cláusulas y lo que costaría cancelar AHORA (API_V3.md §2)."""
+    with get_conn() as conn:
+        o = conn.execute("SELECT * FROM orders WHERE id = %s", (order_id,)).fetchone()
+        if not o:
+            raise ApiError(404, "order_not_found", "No existe la orden")
+        member = conn.execute(
+            "SELECT 1 FROM order_members WHERE order_id = %s AND household_id = %s",
+            (order_id, g.household["id"]),
+        ).fetchone()
+        allowed = bool(member)
+        if not allowed and o["provider_id"] is not None:
+            allowed = bool(conn.execute(
+                "SELECT 1 FROM providers WHERE id = %s AND clerk_user_id = %s",
+                (o["provider_id"], g.user_id),
+            ).fetchone())
+        if not allowed:
+            raise ApiError(403, "forbidden", "No tienes acceso a esta orden")
+        out = contract_service.contract_view(conn, o, fleet.now())
     return jsonify(out)

@@ -1,5 +1,6 @@
 """Reglas de negocio de órdenes: recalcular litros, invalidar ofertas, miembros."""
 
+from services import contract_service
 from services.fleet_service import maybe_dispatch, requote_direct
 
 
@@ -70,3 +71,5 @@ def maybe_mark_accepted(conn, order: dict) -> None:
     ).fetchall()
     if members and all(m["accepted_version"] == o["version"] for m in members):
         conn.execute("UPDATE orders SET status = 'accepted', updated_at = now() WHERE id = %s", (o["id"],))
+        # Nace el contrato: foto inmutable del pedido (API_V3.md §2).
+        contract_service.sign(conn, o["id"])

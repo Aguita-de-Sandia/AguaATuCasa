@@ -158,8 +158,8 @@ def _direct(client, clock, scheduled=None, provider=None, liters=2500):
 
 
 def _fund(client, oid, version=1):
-    assert client.post(f"/api/orders/{oid}/accept", json={"version": version}, headers=LUPITA).status_code == 200
-    r = client.post(f"/api/provider/orders/{oid}/accept", json={"version": version}, headers=BETO)
+    assert client.post(f"/api/orders/{oid}/accept", json={"version": version, "accept_contract": True}, headers=LUPITA).status_code == 200
+    r = client.post(f"/api/provider/orders/{oid}/accept", json={"version": version, "accept_contract": True}, headers=BETO)
     assert r.status_code == 200, r.get_json()
     assert r.get_json()["status"] == "accepted"
     r = client.post(f"/api/orders/{oid}/pay", json={"idempotency_key": f"k-{oid}"}, headers=LUPITA)
@@ -332,7 +332,7 @@ def test_simulated_pipa_accepts_and_delivers_by_itself(client, clock):
     """Las pipas sembradas (sin cuenta real de Clerk) firman y entregan solas."""
     o = _direct(client, clock).get_json()
     oid = o["id"]
-    assert client.post(f"/api/orders/{oid}/accept", json={"version": 1}, headers=LUPITA).get_json()["status"] == "accepted"
+    assert client.post(f"/api/orders/{oid}/accept", json={"version": 1, "accept_contract": True}, headers=LUPITA).get_json()["status"] == "accepted"
     r = client.post(f"/api/orders/{oid}/pay", json={"idempotency_key": f"s-{oid}"}, headers=LUPITA)
     assert r.get_json()["status"] == "funded"
     assert client.get(f"/api/orders/{oid}/tracking", headers=LUPITA).get_json()["phase"] == "en_camino"
@@ -352,7 +352,7 @@ def test_real_clerk_provider_must_accept(client, clock):
     _sql("UPDATE providers SET clerk_user_id = 'user_real_beto' WHERE id = %s", (pid,))
     try:
         o = _direct(client, clock, provider=pid).get_json()
-        client.post(f"/api/orders/{o['id']}/accept", json={"version": 1}, headers=LUPITA)
+        client.post(f"/api/orders/{o['id']}/accept", json={"version": 1, "accept_contract": True}, headers=LUPITA)
         assert client.get(f"/api/orders/{o['id']}", headers=LUPITA).get_json()["status"] == "offered"
     finally:
         _sql("UPDATE providers SET clerk_user_id = 'demo_beto' WHERE id = %s", (pid,))

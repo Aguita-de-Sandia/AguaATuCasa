@@ -7,11 +7,13 @@ import psycopg
 from flask import Blueprint, g, jsonify, request
 
 from core import config
-from core.auth import require_provider, require_user
+from core.auth import require_client, require_provider
 from core.db import get_conn
 from core.errors import ApiError
 from repositories.orders_repo import get_my_member, lock_order, touch
-from services import payment_service
+from services import contract_service, payment_service
+from services import fleet_logic as fleet
+from services.fleet_service import is_simulated
 from services.order_service import maybe_mark_accepted
 from services.order_view import serialize_order
 
@@ -30,6 +32,13 @@ def _version(body: dict) -> int:
         raise ApiError(400, "version_required", "Falta version (entero)")
 
 
+def _require_contract_acceptance(body: dict):
+    """Aceptar exige aceptar el contrato de forma explícita (API_V3.md §2)."""
+    if body.get("accept_contract") is not True:
+        raise ApiError(400, "contract_not_accepted",
+                       "Debes aceptar el contrato para continuar (accept_contract: true)")
+
+
 def _check_version(order: dict, version: int):
     if version != order["version"]:
         raise ApiError(
@@ -40,9 +49,11 @@ def _check_version(order: dict, version: int):
 
 # ------------------------------------------------------------ comprador
 @bp.post("/api/orders/<int:order_id>/accept")
-@require_user
+@require_client
 def accept(order_id):
-    version = _version(_body())
+    body = _body()
+    version = _version(body)
+    _require_contract_acceptance(body)
     with get_conn() as conn:
         order = lock_order(conn, order_id)
         me = get_my_member(conn, order_id, g.household["id"])
@@ -94,12 +105,15 @@ def _my_provider_order(conn, order_id: int) -> dict:
 @bp.post("/api/provider/orders/<int:order_id>/accept")
 @require_provider
 def provider_accept(order_id):
-    version = _version(_body())
+    body = _body()
+    version = _version(body)
     with get_conn() as conn:
         order = _my_provider_order(conn, order_id)
         # Idempotente: si ya firmó esta versión (p. ej. pipa simulada), no es error.
         if order["provider_accepted_version"] == version and order["version"] == version:
             return jsonify(serialize_order(conn, order_id, None))
+        if not is_simulated(g.provider):   # las pipas demo aceptan solas, sin contrato explícito
+            _require_contract_acceptance(body)
         if order["status"] != "offered":
             raise ApiError(409, "order_not_offered", "La orden no está ofrecida")
         _check_version(order, version)
@@ -107,6 +121,27 @@ def provider_accept(order_id):
         touch(conn, order_id)
         maybe_mark_accepted(conn, order)
         return jsonify(serialize_order(conn, order_id, None))
+
+
+def _reject(conn, order: dict, reason: str) -> None:
+    """La pipa rechaza una oferta sin contrato: la orden queda sin oferta (no_offer)."""
+    order_id = order["id"]
+    nxt = conn.execute(
+        "SELECT COALESCE(MAX(round), 0) + 1 AS n FROM negotiation_log WHERE order_id = %s", (order_id,)
+    ).fetchone()["n"]
+    conn.execute(
+        """INSERT INTO negotiation_log (order_id, provider_id, round, offer, message)
+           VALUES (%s, %s, %s, %s, %s)""",
+        (order_id, g.provider["id"], nxt, order["total_price"] or 0, f"Proveedor rechazó: {reason}"),
+    )
+    conn.execute(
+        """UPDATE orders SET status = 'no_offer', provider_id = NULL, total_price = NULL,
+                  provider_accepted_version = NULL, updated_at = now() WHERE id = %s""",
+        (order_id,),
+    )
+    conn.execute(
+        "UPDATE order_members SET share = NULL, accepted_version = NULL WHERE order_id = %s", (order_id,)
+    )
 
 
 @bp.post("/api/provider/orders/<int:order_id>/reject")
@@ -117,28 +152,54 @@ def provider_reject(order_id):
         order = _my_provider_order(conn, order_id)
         if order["status"] != "offered":
             raise ApiError(409, "order_not_offered", "La orden no está ofrecida")
-        nxt = conn.execute(
-            "SELECT COALESCE(MAX(round), 0) + 1 AS n FROM negotiation_log WHERE order_id = %s", (order_id,)
-        ).fetchone()["n"]
-        conn.execute(
-            """INSERT INTO negotiation_log (order_id, provider_id, round, offer, message)
-               VALUES (%s, %s, %s, %s, %s)""",
-            (order_id, g.provider["id"], nxt, order["total_price"] or 0, f"Proveedor rechazó: {reason}"),
-        )
-        conn.execute(
-            """UPDATE orders SET status = 'no_offer', provider_id = NULL, total_price = NULL,
-                      provider_accepted_version = NULL, updated_at = now() WHERE id = %s""",
-            (order_id,),
-        )
-        conn.execute(
-            "UPDATE order_members SET share = NULL, accepted_version = NULL WHERE order_id = %s", (order_id,)
-        )
+        _reject(conn, order, reason)
+        return jsonify(serialize_order(conn, order_id, None))
+
+
+@bp.post("/api/provider/orders/<int:order_id>/cancel")
+@require_provider
+def provider_cancel(order_id):
+    """La pipa cancela. Sin contrato equivale a rechazar (gratis); con contrato hay amonestación,
+    reembolso del 100 % y strike (API_V3.md §2.1)."""
+    reason = _body().get("reason")
+    reason = reason.strip() if isinstance(reason, str) else ""
+    if len(reason) < 5:
+        raise ApiError(400, "invalid_reason", "Cuéntanos el motivo (mínimo 5 caracteres)")
+    reason = reason[:500]
+    now = fleet.now()
+    with get_conn() as conn:
+        order = _my_provider_order(conn, order_id)
+        if order["status"] == "cancelled":
+            return jsonify({"order": serialize_order(conn, order_id, None),
+                            "cancellation": contract_service.order_cancellation(conn, order_id)})
+        pl = contract_service.plan(conn, order, "provider", now)
+        if not pl["allowed"]:
+            raise ApiError(409, "cannot_cancel", pl["explanation"])
+        if pl["phase"] == "sin_contrato":
+            _reject(conn, order, reason)
+            row = contract_service.record_cancellation(conn, order, "provider", now, provider_id=g.provider["id"],
+                                           phase="sin_contrato", penalty=0, refund_total=0,
+                                           reason=reason, status="condonada")
+        else:
+            row = contract_service.provider_cancel(conn, order, g.provider["id"], reason, now)
+        return jsonify({"order": serialize_order(conn, order_id, None),
+                        "cancellation": contract_service.cancellation_json(row)})
+
+
+@bp.post("/api/provider/orders/<int:order_id>/refunds/<int:member_id>/done")
+@require_provider
+def provider_refund_done(order_id, member_id):
+    """La pipa marca como hecho el reembolso a un hogar (el reembolso lo hace ella)."""
+    with get_conn() as conn:
+        order = _my_provider_order(conn, order_id)
+        contract_service.mark_refund_done(conn, order, member_id)
+        touch(conn, order_id)
         return jsonify(serialize_order(conn, order_id, None))
 
 
 # ------------------------------------------------------------ pago simulado
 @bp.post("/api/orders/<int:order_id>/pay")
-@require_user
+@require_client
 def pay(order_id):
     """Pago simulado (demo). Solo existe con ALLOW_SIMULATED_PAYMENTS=1; el cobro real es CoDi."""
     if not config.allow_simulated_payments():
@@ -158,19 +219,18 @@ def pay(order_id):
 
 # ------------------------------------------------------------ cancelar
 @bp.post("/api/orders/<int:order_id>/cancel")
-@require_user
+@require_client
 def cancel(order_id):
+    """Cancela el organizador. Sin contrato es gratis; con contrato aplica la política (§2.1)."""
+    reason = _body().get("reason")
+    reason = reason.strip()[:500] if isinstance(reason, str) and reason.strip() else None
     with get_conn() as conn:
         order = lock_order(conn, order_id)
         if order["organizer_id"] != g.household["id"]:
             raise ApiError(403, "not_organizer", "Solo el organizador puede cancelar")
-        if order["status"] not in ("draft", "offered", "no_offer", "accepted"):
-            if order["status"] == "cancelled":
-                return jsonify(serialize_order(conn, order_id, g.household["id"]))
-            raise ApiError(409, "cannot_cancel_after_funded", "No se puede cancelar una orden ya fondeada")
-        conn.execute("UPDATE orders SET status = 'cancelled', updated_at = now() WHERE id = %s", (order_id,))
-        conn.execute(
-            "UPDATE order_members SET payment_status = 'refunded' WHERE order_id = %s AND payment_status = 'confirmed'",
-            (order_id,),
-        )
-        return jsonify(serialize_order(conn, order_id, g.household["id"]))
+        if order["status"] == "cancelled":
+            return jsonify({"order": serialize_order(conn, order_id, g.household["id"]),
+                            "cancellation": contract_service.order_cancellation(conn, order_id)})
+        row = contract_service.client_cancel(conn, order, g.household["id"], reason, fleet.now())
+        return jsonify({"order": serialize_order(conn, order_id, g.household["id"]),
+                        "cancellation": contract_service.cancellation_json(row)})

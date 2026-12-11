@@ -66,8 +66,8 @@ def _direct(client, liters=2500, headers=LUPITA):
 
 
 def _fund(client, oid, version=1):
-    assert client.post(f"/api/orders/{oid}/accept", json={"version": version}, headers=LUPITA).status_code == 200
-    assert client.post(f"/api/provider/orders/{oid}/accept", json={"version": version}, headers=BETO).status_code == 200
+    assert client.post(f"/api/orders/{oid}/accept", json={"version": version, "accept_contract": True}, headers=LUPITA).status_code == 200
+    assert client.post(f"/api/provider/orders/{oid}/accept", json={"version": version, "accept_contract": True}, headers=BETO).status_code == 200
     r = client.post(f"/api/orders/{oid}/pay", json={"idempotency_key": f"k-{oid}"}, headers=LUPITA)
     assert r.get_json()["status"] == "funded", r.get_json()
 
@@ -438,7 +438,7 @@ def test_simulated_bids_schedule_and_choose(client, clock):
     assert sorted(x["status"] for x in after["bids"]) == ["chosen", "rejected", "rejected", "rejected"]
     assert client.post(f"/api/orders/{oid}/bids/{pick['id']}/choose", headers=LUPITA).status_code == 409
     # cliente acepta y paga como en cualquier pedido
-    assert client.post(f"/api/orders/{oid}/accept", json={"version": 1}, headers=LUPITA).get_json()["status"] == "accepted"
+    assert client.post(f"/api/orders/{oid}/accept", json={"version": 1, "accept_contract": True}, headers=LUPITA).get_json()["status"] == "accepted"
     assert code
 
 
@@ -530,12 +530,13 @@ def test_patch_my_liters_blocked_after_paying_or_not_editable(client, clock):
     o = _direct(client)
     _fund(client, o["id"])
     r = client.patch(f"/api/orders/{o['id']}/members/me", json={"liters": 1000}, headers=LUPITA)
-    assert r.status_code == 409 and r.get_json()["error"] in ("order_not_editable", "already_paid")
+    assert r.status_code == 409 and r.get_json()["error"] in ("contract_locked", "order_not_editable", "already_paid")
     o2 = _direct(client)
-    client.post(f"/api/orders/{o2['id']}/accept", json={"version": 1}, headers=LUPITA)
+    client.post(f"/api/orders/{o2['id']}/accept", json={"version": 1, "accept_contract": True}, headers=LUPITA)
     r = client.post(f"/api/orders/{o2['id']}/pay", json={"idempotency_key": "kk1"}, headers=LUPITA)
     assert r.status_code == 200
-    _sql("UPDATE orders SET status = 'draft' WHERE id = %s", (o2["id"],))   # forzado: pagó pero editable
+    _sql("UPDATE orders SET status = 'draft', contract = NULL, contract_signed_at = NULL WHERE id = %s",
+         (o2["id"],))   # forzado: pagó pero editable
     r = client.patch(f"/api/orders/{o2['id']}/members/me", json={"liters": 1000}, headers=LUPITA)
     assert r.status_code == 409 and r.get_json()["error"] == "already_paid"
 

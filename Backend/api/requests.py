@@ -21,7 +21,7 @@ from core.db import get_conn
 from core.errors import ApiError
 from core.utils import money, num, split
 from repositories.orders_repo import lock_order, touch
-from services import bid_service
+from services import bid_service, contract_service
 from services import fleet_logic as fleet
 from services.fleet_service import active_trips, maybe_dispatch, provider_view, quote_for
 from services.order_view import serialize_order
@@ -165,6 +165,7 @@ def offer(order_id):
                 (ver, secrets.token_hex(6), secrets.token_hex(4), order_id),
             )
             conn.execute("UPDATE orders SET status = 'funded' WHERE id = %s", (order_id,))
+            contract_service.sign(conn, order_id)   # el cliente demo firma al aceptar y pagar
             maybe_dispatch(conn, order_id, t)
         touch(conn, order_id)
         out = serialize_order(conn, order_id, None)

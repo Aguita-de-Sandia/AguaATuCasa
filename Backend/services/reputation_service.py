@@ -87,6 +87,25 @@ def evaluate(conn, provider_id: int, now: float | None = None) -> dict:
     return _state(p, True, reasons, now)
 
 
+def add_strike(conn, provider_id: int, reason: str, now: float | None = None) -> dict:
+    """Strike explícito (p. ej. la pipa canceló con contrato firmado). Reusa los castigos de 7/15/30 días.
+
+    A diferencia de evaluate(), siempre suma el strike; si ya estaba castigada, el castigo vigente
+    se extiende si el nuevo dura más."""
+    now = fleet.now() if now is None else now
+    p = conn.execute("SELECT * FROM providers WHERE id = %s FOR UPDATE", (provider_id,)).fetchone()
+    strikes = p["strikes"] + 1
+    until = now + penalty_days(strikes) * 86400
+    if p["penalty_until"] is not None:
+        until = max(until, p["penalty_until"].timestamp())
+    p = conn.execute(
+        """UPDATE providers SET strikes = %s, penalty_until = to_timestamp(%s), penalty_reason = %s
+            WHERE id = %s RETURNING *""",
+        (strikes, until, reason, provider_id),
+    ).fetchone()
+    return _state(p, True, [reason], now)
+
+
 def summary(conn, p, now: float | None = None) -> dict:
     """GET /api/provider/reputation."""
     now = fleet.now() if now is None else now

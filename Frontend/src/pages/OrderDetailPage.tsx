@@ -2,8 +2,10 @@ import {
   AlertTriangle,
   Bot,
   Check,
+  Ban,
   CheckCircle2,
   Copy,
+  FileText,
   Link2,
   Receipt,
   Search,
@@ -20,6 +22,9 @@ import { TablaReparto } from '../components/TablaReparto'
 import { CodiPayCard } from '../components/CodiPayCard'
 import { BidsPanel } from '../components/client/BidsPanel'
 import { MyLitersCard } from '../components/client/MyLitersCard'
+import { CancelOrderDialog } from '../components/client/CancelOrderDialog'
+import { CancellationCard } from '../components/client/CancellationCard'
+import { ContractDialog } from '../components/client/ContractDialog'
 import { ReportCard } from '../components/client/ReportCard'
 import { useAppAuth } from '../context/authState'
 import { useOrder } from '../hooks/useOrder'
@@ -50,6 +55,8 @@ export function OrderDetailPage() {
   const [showFullLog, setShowFullLog] = useState(false)
   const [negotiating, setNegotiating] = useState(false)
   const [accepting, setAccepting] = useState(false)
+  const [contractDialog, setContractDialog] = useState<'accept' | 'view' | null>(null)
+  const [cancelOpen, setCancelOpen] = useState(false)
 
   // Pago idempotente: se genera crypto.randomUUID() UNA sola vez por (pedido, versión)
   // Entrega / Reporte de problema
@@ -68,6 +75,8 @@ export function OrderDetailPage() {
 
   const isOrganizer = Boolean(order && user && order.organizer_id === user.id)
   const isBid = order?.mode === 'bid'
+  const contractSigned = Boolean(order?.contract_signed)
+  const isCancelled = order?.status === 'cancelled'
   const biddingOpen = Boolean(isBid && order && order.status === 'confirmed')
 
   // Si nadie toma el pedido en 2 minutos se sugiere subir el máximo.
@@ -81,6 +90,7 @@ export function OrderDetailPage() {
   }, [])
   const waitingForPipa = Boolean(
     order &&
+      !order.contract_signed &&
       (order.status === 'no_offer' ||
         order.status === 'draft' ||
         order.status === 'confirmed' ||
@@ -181,13 +191,15 @@ export function OrderDetailPage() {
     try {
       const updated = await request<Order>(`/api/orders/${order.id}/accept`, {
         method: 'POST',
-        body: { version: order.offer.version },
+        body: { version: order.offer.version, accept_contract: true },
       })
       setOrder(updated)
+      setContractDialog(null)
       showToast('ok', `Aceptaste tu parte en la versión v${order.offer.version}.`)
     } catch (err) {
       if (err instanceof ApiError && err.status === 409) {
         showToast('warn', 'La oferta cambió. Recargando la versión vigente...')
+        setContractDialog(null)
         await refresh()
       } else {
         showToast('warn', err instanceof Error ? err.message : 'No se pudo aceptar.')
@@ -291,16 +303,40 @@ export function OrderDetailPage() {
             >
               {biddingOpen ? 'Recibiendo ofertas' : STATUS_LABEL[order.status]}
             </StatusBadge>
+            {contractSigned && (
+              <StatusBadge tone="emerald">Contrato firmado · {order.contract_folio}</StatusBadge>
+            )}
           </div>
           <p className="mt-1 text-xs text-ink-muted">
             Organiza: <strong>{order.organizer_name}</strong> · {order.schedule} ·{' '}
             {isBid ? 'Tu oferta' : 'Máximo total'}:{' '}
-            <strong>${order.max_budget.toLocaleString('es-MX')} MXN</strong> · Sincronización
-            automática cada 3 s
+            <strong>${order.max_budget.toLocaleString('es-MX')} MXN</strong>
           </p>
         </div>
 
+        <div className="flex flex-wrap items-center gap-2">
+          {contractSigned && (
+            <button
+              type="button"
+              onClick={() => setContractDialog('view')}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-line bg-surface-raised px-3 py-2 text-xs font-bold text-ink hover:bg-surface-sunken"
+            >
+              <FileText className="h-4 w-4" aria-hidden />
+              Ver contrato
+            </button>
+          )}
+          {isOrganizer && !isCancelled && !['completed', 'disputed'].includes(order.status) && (
+            <button
+              type="button"
+              onClick={() => setCancelOpen(true)}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-error/30 bg-surface-raised px-3 py-2 text-xs font-bold text-error hover:bg-error/10"
+            >
+              <Ban className="h-4 w-4" aria-hidden />
+              Cancelar pedido
+            </button>
+          )}
         {isOrganizer &&
+          !contractSigned &&
           order.mode !== 'direct' &&
           order.mode !== 'bid' &&
           ['draft', 'confirmed', 'no_offer', 'offer_ready'].includes(order.status) && (
@@ -318,13 +354,15 @@ export function OrderDetailPage() {
                 : 'Buscar pipa'}
           </button>
         )}
+        </div>
       </div>
 
       <div
         className={`grid gap-4 lg:min-h-0 lg:flex-1 ${order.offer || order.can_report || order.my_report ? 'lg:grid-cols-2' : ''}`}
       >
       <div className="space-y-3 lg:min-h-0 lg:overflow-y-auto lg:pr-1">
-      {/* Tarjeta Invita a tus vecinos */}
+      {/* Tarjeta Invita a tus vecinos (con contrato o cancelado ya nadie puede unirse) */}
+      {!contractSigned && !isCancelled && (
       <section className="rounded-2xl border border-turquesa-400/40 bg-turquesa-100/70 p-4">
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <div className="flex items-start gap-2.5">
@@ -334,7 +372,7 @@ export function OrderDetailPage() {
               <p className="text-xs text-ink-muted lg:hidden">
                 Comparte este link para que reserven sus propios litros y el reparto se calcule solo:
               </p>
-              <p className="mt-1 break-all rounded-lg bg-surface-raised px-2.5 py-1 font-mono text-xs text-turquesa-800 ring-1 ring-turquesa-400/40">
+              <p className="mt-1 truncate rounded-lg bg-surface-raised px-2.5 py-1 font-mono text-xs text-turquesa-800 ring-1 ring-turquesa-400/40">
                 {inviteUrl}
               </p>
             </div>
@@ -362,6 +400,9 @@ export function OrderDetailPage() {
           </div>
         </div>
       </section>
+      )}
+
+      {isCancelled && <CancellationCard order={order} me={myMember} />}
 
       {/* Tabla de reparto */}
       <TablaReparto
@@ -398,7 +439,7 @@ export function OrderDetailPage() {
       )}
 
       {/* Nadie lo toma en 2 min: sugerir subir el máximo */}
-      {isOrganizer && waitedLong && (
+      {isOrganizer && waitedLong && !contractSigned && (
         <section
           aria-live="polite"
           className="rounded-2xl border border-ambar-500/50 bg-ambar-50 p-4 text-ink"
@@ -542,7 +583,7 @@ export function OrderDetailPage() {
                     accepting ||
                     (myMember.accepted && myMember.accepted_version === order.offer.version)
                   }
-                  onClick={() => void handleAcceptMyShare()}
+                  onClick={() => setContractDialog('accept')}
                   className="inline-flex items-center gap-1.5 rounded-xl bg-aceptado px-4 py-2.5 text-xs font-bold text-white hover:bg-aceptado/90 disabled:opacity-50"
                 >
                   <CheckCircle2 className="h-4 w-4" />
@@ -564,6 +605,11 @@ export function OrderDetailPage() {
                   />
                 )}
 
+                {contractSigned && (
+                  <span className="text-xs text-ink-muted">
+                    Precio y litros bloqueados por el contrato firmado: ya no se pueden cambiar.
+                  </span>
+                )}
                 {!order.offer.provider_accepted && (
                   <span className="text-xs text-pendiente">
                     Falta que el proveedor acepte en /proveedor para habilitar el pago.
@@ -581,7 +627,7 @@ export function OrderDetailPage() {
       )}
 
       {/* Paso 4: Confirmar entrega o reportar problema para mi hogar */}
-      {myMember && (order.status === 'funded' || order.status === 'delivering' || order.status === 'completed' || order.status === 'disputed') && (
+      {myMember && !isCancelled && (order.status === 'funded' || order.status === 'delivering' || order.status === 'completed' || order.status === 'disputed') && (
         <section className="rounded-2xl border border-line bg-surface-raised p-4 shadow-2xs">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
@@ -732,6 +778,25 @@ export function OrderDetailPage() {
       )}
       </div>
       </div>
+
+      <ContractDialog
+        open={contractDialog !== null}
+        orderId={order.id}
+        mode={contractDialog ?? 'view'}
+        accepting={accepting}
+        onAccept={() => void handleAcceptMyShare()}
+        onClose={() => setContractDialog(null)}
+      />
+      <CancelOrderDialog
+        open={cancelOpen}
+        orderId={order.id}
+        onClose={() => setCancelOpen(false)}
+        onCancelled={(o) => {
+          setOrder(o)
+          setCancelOpen(false)
+          showToast('ok', 'Pedido cancelado.')
+        }}
+      />
     </div>
   )
 }

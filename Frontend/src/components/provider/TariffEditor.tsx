@@ -34,7 +34,7 @@ export function TariffEditor() {
   return (
     <section
       aria-label="Mi tarifa"
-      className="space-y-4 rounded-2xl border border-line bg-surface-raised p-4 shadow-2xs"
+      className="@container space-y-4 rounded-2xl border border-line bg-surface-raised p-4 shadow-2xs"
     >
       <div>
         <h2 className="titulo-md text-ink">Mi tarifa</h2>
@@ -43,6 +43,8 @@ export function TariffEditor() {
         </p>
       </div>
 
+      <div className="grid gap-4 @2xl:grid-cols-2 @2xl:items-start">
+        <div className="space-y-4">
       <div className="grid grid-cols-2 gap-3">
         {FIELDS.map((f) => (
           <label key={f.key} className="block">
@@ -78,6 +80,27 @@ export function TariffEditor() {
         </span>
       </label>
 
+      {t.error && (
+        <p className="rounded-xl border border-error/30 bg-error/10 px-3 py-2 text-xs font-semibold text-error">
+          {t.error}
+        </p>
+      )}
+      {t.notice && (
+        <p className="rounded-xl border border-aceptado/30 bg-aceptado/10 px-3 py-2 text-xs font-semibold text-aceptado">
+          {t.notice}
+        </p>
+      )}
+
+      <button
+        type="button"
+        disabled={t.saving || !t.dirty || ![draft.price_per_1000, draft.price_per_km, draft.fixed_fee, draft.min_total].every(Number.isFinite)}
+        onClick={() => void t.save()}
+        className="rounded-xl bg-turquesa-600 px-5 py-2 text-sm font-bold text-white hover:bg-turquesa-700 disabled:opacity-50"
+      >
+        {t.saving ? 'Guardando...' : 'Guardar tarifa'}
+      </button>
+        </div>
+        <div className="min-w-0">
       {advice && (
         <div
           className={`space-y-3 rounded-2xl border border-turquesa-400/40 bg-turquesa-100/50 p-3 ${
@@ -180,25 +203,8 @@ export function TariffEditor() {
         </div>
       )}
 
-      {t.error && (
-        <p className="rounded-xl border border-error/30 bg-error/10 px-3 py-2 text-xs font-semibold text-error">
-          {t.error}
-        </p>
-      )}
-      {t.notice && (
-        <p className="rounded-xl border border-aceptado/30 bg-aceptado/10 px-3 py-2 text-xs font-semibold text-aceptado">
-          {t.notice}
-        </p>
-      )}
-
-      <button
-        type="button"
-        disabled={t.saving || !t.dirty || ![draft.price_per_1000, draft.price_per_km, draft.fixed_fee, draft.min_total].every(Number.isFinite)}
-        onClick={() => void t.save()}
-        className="rounded-xl bg-turquesa-600 px-5 py-2 text-sm font-bold text-white hover:bg-turquesa-700 disabled:opacity-50"
-      >
-        {t.saving ? 'Guardando...' : 'Guardar tarifa'}
-      </button>
+        </div>
+      </div>
     </section>
   )
 }

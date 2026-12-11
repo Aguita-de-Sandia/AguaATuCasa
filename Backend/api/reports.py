@@ -2,7 +2,7 @@
 
 from flask import Blueprint, g, jsonify, request
 
-from core.auth import require_provider, require_user
+from core.auth import require_client, require_provider
 from core.db import get_conn
 from repositories.orders_repo import lock_order
 from services import report_service, reputation_service
@@ -11,7 +11,7 @@ bp = Blueprint("reports", __name__)
 
 
 @bp.post("/api/orders/<int:order_id>/report")
-@require_user
+@require_client
 def report_order(order_id):
     body = request.get_json(silent=True)
     body = body if isinstance(body, dict) else {}

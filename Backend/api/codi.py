@@ -2,14 +2,14 @@
 
 from flask import Blueprint, g, jsonify
 
-from core.auth import require_user
+from core.auth import require_client, require_user
 from services import codi_service
 
 bp = Blueprint("codi", __name__)
 
 
 @bp.post("/api/orders/<int:order_id>/codi/charge")
-@require_user
+@require_client
 def create_charge(order_id):
     """Crea (o reusa) el QR CoDi de mi parte. 201 si es nuevo, 200 si se reusó uno vigente.
 

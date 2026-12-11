@@ -9,13 +9,13 @@ from decimal import Decimal
 
 from flask import Blueprint, g, jsonify, request
 
-from core.auth import require_user
+from core.auth import require_client, require_user
 from core.db import get_conn
 from core.errors import ApiError
 from core.utils import money, new_invite_code, num
 from repositories.orders_repo import lock_order, touch
 from services import fleet_logic as fleet
-from services import reputation_service, weather_service
+from services import contract_service, reputation_service, weather_service
 from services.fleet_service import (SIM_EVIDENCE, active_trips, auto_accept, build_quotes,
                                     dispatch_due, dispatch_order, effective_tier, is_simulated,
                                     json_field, motion, provider_view)
@@ -94,7 +94,7 @@ def get_fleet():
 
 @bp.get("/api/quotes")
 @bp.get("/api/fleet/quotes")
-@require_user
+@require_client
 def get_quotes():
     lat = _coord(request.args.get("lat"), "lat", -90, 90)
     lng = _coord(request.args.get("lng"), "lng", -180, 180)
@@ -111,7 +111,7 @@ def get_quotes():
 
 
 @bp.post("/api/orders/direct")
-@require_user
+@require_client
 def create_direct():
     body = _body()
     try:
@@ -142,6 +142,7 @@ def create_direct():
         budget = None
 
     with get_conn() as conn:
+        contract_service.require_not_blocked(conn, g.household["id"])
         quotes = build_quotes(conn, liters, lat, lng, t, only_provider=provider_id)
         if not quotes:
             exists = conn.execute(
@@ -272,7 +273,7 @@ def tracking(order_id):
 
 
 @bp.post("/api/orders/<int:order_id>/rate")
-@require_user
+@require_client
 def rate(order_id):
     body = _body()
     stars = body.get("stars")

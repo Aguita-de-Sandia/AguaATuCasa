@@ -7,7 +7,11 @@ contra el JWKS de Clerk (CLERK_JWKS_URL), toma `sub` y busca o crea el
     g.household -> fila de households (dict)
 
 @require_provider  además exige que el usuario sea dueño de una pipa
-(providers.clerk_user_id = sub) y deja g.provider.
+(providers.clerk_user_id = sub), que su cuenta sea del lado pipero
+(households.role = 'proveedor') y deja g.provider.
+
+@require_client  exige una cuenta con rol fijado del lado cliente (API_V3.md §1):
+role_locked_at no nulo y role distinto de 'proveedor'.
 
 Fallback para la demo: si ALLOW_DEV_AUTH=1, se acepta el header
 `X-User-Id: demo_lupita` sin token. Nunca activarlo en producción real.
@@ -104,7 +108,25 @@ def require_provider(fn):
             ).fetchone()
         if not prov:
             raise ApiError(403, "not_a_provider", "Tu cuenta no está ligada a una pipa")
+        if g.household["role"] != "proveedor":
+            raise ApiError(403, "not_a_provider", "Tu cuenta no está registrada como pipero")
         g.provider = prov
+        return fn(*args, **kwargs)
+
+    return wrapper
+
+
+def require_client(fn):
+    @wraps(fn)
+    @require_user
+    def wrapper(*args, **kwargs):
+        h = g.household
+        if h["role"] == "proveedor":
+            raise ApiError(403, "role_mismatch",
+                           "Esta cuenta es de pipero; los pedidos se hacen desde una cuenta de cliente.")
+        if h.get("role_locked_at") is None:
+            raise ApiError(403, "role_mismatch",
+                           "Primero elige si eres cliente o pipero para usar Agua en tu Casa.")
         return fn(*args, **kwargs)
 
     return wrapper

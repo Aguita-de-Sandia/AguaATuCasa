@@ -5,7 +5,17 @@ import os
 from core.db import get_conn
 from core.errors import ApiError
 from core.utils import num
+from services import contract_service
+from services import fleet_logic as fleet
 from services.fleet_logic import tier_for
+
+
+def side_of(role) -> str:
+    return "proveedor" if role == "proveedor" else "cliente"
+
+
+def _side_label(side: str) -> str:
+    return "pipero" if side == "proveedor" else "cliente"
 
 
 def provider_json(p) -> dict:
@@ -31,10 +41,15 @@ def provider_json(p) -> dict:
 def get_me(household: dict, user_id: str) -> dict:
     with get_conn() as conn:
         prov = conn.execute("SELECT * FROM providers WHERE clerk_user_id = %s", (user_id,)).fetchone()
+        penalties = contract_service.penalties_summary(conn, household, prov, fleet.now())
+    locked = household.get("role_locked_at") is not None
     return {
         "id": household["id"],
         "name": household["name"],
         "role": household["role"],
+        "role_locked": locked,
+        "side": side_of(household["role"]) if locked else None,
+        "penalties": penalties,
         "address": household["address"],
         "wallet_address": household["wallet_address"],
         "interface": "proveedor" if household["role"] == "proveedor" else "cliente",
@@ -50,8 +65,18 @@ def set_role(household: dict, user_id: str, body: dict) -> dict:
     address = body.get("address") or household["address"]
     wallet = body.get("wallet_address") or household["wallet_address"]
     with get_conn() as conn:
+        cur = conn.execute("SELECT * FROM households WHERE id = %s FOR UPDATE", (household["id"],)).fetchone()
+        if cur["role_locked_at"] is not None:
+            have, want = side_of(cur["role"]), side_of(role)
+            if have != want:
+                raise ApiError(
+                    409, "role_locked",
+                    f"Esta cuenta ya está registrada como {_side_label(have)}. Para usar Agua en tu Casa "
+                    f"como {_side_label(want)} crea otra cuenta con otro correo.",
+                )
         h = conn.execute(
-            """UPDATE households SET role = %s, name = %s, address = %s, wallet_address = %s
+            """UPDATE households SET role = %s, name = %s, address = %s, wallet_address = %s,
+                      role_locked_at = COALESCE(role_locked_at, now())
                 WHERE id = %s RETURNING *""",
             (role, name, address, wallet, household["id"]),
         ).fetchone()
@@ -116,7 +141,8 @@ def set_role(household: dict, user_id: str, body: dict) -> dict:
                     "UPDATE providers SET name = %s WHERE id = %s RETURNING *",
                     (f"Pipa de {name}", provider["id"]),
                 ).fetchone()
-    out = {"id": h["id"], "role": h["role"], "name": h["name"], "address": h["address"]}
+    out = {"id": h["id"], "role": h["role"], "name": h["name"], "address": h["address"],
+           "role_locked": True, "side": side_of(h["role"])}
     if provider:
         out["provider"] = provider_json(provider)
     return out

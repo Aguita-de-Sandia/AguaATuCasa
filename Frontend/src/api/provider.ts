@@ -1,5 +1,5 @@
 import type { useApi } from './client'
-import type { OpenRequest } from '../types'
+import type { OpenRequest, ProviderOrderItem } from '../types'
 
 type Request = ReturnType<typeof useApi>['request']
 
@@ -100,6 +100,8 @@ export interface Earnings {
   isr_rate: number
   isr_estimate: number
   net_estimate: number
+  /** Amonestaciones del corte (API v3); ya restadas del neto. */
+  penalties?: number
   note: string
 }
 
@@ -143,3 +145,106 @@ export const fechaCorta = (iso: string | null | undefined) =>
   iso
     ? new Date(iso).toLocaleDateString('es-MX', { day: 'numeric', month: 'long' })
     : ''
+
+// ---------------------------------------------------------------- API v3
+
+export type ContractPhase = 'sin_contrato' | 'firmado' | 'en_camino' | 'entregado' | 'cancelado'
+
+export interface CancelQuote {
+  allowed: boolean
+  penalty: number
+  refund: number
+  explanation: string
+}
+
+export interface Contract {
+  folio: string
+  version: number
+  total: number
+  liters_total: number
+  scheduled_at?: string | null
+  time_window?: string | null
+  address?: string | null
+  provider?: { id: number; name: string; driver?: string | null; plate?: string | null }
+  members?: { household_id: number; name: string | null; liters: number; share: number | null }[]
+  signed_at?: string | null
+}
+
+export interface ContractInfo {
+  contract: Contract | null
+  signed: boolean
+  phase: ContractPhase
+  terms: string[]
+  cancel_quote: { client: CancelQuote; provider: CancelQuote }
+}
+
+export interface Cancellation {
+  id: number
+  by: 'client' | 'provider'
+  phase: string
+  penalty: number
+  refund_total: number
+  reason: string | null
+  created_at: string
+}
+
+/** Reembolso que la pipa le debe a un hogar tras cancelar. */
+export interface RefundDue {
+  member_id: string | number
+  name?: string | null
+  refund_due: number
+  refund_status: 'pendiente' | 'hecho'
+}
+
+/** Pedido del pipero. Los campos de contrato llegan si el backend los incluye (API v3 §2.4). */
+export type ProviderOrderRow = ProviderOrderItem & {
+  contract_signed?: boolean
+  contract_folio?: string | null
+  cancellation?: Cancellation | null
+  refunds?: RefundDue[]
+  members?: { id?: number | string; name?: string | null; refund_due?: number | null; refund_status?: 'pendiente' | 'hecho' | null }[]
+}
+
+/** Reembolsos pendientes u hechos de un pedido, vengan como `refunds` o dentro de `members`. */
+export function refundsOf(row: ProviderOrderRow): RefundDue[] {
+  if (Array.isArray(row.refunds)) return row.refunds
+  if (!Array.isArray(row.members)) return []
+  return row.members
+    .filter((m) => m.refund_due && m.refund_status && m.id !== undefined)
+    .map((m) => ({
+      member_id: m.id as string | number,
+      name: m.name ?? null,
+      refund_due: Number(m.refund_due),
+      refund_status: m.refund_status as 'pendiente' | 'hecho',
+    }))
+}
+
+export const getContract = (request: Request, orderId: string) =>
+  request<ContractInfo>(`/api/orders/${orderId}/contract`)
+
+/** Acepta la versión del pedido y el contrato (obligatorio desde API v3). */
+export const acceptOrder = (request: Request, orderId: string, version: number) =>
+  request<unknown>(`/api/provider/orders/${orderId}/accept`, {
+    method: 'POST',
+    body: { version, accept_contract: true },
+  })
+
+export const cancelProviderOrder = (request: Request, orderId: string, reason: string) =>
+  request<{ order?: unknown; cancellation: Cancellation }>(`/api/provider/orders/${orderId}/cancel`, {
+    method: 'POST',
+    body: { reason },
+  })
+
+export const markRefundDone = (request: Request, orderId: string, memberId: string | number) =>
+  request<unknown>(`/api/provider/orders/${orderId}/refunds/${memberId}/done`, { method: 'POST' })
+
+export interface AgentTurn {
+  role: 'user' | 'agent'
+  text: string
+}
+
+export const chatWithAgent = (request: Request, message: string, history: AgentTurn[]) =>
+  request<{ reply: string; suggestions: string[] }>('/api/provider/agent/chat', {
+    method: 'POST',
+    body: { message, history: history.slice(-10) },
+  })

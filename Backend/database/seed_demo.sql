@@ -13,6 +13,7 @@ INSERT INTO households (clerk_user_id, name, role, address) VALUES
   ('demo_ariana', 'Ariana',          'vecino',      'Calle Cedro 14, Iztapalapa'),
   ('demo_beto',   'Pipas Don Beto',  'proveedor',   'Av. Ermita 300, Iztapalapa')
 ON CONFLICT (clerk_user_id) DO NOTHING;
+UPDATE households SET role_locked_at = now() WHERE clerk_user_id LIKE 'demo_%' AND role_locked_at IS NULL;
 
 -- Orden de respaldo: 5,000 L, Don Beto, $950, ambas pagaron (simulado).
 DO $$
@@ -61,6 +62,7 @@ INSERT INTO households (clerk_user_id, name, role, address) VALUES
   ('demo_luis',   'Luis',   'solicitante', 'Calle Fresno 8, Coyoacán'),
   ('demo_marta',  'Marta',  'solicitante', 'Calle Cedro 30, Iztapalapa')
 ON CONFLICT (clerk_user_id) DO NOTHING;
+UPDATE households SET role_locked_at = now() WHERE clerk_user_id LIKE 'demo_%' AND role_locked_at IS NULL;
 
 DO $$
 DECLARE

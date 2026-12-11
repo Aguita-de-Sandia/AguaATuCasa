@@ -18,6 +18,8 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { Marker, useMap, useMapEvents } from 'react-leaflet'
 import { useNavigate } from 'react-router-dom'
 import { ApiError, createBidOrder, getWeather, useApi } from '../api'
+import { PenaltyBanner } from '../components/client/PenaltyBanner'
+import { clientBlockedMessage } from '../lib/penalties'
 import { TaxBreakdown, WeatherChip } from '../components/client/TaxBreakdown'
 import { ProviderReputation } from '../components/TierBadge'
 import { mxn } from '../lib/format'
@@ -261,7 +263,7 @@ export function PedirPipaPage() {
             : 'Tu oferta está muy baja para esta zona. Súbela un poco.',
         )
       } else {
-        setOfferError(err instanceof Error ? err.message : 'No se pudo enviar tu oferta.')
+        setOfferError(clientBlockedMessage(err) ?? (err instanceof Error ? err.message : 'No se pudo enviar tu oferta.'))
       }
       setOffering(false)
     }
@@ -334,7 +336,7 @@ export function PedirPipaPage() {
       })
       navigate(`/pedido/${order.id}`)
     } catch (err) {
-      setSubmitError(err instanceof Error ? err.message : 'No se pudo crear el pedido.')
+      setSubmitError(clientBlockedMessage(err) ?? (err instanceof Error ? err.message : 'No se pudo crear el pedido.'))
       setSubmitting(false)
     }
   }
@@ -383,6 +385,7 @@ export function PedirPipaPage() {
         </button>
 
         <div className="min-h-0 flex-1 space-y-3 overflow-y-auto px-4 pb-4 lg:pt-4">
+          <PenaltyBanner />
           {step === 'select' ? (
             <>
               <div className="flex flex-wrap items-center justify-between gap-2">

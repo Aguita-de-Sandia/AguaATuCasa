@@ -8,6 +8,7 @@
  * - Autenticación: siempre `Authorization: Bearer <token de Clerk>`.
  */
 import type {
+  Cancellation,
   FundingSummary,
   LogEntry,
   Member,
@@ -41,6 +42,8 @@ interface BMember {
   note: string | null
   is_me: boolean
   is_organizer: boolean
+  refund_due?: number | null
+  refund_status?: 'pendiente' | 'hecho' | null
 }
 
 interface BOrder {
@@ -87,6 +90,9 @@ interface BOrder {
   bids_open?: number
   my_report?: MyReport | null
   can_report?: boolean
+  contract_signed?: boolean
+  contract_folio?: string | null
+  cancellation?: Cancellation | null
 }
 
 interface BSettlementRow {
@@ -159,24 +165,6 @@ async function raw<T>(ctx: Ctx, method: string, path: string, body?: unknown): P
     throw new BackendError(res.status, detail, code, details)
   }
   return (await res.json()) as T
-}
-
-// El backend crea el hogar al primer request; aquí se le dice su rol y nombre
-// una vez por sesión y usuario (POST /api/me/role).
-const profileSynced = new Set<string>()
-
-async function ensureProfile(ctx: Ctx): Promise<void> {
-  const u = ctx.user
-  if (!u) return
-  const key = `${u.id}:${u.role}`
-  if (profileSynced.has(key)) return
-  try {
-    await raw(ctx, 'POST', '/api/me/role', { role: u.role, name: u.name })
-  } catch (err) {
-    // No bloquea la app: si falla, las rutas devolverán el error concreto.
-    console.warn('No se pudo sincronizar el perfil con el backend', err)
-  }
-  profileSynced.add(key)
 }
 
 // ---------------------------------------------------------------- mapeos
@@ -319,12 +307,36 @@ export function mapOrder(o: BOrder, me: UserProfile | null): Order {
     bids_open: o.bids_open ?? 0,
     my_report: o.my_report ?? null,
     can_report: Boolean(o.can_report),
+    contract_signed: Boolean(o.contract_signed),
+    contract_folio: o.contract_folio ?? null,
+    cancellation: o.cancellation ?? null,
   }
 }
 
 function mapProviderItem(o: BOrder): ProviderOrderItem {
   const organizer = o.members.find((m) => m.is_organizer)
+  const refunds = o.members
+    .filter((m) => m.refund_due && m.refund_status)
+    .map((m) => ({
+      member_id: m.id,
+      name: m.name ?? `Hogar ${m.household_id}`,
+      refund_due: Number(m.refund_due),
+      refund_status: m.refund_status as 'pendiente' | 'hecho',
+    }))
+  const extras = {
+    contract_signed: Boolean(o.contract_signed),
+    contract_folio: o.contract_folio ?? null,
+    cancellation: o.cancellation ?? null,
+    members: o.members.map((m) => ({
+      id: m.id,
+      name: m.name,
+      refund_due: m.refund_due ?? null,
+      refund_status: m.refund_status ?? null,
+    })),
+    refunds,
+  }
   return {
+    ...extras,
     id: String(o.id),
     zone: o.zone ?? '',
     organizer_name: organizer?.name ?? '',
@@ -367,7 +379,6 @@ export async function backendApi<T>(
   user: UserProfile | null,
 ): Promise<T> {
   const ctx: Ctx = { baseUrl, token, user }
-  await ensureProfile(ctx)
   const asOrder = (o: BOrder) => mapOrder(o, user) as T
   let m: RegExpMatchArray | null
 
@@ -477,7 +488,12 @@ export async function backendApi<T>(
   }
 
   if (method === 'POST' && /^\/api\/provider\/orders\/[^/]+\/accept$/.test(path)) {
-    return asOrder(await raw<BOrder>(ctx, 'POST', path, { version: Number(body.version) }))
+    return asOrder(
+      await raw<BOrder>(ctx, 'POST', path, {
+        version: Number(body.version),
+        accept_contract: body.accept_contract === true,
+      }),
+    )
   }
 
   if (method === 'POST' && (m = path.match(/^\/api\/provider\/orders\/([^/]+)\/(deliver|deliveries)$/))) {
@@ -512,11 +528,18 @@ export async function backendApi<T>(
   if (method === 'POST' && (m = path.match(/^\/api\/orders\/([^/]+)\/(negotiate|accept|pay|cancel|leave)$/))) {
     const payload =
       m[2] === 'accept'
-        ? { version: Number(body.version) }
+        ? { version: Number(body.version), accept_contract: body.accept_contract === true }
         : m[2] === 'pay'
           ? clean({ idempotency_key: body.idempotency_key })
           : body
-    return asOrder(await raw<BOrder>(ctx, 'POST', path, payload))
+    // cancel responde {order, cancellation}; el resto, el pedido solo.
+    const r = await raw<BOrder | { order: BOrder; cancellation?: Cancellation | null }>(ctx, 'POST', path, payload)
+    if ('order' in r) {
+      const mapped = mapOrder(r.order, user)
+      if (r.cancellation) mapped.cancellation = r.cancellation
+      return mapped as T
+    }
+    return asOrder(r)
   }
 
   // CoDi: el backend devuelve {charge, order}; el pedido se traduce al modelo del front.

@@ -15,11 +15,78 @@ export type OrderStatus =
 
 export type PaymentState = 'pending' | 'requested' | 'confirmed' | 'refunded'
 
+/** Lado de la cuenta: se elige UNA vez y queda fijo (GET /api/me). */
+export type Side = 'cliente' | 'proveedor'
+
 export interface UserProfile {
   id: string
   name: string
   email: string
   role: UserRole
+  side: Side
+}
+
+export interface Penalties {
+  pending_count: number
+  pending_total: number
+  blocked_until: string | null
+}
+
+/** GET /api/me (API_V3 §1). */
+export interface MeResponse {
+  role_locked: boolean
+  side: Side | null
+  penalties?: Penalties | null
+}
+
+export interface CancelQuote {
+  allowed: boolean
+  penalty: number
+  refund: number
+  explanation: string
+}
+
+export interface ContractMember {
+  household_id: number
+  name: string | null
+  liters: number
+  share: number | null
+}
+
+/** Foto inmutable del pedido al firmarse (API_V3 §2). */
+export interface Contract {
+  folio: string
+  version: number
+  total: number
+  liters_total: number
+  scheduled_at?: string | null
+  time_window?: string | null
+  address?: string | null
+  provider: { id: number; name: string; driver?: string | null; plate?: string | null }
+  members: ContractMember[]
+  cancel_policy?: unknown
+  signed_at: string
+}
+
+export type ContractPhase = 'sin_contrato' | 'firmado' | 'en_camino' | 'entregado' | 'cancelado'
+
+/** GET /api/orders/<id>/contract */
+export interface ContractResponse {
+  contract: Contract | null
+  signed: boolean
+  phase: ContractPhase
+  terms: string[]
+  cancel_quote: { client: CancelQuote; provider: CancelQuote }
+}
+
+export interface Cancellation {
+  id: number
+  by: 'client' | 'provider'
+  phase: string
+  penalty: number
+  refund_total: number
+  reason: string | null
+  created_at: string
 }
 
 export interface LogEntry {
@@ -51,6 +118,8 @@ export interface Member {
   buyer_confirmed: boolean | null
   buyer_received_liters: number | null
   buyer_issue_note: string | null
+  refund_due?: number | null
+  refund_status?: 'pendiente' | 'hecho' | null
 }
 
 export interface Offer {
@@ -117,6 +186,9 @@ export interface Order {
   bids_open?: number
   my_report?: MyReport | null
   can_report?: boolean
+  contract_signed?: boolean
+  contract_folio?: string | null
+  cancellation?: Cancellation | null
 }
 
 export interface Settlement {

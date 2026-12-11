@@ -23,7 +23,8 @@ def build_settlement(conn, order_id):
             paid = money(m["paid_amount"] if m["paid_amount"] is not None else (m["share"] or 0))
         released = retained = refunded = pending = zero
         if order["status"] == "cancelled" or m["payment_status"] == "refunded":
-            refunded = paid
+            # Con amonestación (API_V3.md §2.1) se reembolsa lo registrado en refund_due.
+            refunded = money(m["refund_due"]) if m["refund_due"] is not None else paid
         elif m["delivery_status"] == "confirmed":
             released = paid
         elif m["delivery_status"] == "disputed":

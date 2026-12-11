@@ -9,6 +9,7 @@ from decimal import ROUND_HALF_UP, Decimal
 
 from core.errors import ApiError
 from core.utils import money, new_invite_code, num, split
+from services import contract_service
 from services import fleet_logic as fleet
 from services import weather_service
 from services.fleet_service import (active_trips, auto_accept, build_quotes, is_excluded,
@@ -230,6 +231,7 @@ def _advice(conn, order, bids, t) -> dict:
 
 # ---------------------------------------------------------------- subir la oferta
 def raise_offer(conn, order, offer, t) -> None:
+    contract_service.require_unlocked(order)
     if order["mode"] != "bid":
         raise ApiError(409, "not_a_bid_order", "Esta orden no es de oferta propia")
     if order["status"] != "draft":
@@ -296,6 +298,7 @@ def place_provider_bid(conn, order, p, total, t) -> dict:
 
 # ---------------------------------------------------------------- elegir
 def choose(conn, order, bid_id) -> None:
+    contract_service.require_unlocked(order)
     if order["mode"] != "bid":
         raise ApiError(409, "not_a_bid_order", "Esta orden no es de oferta propia")
     if order["status"] != "draft":

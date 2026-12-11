@@ -8,6 +8,7 @@ from decimal import Decimal
 
 from core.errors import ApiError
 from core.utils import num
+from services import contract_service
 from services import fleet_logic as fleet
 from services import tax_service, weather_service
 from services.fleet_service import provider_brief
@@ -68,6 +69,8 @@ def serialize_order(conn, order_id: int, household_id: int | None = None) -> dic
                 "confirmed_liters": m["confirmed_liters"],
                 "evidence_url": m["evidence_url"],
                 "note": m["note"],
+                "refund_due": num(m["refund_due"]),
+                "refund_status": m["refund_status"],
                 "is_me": household_id is not None and m["household_id"] == household_id,
                 "is_organizer": m["household_id"] == o["organizer_id"],
             }
@@ -145,4 +148,7 @@ def serialize_order(conn, order_id: int, household_id: int | None = None) -> dic
         "bids_open": bids_open,
         "my_report": my_report,
         "can_report": can_report,
+        "contract_signed": o["contract_signed_at"] is not None,
+        "contract_folio": (contract_service.json_value(o["contract"]) or {}).get("folio"),
+        "cancellation": contract_service.order_cancellation(conn, order_id) if o["status"] == "cancelled" else None,
     }

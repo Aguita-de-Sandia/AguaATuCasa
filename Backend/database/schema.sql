@@ -267,3 +267,30 @@ CREATE TABLE IF NOT EXISTS reports (
     UNIQUE (order_id, household_id)
 );
 CREATE INDEX IF NOT EXISTS idx_reports_provider ON reports (provider_id);
+
+-- ---------------------------------------------------------------------
+-- API v3 (API_V3.md): roles separados, contrato y amonestaciones. Idempotente.
+-- households.role_locked_at: NULL = aún no elige rol (va al onboarding).
+-- orders.contract: foto inmutable al quedar 'accepted'.
+-- order_members.refund_*: reembolsos que debe hacer la pipa (no hay cuenta concentradora).
+-- ---------------------------------------------------------------------
+ALTER TABLE households ADD COLUMN IF NOT EXISTS role_locked_at TIMESTAMPTZ;
+ALTER TABLE orders ADD COLUMN IF NOT EXISTS contract JSONB;
+ALTER TABLE orders ADD COLUMN IF NOT EXISTS contract_signed_at TIMESTAMPTZ;
+ALTER TABLE order_members ADD COLUMN IF NOT EXISTS refund_due NUMERIC(12,2);
+ALTER TABLE order_members ADD COLUMN IF NOT EXISTS refund_status TEXT
+    CHECK (refund_status IN ('pendiente','hecho'));
+CREATE TABLE IF NOT EXISTS cancellations (
+  id SERIAL PRIMARY KEY,
+  order_id INTEGER NOT NULL REFERENCES orders(id) ON DELETE CASCADE,
+  by_party TEXT NOT NULL CHECK (by_party IN ('client','provider')),
+  household_id INTEGER REFERENCES households(id),
+  provider_id INTEGER REFERENCES providers(id),
+  phase TEXT NOT NULL, penalty NUMERIC(12,2) NOT NULL DEFAULT 0,
+  refund_total NUMERIC(12,2) NOT NULL DEFAULT 0, reason TEXT,
+  penalty_status TEXT NOT NULL DEFAULT 'pendiente' CHECK (penalty_status IN ('pendiente','aplicada','condonada')),
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_cancellations_order ON cancellations (order_id);
+CREATE INDEX IF NOT EXISTS idx_cancellations_household ON cancellations (household_id);
+CREATE INDEX IF NOT EXISTS idx_cancellations_provider ON cancellations (provider_id);

@@ -5,12 +5,12 @@ from decimal import Decimal, InvalidOperation
 from flask import Blueprint, g, jsonify
 
 from api.fleet import _body, _coord, _liters
-from core.auth import require_user
+from core.auth import require_client, require_user
 from core.db import get_conn
 from core.errors import ApiError
 from core.utils import money
 from repositories.orders_repo import get_my_member, get_order, lock_order
-from services import bid_service
+from services import bid_service, contract_service
 from services import fleet_logic as fleet
 from services.order_view import serialize_order
 
@@ -30,7 +30,7 @@ def _offer_total(v) -> Decimal:
 
 
 @bp.post("/api/orders/bid")
-@require_user
+@require_client
 def create_bid():
     body = _body()
     liters = _liters(body.get("liters"))
@@ -46,6 +46,7 @@ def create_bid():
         if sched_ts is None or sched_ts <= t:
             raise ApiError(400, "invalid_scheduled_at", "scheduled_at debe ser una fecha futura (ISO-8601)")
     with get_conn() as conn:
+        contract_service.require_not_blocked(conn, g.household["id"])
         order_id = bid_service.create_bid_order(conn, g.household["id"], liters, lat, lng, address,
                                                 offer, sched_ts, t)
         out = serialize_order(conn, order_id, g.household["id"])
@@ -66,7 +67,7 @@ def get_bids(order_id):
 
 
 @bp.post("/api/orders/<int:order_id>/offer")
-@require_user
+@require_client
 def raise_offer(order_id):
     offer = _offer_total(_body().get("offer_total"))
     with get_conn() as conn:
@@ -79,7 +80,7 @@ def raise_offer(order_id):
 
 
 @bp.post("/api/orders/<int:order_id>/bids/<int:bid_id>/choose")
-@require_user
+@require_client
 def choose_bid(order_id, bid_id):
     with get_conn() as conn:
         order = lock_order(conn, order_id)

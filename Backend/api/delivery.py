@@ -2,7 +2,7 @@
 
 from flask import Blueprint, g, jsonify, request
 
-from core.auth import require_provider, require_user
+from core.auth import require_client, require_provider, require_user
 from core.db import get_conn
 from core.errors import ApiError
 from repositories.orders_repo import get_my_member, get_order, lock_order, touch
@@ -100,7 +100,7 @@ def register_delivery(order_id):
 
 # --------------------------------------------------------------- hogar
 @bp.post("/api/orders/<int:order_id>/confirm")
-@require_user
+@require_client
 def confirm(order_id):
     body = request.get_json(silent=True) or {}
     ok = body.get("ok")

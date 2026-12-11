@@ -53,14 +53,14 @@ def _negotiated(client):
 def _accepted(client):
     oid, v = _negotiated(client)
     # versión vieja -> 409
-    assert client.post(f"/api/orders/{oid}/accept", json={"version": v - 1}, headers=LUPITA).status_code == 409
-    assert client.post(f"/api/orders/{oid}/accept", json={"version": v}, headers=LUPITA).status_code == 200
-    assert client.post(f"/api/orders/{oid}/accept", json={"version": v}, headers=ARIANA).status_code == 200
+    assert client.post(f"/api/orders/{oid}/accept", json={"version": v - 1, "accept_contract": True}, headers=LUPITA).status_code == 409
+    assert client.post(f"/api/orders/{oid}/accept", json={"version": v, "accept_contract": True}, headers=LUPITA).status_code == 200
+    assert client.post(f"/api/orders/{oid}/accept", json={"version": v, "accept_contract": True}, headers=ARIANA).status_code == 200
     # Don Beto es una pipa sembrada (sin cuenta real de Clerk): firma sola la versión vigente
     assert client.get(f"/api/orders/{oid}", headers=LUPITA).get_json()["status"] == "accepted"
     r = client.get("/api/provider/orders", headers=BETO)
     assert r.status_code == 200 and any(o["id"] == oid for o in r.get_json())
-    r = client.post(f"/api/provider/orders/{oid}/accept", json={"version": v}, headers=BETO)
+    r = client.post(f"/api/provider/orders/{oid}/accept", json={"version": v, "accept_contract": True}, headers=BETO)
     assert r.status_code == 200, r.get_json()
     assert r.get_json()["status"] == "accepted"
     return oid
@@ -137,12 +137,12 @@ def test_no_offer_when_budget_too_low(client):
 
 def test_change_after_offer_requires_new_acceptance(client):
     oid, v = _negotiated(client)
-    client.post(f"/api/orders/{oid}/accept", json={"version": v}, headers=LUPITA)
+    client.post(f"/api/orders/{oid}/accept", json={"version": v, "accept_contract": True}, headers=LUPITA)
     # Ariana cambia su reserva -> la oferta se invalida
     o = client.post(f"/api/orders/join", json={"invite_code": client.get(f"/api/orders/{oid}", headers=LUPITA).get_json()["invite_code"], "liters": 1500}, headers=ARIANA).get_json()
     assert o["status"] == "draft"
     assert o["version"] > v
-    assert client.post(f"/api/orders/{oid}/accept", json={"version": v}, headers=LUPITA).status_code in (409,)
+    assert client.post(f"/api/orders/{oid}/accept", json={"version": v, "accept_contract": True}, headers=LUPITA).status_code in (409,)
 
 
 def test_cancel_refunds_confirmed_payments(client):
@@ -152,11 +152,15 @@ def test_cancel_refunds_confirmed_payments(client):
     assert client.post(f"/api/orders/{oid}/cancel", headers=ARIANA).status_code == 403
     r = client.post(f"/api/orders/{oid}/cancel", headers=LUPITA)
     assert r.status_code == 200, r.get_json()
-    o = r.get_json()
+    body = r.get_json()
+    o = body["order"]
     assert o["status"] == "cancelled"
     assert o["members"][0]["payment_status"] == "refunded"
+    # contrato firmado y la pipa aún sin salir: amonestación 10 % de $950 = $95, descontada del reembolso
+    assert body["cancellation"]["phase"] == "firmado" and body["cancellation"]["penalty"] == 95
+    assert o["members"][0]["refund_due"] == 380 and o["members"][0]["refund_status"] == "pendiente"
     s = client.get(f"/api/orders/{oid}/settlement", headers=LUPITA).get_json()
-    assert s["households"][0]["refunded"] == 475
+    assert s["households"][0]["refunded"] == 380
 
 
 def test_cannot_pay_before_accepted(client):

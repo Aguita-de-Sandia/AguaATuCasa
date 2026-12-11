@@ -137,6 +137,8 @@ def earnings(conn, prov, period: str, now_ts: float) -> dict:
     rate = isr_rate(month_income.get((end.year, end.month), zero))
     isr_amt = money(sub_sum * rate)
     now_in_promo = end < promo_end
+    from services import contract_service  # import perezoso: evita un ciclo con fleet_service
+    penalties = contract_service.provider_penalties(conn, prov["id"], start, end)
     return {
         "period": period, "from": start.isoformat(), "to": end.isoformat(), "orders": n,
         "gross": num(money(gross)), "iva": num(money(iva_sum)), "subtotal": num(money(sub_sum)),
@@ -144,6 +146,7 @@ def earnings(conn, prov, period: str, now_ts: float) -> dict:
         "commission_capped": capped, "promo_active": now_in_promo,
         "promo_until": promo_end.astimezone(fleet.MX_TZ).isoformat() if now_in_promo else None,
         "isr_rate": float(rate), "isr_estimate": num(isr_amt),
-        "net_estimate": num(money(sub_sum) - comm_sum - comm_iva - isr_amt),
+        "penalties": num(penalties),
+        "net_estimate": num(money(sub_sum) - comm_sum - comm_iva - isr_amt - penalties),
         "note": EARNINGS_NOTE,
     }

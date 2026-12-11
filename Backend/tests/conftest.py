@@ -12,6 +12,7 @@ import tempfile
 
 import psycopg
 import pytest
+from flask.testing import FlaskClient
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
@@ -35,7 +36,7 @@ def _db_url():
 def _reset(url):
     with psycopg.connect(url, autocommit=True) as conn:
         conn.execute(
-            "DROP TABLE IF EXISTS webhook_events, codi_payments, codi_charges, ratings, negotiation_log, bids, reports, "
+            "DROP TABLE IF EXISTS cancellations, webhook_events, codi_payments, codi_charges, ratings, negotiation_log, bids, reports, "
             "order_members, orders, providers, households CASCADE"
         )
         for name in ("schema.sql", "seed.sql"):
@@ -59,6 +60,40 @@ def db_url():
         _server.cleanup()
 
 
+class _RoleAwareClient(FlaskClient):
+    """Cliente de pruebas que le fija rol a cada usuario en su primera petición (API_V3.md §1).
+
+    - Con una pipa ligada a su clerk_user_id -> rol 'proveedor'; si no, 'solicitante' (cliente).
+    - No toca a quien empieza con POST /api/me/role (el rol se elige en la prueba) ni a los ids
+      que empiezan con "fresh_" (cuentas sin rol, para probar el onboarding y el candado).
+    """
+
+    _prepared: set
+
+    def open(self, *args, **kwargs):
+        if not hasattr(self, "_prepared"):
+            self._prepared = set()
+        uid = (kwargs.get("headers") or {}).get("X-User-Id")
+        path = args[0] if args and isinstance(args[0], str) else ""
+        if uid and uid not in self._prepared and not uid.startswith("fresh_"):
+            self._prepared.add(uid)
+            if not path.startswith("/api/me/role"):
+                _provision(uid)
+        return super().open(*args, **kwargs)
+
+
+def _provision(uid):
+    with psycopg.connect(os.environ["DATABASE_URL"], autocommit=True) as conn:
+        is_prov = conn.execute("SELECT 1 FROM providers WHERE clerk_user_id = %s", (uid,)).fetchone()
+        conn.execute(
+            """INSERT INTO households (clerk_user_id, role, role_locked_at) VALUES (%s, %s, now())
+               ON CONFLICT (clerk_user_id) DO UPDATE SET
+                   role = CASE WHEN households.role_locked_at IS NULL THEN EXCLUDED.role ELSE households.role END,
+                   role_locked_at = COALESCE(households.role_locked_at, now())""",
+            (uid, "proveedor" if is_prov else "solicitante"),
+        )
+
+
 @pytest.fixture()
 def client(db_url):
     _reset(db_url)
@@ -67,6 +102,7 @@ def client(db_url):
     os.environ.pop("GEMINI_API_KEY", None)  # load_dotenv() de app.py puede traerla del .env
     flask_app = app_module.create_app()
     flask_app.testing = True
+    flask_app.test_client_class = _RoleAwareClient
     return flask_app.test_client()
 
 
