@@ -17,6 +17,7 @@ from repositories.orders_repo import lock_order, touch
 from services import fleet_logic as fleet
 from services import contract_service, reputation_service, weather_service
 from services.fleet_service import (SIM_EVIDENCE, active_trips, auto_accept, build_quotes,
+                                    build_too_small, capacity_error,
                                     dispatch_due, dispatch_order, effective_tier, is_simulated,
                                     json_field, motion, provider_view)
 from services.order_view import serialize_order
@@ -109,10 +110,15 @@ def get_quotes():
     weather = weather_service.get_weather(lat, lng)
     with get_conn() as conn:
         quotes = build_quotes(conn, liters, lat, lng, t, weather=weather)
+        small = (build_too_small(conn, liters, lat, lng, t, weather=weather)
+                 if request.args.get("include_too_small", "").lower() in ("1", "true", "yes") else None)
         own = _own_provider_id(conn)
     quotes = [q for q in quotes if q["provider_id"] != own]
-    return jsonify({"server_time": t, "liters": liters, "origin": {"lat": lat, "lng": lng},
-                    "weather": weather, "quotes": quotes})
+    out = {"server_time": t, "liters": liters, "origin": {"lat": lat, "lng": lng},
+           "weather": weather, "quotes": quotes}
+    if small is not None:
+        out["too_small"] = [s for s in small if s["provider_id"] != own]
+    return jsonify(out)
 
 
 # ---------------------------------------------------------------- pedido directo
@@ -156,12 +162,12 @@ def create_direct():
         quotes = build_quotes(conn, liters, lat, lng, t, only_provider=provider_id)
         if not quotes:
             exists = conn.execute(
-                "SELECT capacity_l, active FROM providers WHERE id = %s", (provider_id,)
+                "SELECT name, capacity_l, active FROM providers WHERE id = %s", (provider_id,)
             ).fetchone()
             if not exists or not exists["active"]:
                 raise ApiError(404, "provider_not_found", "No existe esa pipa")
             if exists["capacity_l"] < liters:
-                raise ApiError(409, "capacity_exceeded", "La pipa no tiene capacidad para esos litros")
+                raise capacity_error(exists, liters)
             raise ApiError(409, "provider_unavailable", "La pipa está fuera de horario")
         q = quotes[0]
         total = money(q["total"])

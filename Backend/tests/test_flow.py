@@ -156,11 +156,11 @@ def test_cancel_refunds_confirmed_payments(client):
     o = body["order"]
     assert o["status"] == "cancelled"
     assert o["members"][0]["payment_status"] == "refunded"
-    # contrato firmado y la pipa aún sin salir: amonestación 10 % de $950 = $95, descontada del reembolso
-    assert body["cancellation"]["phase"] == "firmado" and body["cancellation"]["penalty"] == 95
-    assert o["members"][0]["refund_due"] == 380 and o["members"][0]["refund_status"] == "pendiente"
+    # contrato firmado, pedido sin pago completo (solo pagó Lupita): sin amonestación, reembolso del 100 %
+    assert body["cancellation"]["phase"] == "firmado" and body["cancellation"]["penalty"] == 0
+    assert o["members"][0]["refund_due"] == 475 and o["members"][0]["refund_status"] == "pendiente"
     s = client.get(f"/api/orders/{oid}/settlement", headers=LUPITA).get_json()
-    assert s["households"][0]["refunded"] == 380
+    assert s["households"][0]["refunded"] == 475
 
 
 def test_cannot_pay_before_accepted(client):

@@ -23,6 +23,20 @@
 - Si una pipa no paga su corte, baja en el ranking hasta que se ponga al día. No se le retiene dinero.
 - El pipero ve en "Tus ganancias" sus ventas brutas, el IVA, la comisión, el ISR estimado y su neto.
 
+## Cancelaciones y amonestaciones (sin cuenta concentradora)
+
+La plataforma no guarda dinero: el hogar paga directo a la pipa y esta solo sale con el pedido pagado completo. Por eso una amonestación solo existe donde el dinero ya se movió.
+
+| Situación | Cancela el cliente | Cancela la pipa |
+|---|---|---|
+| Contrato firmado, pedido sin pago completo | **$0**. Cuenta como cancelación (2 en 30 días = 7 días sin pedir). Quien ya pagó recibe el 100 %. | **$0**, strike en su reputación y reembolso del 100 %. |
+| Pagado, la pipa aún no sale | 10 % (mín. $50), descontado del reembolso; la pipa se lo queda por su tiempo. | Reembolsa el 100 %, strike y 20 % (mín. $150) en su corte semanal. |
+| Pagado, pipa en camino | Cargo de traslado (mín. 25 %), descontado del reembolso; la pipa se lo queda. | Reembolsa el 100 %, strike y 30 % (mín. $250) en su corte semanal. |
+| Pipa tarde más de 60 min | Gratis, 100 % de reembolso. | Amonestación de "en camino" y strike. |
+
+- La amonestación del cliente se descuenta del reembolso (proporcional a lo que pagó cada hogar) y nunca excede lo pagado: no hay deudas por cobrar.
+- La amonestación de la pipa va en el mismo corte semanal con QR CoDi que la comisión, en su propia línea "Amonestaciones". Ese dinero se queda en la plataforma y financia el soporte y la verificación de reportes. Si pasa de 7 días sin pagarse se marca como vencida en el perfil y el dashboard del pipero.
+
 ## Impuestos (orientativo, no es asesoría fiscal)
 
 - **Agua para uso doméstico en pipa: IVA 0 %** (Ley del IVA, Art. 2-A).

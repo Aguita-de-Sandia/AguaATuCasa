@@ -17,7 +17,7 @@ export function EarningsCard() {
         ],
         [`ISR RESICO (${(data.isr_rate * 100).toFixed(1)} %, estimado)`, `-${mxn(data.isr_estimate)}`],
         ...(data.penalties !== undefined
-          ? ([['Amonestaciones por cancelar', `-${mxn(data.penalties)}`]] as [string, string][])
+          ? ([['Amonestaciones (corte semanal)', `-${mxn(data.penalties)}`]] as [string, string][])
           : []),
       ]
     : []

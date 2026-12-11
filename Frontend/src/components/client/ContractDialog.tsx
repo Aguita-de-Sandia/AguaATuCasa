@@ -1,6 +1,7 @@
 import { useEffect, useId, useState } from 'react'
 import { useApi } from '../../api'
 import type { ContractResponse } from '../../types'
+import { CancelPolicyTable } from '../CancelPolicyTable'
 import { Dialog } from '../Dialog'
 
 const mxn = (n: number) => `$${n.toLocaleString('es-MX')} MXN`
@@ -74,12 +75,13 @@ function ContractBody({
           )}
           <div>
             <h3 className="etiqueta text-ink-muted">Cláusulas</h3>
-            <ol className="mt-1 max-h-[38dvh] list-decimal space-y-1.5 overflow-y-auto pl-5 text-xs text-ink">
+            <ol className="mt-1 max-h-[30dvh] list-decimal space-y-1.5 overflow-y-auto pl-5 text-xs text-ink">
               {data.terms.map((t, i) => (
                 <li key={i}>{t}</li>
               ))}
             </ol>
           </div>
+          {data.policy && <CancelPolicyTable policy={data.policy} side="client" />}
         </div>
       )}
 

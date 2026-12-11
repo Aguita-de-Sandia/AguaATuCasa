@@ -17,6 +17,6 @@ export function clientBlockedMessage(err: unknown): string | null {
   if (!(err instanceof ApiError) || err.code !== 'client_blocked') return null
   const until = err.details?.blocked_until
   return typeof until === 'string' && Number.isFinite(Date.parse(until))
-    ? `No puedes crear pedidos hasta el ${formatBlockedDate(until)} por cancelaciones con amonestación.`
+    ? `No puedes crear pedidos hasta el ${formatBlockedDate(until)} por cancelar dos pedidos con contrato firmado en 30 días.`
     : err.message
 }

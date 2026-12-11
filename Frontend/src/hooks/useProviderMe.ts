@@ -3,7 +3,7 @@ import { useApi } from '../api'
 import type { MeResponse } from '../types'
 
 export interface ProviderMe extends MeResponse {
-  penalties?: { pending_count: number; pending_total: number; blocked_until: string | null }
+  penalties?: { pending_count: number; pending_total: number; blocked_until: string | null; overdue_count?: number; overdue_total?: number }
 }
 
 /** /api/me del pipero (entrevista hecha, amonestaciones pendientes). */

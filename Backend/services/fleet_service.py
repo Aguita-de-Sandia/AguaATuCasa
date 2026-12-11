@@ -22,6 +22,16 @@ SIM_EVIDENCE = (
 )
 
 
+def capacity_error(p, liters) -> ApiError:
+    """409 capacity_exceeded con los números (capacidad de la pipa y litros pedidos)."""
+    cap = int(p["capacity_l"])
+    return ApiError(
+        409, "capacity_exceeded",
+        f"{p['name']} carga máximo {cap:,} L y pediste {int(liters):,} L.",
+        {"details": {"capacity_l": cap, "liters": int(liters)}},
+    )
+
+
 def is_simulated(prov) -> bool:
     """Pipa de demo (sembrada, sin cuenta real de Clerk): acepta y entrega sola."""
     return bool(prov) and not str(prov.get("clerk_user_id") or "").startswith("user_")
@@ -141,6 +151,7 @@ def quote_for(p, view, liters, lat, lng, weather=None) -> dict:
     return {
         "provider_id": p["id"], "name": p["name"], "driver": p["driver_name"], "plate": p["plate"],
         "rating": num(p["rating_avg"]) or 0, "rating_count": count,
+        "capacity_l": p["capacity_l"],
         "tier": view["tier"], "is_new": count == 0, "penalized": view.get("penalized", False),
         "lat": round(view["lat"], 6), "lng": round(view["lng"], 6),
         "distance_km": round(dist, 2), "eta_min": fleet.eta_min(dist),
@@ -205,6 +216,32 @@ def build_quotes(conn, liters, lat, lng, t, only_provider=None, weather=None) ->
     return out
 
 
+def build_too_small(conn, liters, lat, lng, t, weather=None) -> list:
+    """Pipas activas, no excluidas y en horario a las que no les caben `liters`, con lo que
+    cobrarían por llenar exactamente su capacidad. No afecta a build_quotes."""
+    if weather is None:
+        weather = weather_service.get_weather(lat, lng)
+    providers = conn.execute(
+        "SELECT * FROM providers WHERE active AND capacity_l < %s ORDER BY capacity_l DESC, id",
+        (liters,),
+    ).fetchall()
+    trips = active_trips(conn)
+    out = []
+    for p in providers:
+        if is_excluded(p, t):
+            continue
+        v = provider_view(p, trips.get(p["id"]), t)
+        if v["status"] == "fuera_de_horario":
+            continue
+        q = quote_for(p, v, p["capacity_l"], lat, lng, weather)
+        out.append({
+            "provider_id": p["id"], "name": p["name"], "capacity_l": p["capacity_l"],
+            "tier": q["tier"], "rating": q["rating"], "rating_count": q["rating_count"],
+            "eta_min": q["eta_min"], "quote_for_capacity": q["total"],
+        })
+    return out
+
+
 def requote_direct(conn, order) -> None:
     """Un pedido directo ofrecido cambió de litros: se vuelve a cotizar con la misma pipa."""
     t = fleet.now()
@@ -213,7 +250,7 @@ def requote_direct(conn, order) -> None:
     ).fetchone()["s"]
     p = conn.execute("SELECT * FROM providers WHERE id = %s", (order["provider_id"],)).fetchone()
     if liters > p["capacity_l"]:
-        raise ApiError(409, "capacity_exceeded", "La pipa elegida no tiene capacidad para esos litros")
+        raise capacity_error(p, liters)
     v = provider_view(p, active_trips(conn).get(p["id"]), t)
     q = quote_for(p, v, liters, order["lat"] or v["lat"], order["lng"] or v["lng"])
     total = money(q["total"])

@@ -1,6 +1,7 @@
 import { useEffect, useId, useState } from 'react'
 import { useApi } from '../../api'
 import { acceptOrder, getContract, mxn, type ContractInfo, type ProviderOrderRow } from '../../api/provider'
+import { CancelPolicyTable } from '../CancelPolicyTable'
 import { ModalDialog } from './ModalDialog'
 
 interface Props {
@@ -77,9 +78,12 @@ export function AcceptContractDialog({ order, onClose, onAccepted, onError }: Pr
               ))}
             </ol>
           )}
+          {info?.policy && <CancelPolicyTable policy={info.policy} side="provider" />}
           {info && (
             <p className="rounded-xl bg-ambar-50 px-3 py-2 text-xs text-pendiente">
-              Al firmar, el precio y los litros quedan fijos. Si cancelas después: {info.cancel_quote.provider.explanation}
+              Al firmar, el precio y los litros quedan fijos. Si tú cancelas con el pedido ya pagado, la
+              amonestación se suma a tu corte semanal con la plataforma (línea &quot;Amonestaciones&quot;) y
+              recibes un strike; antes del pago completo no hay costo en dinero, pero el strike sí aplica.
             </p>
           )}
           <label htmlFor={checkId} className="flex items-start gap-2 text-sm font-semibold text-ink">

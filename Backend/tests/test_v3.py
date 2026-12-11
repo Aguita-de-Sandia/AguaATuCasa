@@ -92,7 +92,8 @@ def test_role_is_locked_on_first_choice(client):
     h = as_user("fresh_a")
     me = client.get("/api/me", headers=h).get_json()
     assert me["role_locked"] is False and me["side"] is None
-    assert me["penalties"] == {"pending_count": 0, "pending_total": 0, "blocked_until": None}
+    assert me["penalties"] == {"pending_count": 0, "pending_total": 0, "blocked_until": None,
+                             "overdue_count": 0, "overdue_total": 0}
 
     r = client.post("/api/me/role", json={"role": "solicitante", "name": "Ana"}, headers=h)
     assert r.status_code == 200
@@ -265,7 +266,9 @@ def test_contract_snapshot_view_and_lock(client, clock):
     assert "60 minutos" in text and "reembols" in text and "precio" in text.lower()
     assert set(c["cancel_quote"]) == {"client", "provider"}
     for side in c["cancel_quote"].values():
-        assert set(side) == {"allowed", "penalty", "refund", "explanation"} and side["allowed"] is True
+        assert {"allowed", "penalty", "refund", "explanation", "phase", "funded", "kept_by",
+                "collected_via", "counts_toward_block", "cancel_count", "block_limit"} <= set(side)
+        assert side["allowed"] is True
     # también la pipa la ve; un tercero no
     assert client.get(f"/api/orders/{o['id']}/contract", headers=BETO).status_code == 200
     assert client.get(f"/api/orders/{o['id']}/contract", headers=ARIANA).status_code == 403
@@ -304,10 +307,8 @@ def test_contract_not_signed_while_pending_acceptance(client, clock):
 # ------------------------------------------------------------------ §2.1 cancelación del cliente
 def test_client_cancel_without_contract_is_free(client, clock):
     o = _direct(client, clock)
-    assert client.get(f"/api/orders/{o['id']}/contract", headers=LUPITA).get_json()["cancel_quote"]["client"] \
-        == {"allowed": True, "penalty": 0, "refund": 0,
-            "explanation": client.get(f"/api/orders/{o['id']}/contract",
-                                      headers=LUPITA).get_json()["cancel_quote"]["client"]["explanation"]}
+    q = client.get(f"/api/orders/{o['id']}/contract", headers=LUPITA).get_json()["cancel_quote"]["client"]
+    assert q["allowed"] is True and q["penalty"] == 0 and q["refund"] == 0 and q["counts_toward_block"] is False
     # solo el organizador
     assert client.post(f"/api/orders/{o['id']}/cancel", headers=ARIANA).status_code == 403
     j = _cancel(client, o["id"], reason="Ya no lo necesito")
@@ -321,19 +322,21 @@ def test_client_cancel_without_contract_is_free(client, clock):
     assert client.get("/api/me", headers=LUPITA).get_json()["penalties"]["pending_count"] == 0
 
 
-def test_client_cancel_signed_not_dispatched_unpaid_leaves_pending_penalty(client, clock):
+def test_client_cancel_signed_unpaid_is_free_but_counts(client, clock):
     j = _signed(client, clock)
     total = j["offer"]["total"]
-    expected = _pct(total, 0.10, 50)
     q = client.get(f"/api/orders/{j['id']}/contract", headers=LUPITA).get_json()["cancel_quote"]
-    assert q["client"]["penalty"] == expected and q["client"]["refund"] == 0
-    assert q["provider"]["penalty"] == _pct(total, 0.20, 150)
+    assert q["client"]["penalty"] == 0 and q["client"]["refund"] == 0
+    assert q["client"]["counts_toward_block"] is True and q["client"]["cancel_count"] == 1
+    assert "1 de 2" in q["client"]["explanation"]
+    assert q["provider"]["penalty"] == 0 and q["provider"]["strike"] is True
     out = _cancel(client, j["id"])
-    assert out["cancellation"]["phase"] == "firmado" and out["cancellation"]["penalty"] == expected
-    assert out["cancellation"]["refund_total"] == 0
-    # sin pagos: queda pendiente en la cuenta
+    assert out["cancellation"]["phase"] == "firmado" and out["cancellation"]["penalty"] == 0
+    assert out["cancellation"]["counts_toward_block"] is True
+    # sin deuda pendiente
     me = client.get("/api/me", headers=LUPITA).get_json()["penalties"]
-    assert me["pending_count"] == 1 and me["pending_total"] == expected and me["blocked_until"] is None
+    assert me["pending_count"] == 0 and me["pending_total"] == 0 and me["blocked_until"] is None
+    assert total > 0
     # ya cancelado: ya no se puede volver a cancelar con otra regla
     q2 = client.get(f"/api/orders/{j['id']}/contract", headers=LUPITA).get_json()
     assert q2["phase"] == "cancelado" and q2["cancel_quote"]["client"]["allowed"] is False
@@ -525,12 +528,12 @@ def test_earnings_penalties_default_to_zero_and_only_pending_in_period(client, c
 
 
 # ------------------------------------------------------------------ bloqueo del cliente
-def test_client_blocked_after_two_penalized_cancellations(client, clock):
+def test_client_blocked_after_two_signed_cancellations(client, clock):
     for _ in range(2):
         _cancel(client, _signed(client, clock)["id"])
         clock.t += 60
     me = client.get("/api/me", headers=LUPITA).get_json()["penalties"]
-    assert me["pending_count"] == 2 and me["blocked_until"]
+    assert me["pending_count"] == 0 and me["blocked_until"]
     for path, body in (
         ("/api/orders", {"text": "Necesito 2500 litros en Iztapalapa, máximo 1000 pesos"}),
         ("/api/orders/direct", {"provider_id": _beto_id(client), "liters": 2500, "lat": IZTA[0], "lng": IZTA[1]}),

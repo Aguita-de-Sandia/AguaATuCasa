@@ -75,7 +75,11 @@ export function CancelOrderDialog({ order, onClose, onCancelled, onError }: Prop
             <div role="alert" className="space-y-1.5 rounded-xl border-2 border-error/40 bg-error/10 p-3 text-xs text-ink">
               <p className="flex items-center gap-1.5 text-sm font-extrabold text-error">
                 <TriangleAlert className="h-4 w-4" aria-hidden />
-                {quote.allowed ? `Amonestación: ${mxn(quote.penalty)}` : 'Este pedido ya no se puede cancelar'}
+                {!quote.allowed
+                  ? 'Este pedido ya no se puede cancelar'
+                  : quote.penalty > 0
+                    ? `Amonestación: ${mxn(quote.penalty)}`
+                    : 'Sin amonestación en dinero'}
               </p>
               <p>{quote.explanation}</p>
               {quote.allowed && (
@@ -84,6 +88,16 @@ export function CancelOrderDialog({ order, onClose, onCancelled, onError }: Prop
                     <p>
                       Debes reembolsar <strong>{mxn(quote.refund)}</strong> a los hogares que ya pagaron.
                     </p>
+                  )}
+                  {quote.penalty > 0 ? (
+                    <p>
+                      La amonestación de <strong>{mxn(quote.penalty)}</strong> se suma a tu corte semanal con la
+                      plataforma, en la línea &quot;Amonestaciones&quot;. No se la quedan los clientes: financia el
+                      soporte y la verificación de reportes. Si pasan 7 días sin pagarla, dejas de recibir
+                      solicitudes nuevas.
+                    </p>
+                  ) : (
+                    <p>El pedido aún no está pagado por completo, por eso no hay cobro en dinero.</p>
                   )}
                   <p className="font-bold text-error">
                     Cancelar suma un strike a tu cuenta. Con varios strikes tu pipa entra en observación y deja de

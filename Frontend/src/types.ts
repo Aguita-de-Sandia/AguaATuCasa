@@ -30,6 +30,9 @@ export interface Penalties {
   pending_count: number
   pending_total: number
   blocked_until: string | null
+  /** Pipero: amonestaciones sin pagar en su corte por más de 7 días. */
+  overdue_count?: number
+  overdue_total?: number
 }
 
 /** GET /api/me (API_V3 §1). */
@@ -46,6 +49,32 @@ export interface CancelQuote {
   penalty: number
   refund: number
   explanation: string
+  phase?: ContractPhase
+  /** Pedido pagado por completo (la pipa ya puede salir). */
+  funded?: boolean
+  paid_total?: number
+  /** Quién se queda con la amonestación. */
+  kept_by?: 'provider' | 'platform' | null
+  collected_via?: 'refund_deduction' | 'weekly_settlement' | 'none'
+  counts_toward_block?: boolean
+  /** Cancelaciones con contrato en 30 días, contando esta. */
+  cancel_count?: number
+  block_limit?: number
+  strike?: boolean
+  /** La pipa lleva más de 60 min de retraso: el cliente cancela gratis. */
+  late?: boolean
+}
+
+/** Política de cancelación (foto del contrato o la que se firmaría). */
+export interface CancelPolicy {
+  client: {
+    firmado: { pct: number; min: number; penalty: number }
+    en_camino: { transfer_fee: number; min_pct: number; min_penalty: number }
+  }
+  provider: {
+    firmado: { pct: number; min: number; penalty: number }
+    en_camino: { pct: number; min: number; penalty: number }
+  }
 }
 
 export interface ContractMember {
@@ -78,6 +107,7 @@ export interface ContractResponse {
   signed: boolean
   phase: ContractPhase
   terms: string[]
+  policy?: CancelPolicy
   cancel_quote: { client: CancelQuote; provider: CancelQuote }
 }
 
@@ -88,6 +118,10 @@ export interface Cancellation {
   penalty: number
   refund_total: number
   reason: string | null
+  /** 'aplicada' = descontada del reembolso (cliente) o 'pendiente' = va al corte semanal (pipa). */
+  penalty_status?: 'pendiente' | 'aplicada' | 'condonada'
+  collected_via?: 'refund_deduction' | 'weekly_settlement' | 'none'
+  counts_toward_block?: boolean
   created_at: string
 }
 
@@ -386,10 +420,22 @@ export interface Quote {
   eta_min: number
   breakdown: { water: number; distance: number; fixed_fee: number; weather_adj?: number }
   total: number
+  capacity_l?: number
   is_new?: boolean
   penalized?: boolean
   weather?: Weather
   taxes?: Taxes
+}
+
+export interface TooSmallQuote {
+  provider_id: number
+  name: string
+  capacity_l: number
+  tier: Tier
+  rating: number
+  rating_count: number
+  eta_min: number
+  quote_for_capacity: number
 }
 
 export interface QuotesResponse {
@@ -398,6 +444,7 @@ export interface QuotesResponse {
   liters: number
   origin: { lat: number; lng: number }
   quotes: Quote[]
+  too_small?: TooSmallQuote[]
 }
 
 export type TrackingPhase = 'esperando_fondeo' | 'programada' | 'en_camino' | 'llego' | 'entregada'

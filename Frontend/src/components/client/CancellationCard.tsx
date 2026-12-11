@@ -20,10 +20,35 @@ export function CancellationCard({ order, me }: { order: Order; me?: Member }) {
             Lo canceló {byClient ? 'el organizador del pedido' : 'la pipa'}
             {c.reason ? ` · Motivo: “${c.reason}”` : ''}.
           </p>
-          <p>
-            Amonestación: <strong>{c.penalty > 0 ? mxn(c.penalty) : 'sin costo'}</strong> · Reembolso
-            total: <strong>{mxn(c.refund_total)}</strong>
-          </p>
+          {byClient && c.penalty > 0 && c.penalty_status !== 'pendiente' && (
+            <p>
+              Se descontó <strong>{mxn(c.penalty)}</strong> de los reembolsos y la pipa se los quedó por su
+              tiempo y traslado. Reembolso total a los hogares: <strong>{mxn(c.refund_total)}</strong>.
+            </p>
+          )}
+          {byClient && !(c.penalty > 0 && c.penalty_status !== 'pendiente') && (
+            <p>
+              {c.phase === 'retraso'
+                ? 'Cancelación gratis por el retraso de la pipa.'
+                : 'Sin costo: el pedido aún no estaba pagado por completo.'}{' '}
+              {c.refund_total > 0 ? (
+                <>
+                  Reembolso total: <strong>{mxn(c.refund_total)}</strong>.
+                </>
+              ) : (
+                'No hay nada que reembolsar.'
+              )}
+            </p>
+          )}
+          {!byClient && (
+            <p>
+              Reembolso del 100 % a los hogares que pagaron: <strong>{mxn(c.refund_total)}</strong>. La pipa
+              recibe un strike
+              {c.penalty > 0
+                ? ` y su amonestación de ${mxn(c.penalty)} se suma a su corte semanal con la plataforma; tú no pagas nada.`
+                : '; no hay cobro en dinero porque el pedido aún no estaba pagado por completo.'}
+            </p>
+          )}
         </div>
       ) : (
         <p className="mt-2 text-xs text-ink-muted">Se canceló sin costo: no había contrato firmado.</p>

@@ -175,9 +175,11 @@ def rule_reply(intent: str, ctx: dict) -> str:
     if intent == "cancelacion":
         pend = (f"Tienes {pen['pendientes']} amonestación(es) pendiente(s) por {_fmt(pen['total_pendiente'])}."
                 if pen["pendientes"] else "No tienes amonestaciones pendientes.")
-        return ("Antes de firmar el contrato puedes rechazar sin costo. Ya firmado, cancelar te cuesta 20 % del "
-                "total (mínimo $150) si aún no sales, o 30 % (mínimo $250) si vas en camino; además "
-                "reembolsas el 100 % y sumas un strike. Si llegas 60 minutos tarde, el cliente cancela gratis "
+        return ("Antes de firmar el contrato puedes rechazar sin costo. Ya firmado pero con el pedido sin pago "
+                "completo, cancelar no cuesta dinero, pero suma un strike y reembolsas lo pagado. Con el pedido "
+                "pagado, cancelar te cuesta 20 % del total (mínimo $150) si aún no sales, o 30 % (mínimo $250) "
+                "si vas en camino, más el reembolso del 100 % y un strike; esa amonestación se suma a tu corte "
+                "semanal con la plataforma. Si llegas 60 minutos tarde, el cliente cancela gratis "
                 f"y la amonestación es tuya. {pend}")
     return ("Hola, soy tu agente. Te ayudo con tu precio y tarifa, el clima, impuestos, comisión y ganancias, "
             f"tu reputación, las solicitudes cercanas y las cancelaciones. Hoy llevas {_fmt(ea['gross'])} "

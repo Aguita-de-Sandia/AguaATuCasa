@@ -6,6 +6,7 @@ import {
   ChevronUp,
   Clock,
   Crosshair,
+  Droplets,
   HandCoins,
   ListChecks,
   MapPin,
@@ -28,7 +29,7 @@ import { pinIcon } from '../components/map/icons'
 import { MapBase } from '../components/map/MapBase'
 import { haversineKm, IZTAPALAPA, syncServerClock } from '../fleet/sim'
 import { useFleet } from '../hooks/useFleet'
-import type { FleetTruck, LatLngTuple, Order, Quote, QuotesResponse, Weather } from '../types'
+import type { FleetTruck, LatLngTuple, Order, Quote, QuotesResponse, TooSmallQuote, Weather } from '../types'
 
 const LITER_CHIPS = [1000, 2500, 5000, 10000]
 
@@ -125,6 +126,7 @@ export function PedirPipaPage() {
   const [liters, setLiters] = useState(2500)
   const [address, setAddress] = useState('')
   const [quotes, setQuotes] = useState<Quote[]>([])
+  const [tooSmall, setTooSmall] = useState<TooSmallQuote[]>([])
   const [loadingQuotes, setLoadingQuotes] = useState(true)
   const [quotesError, setQuotesError] = useState<string | null>(null)
   const [selectedId, setSelectedId] = useState<number | null>(null)
@@ -195,11 +197,12 @@ export function PedirPipaPage() {
       if (showSpinner) setLoadingQuotes(true)
       try {
         const res = await request<QuotesResponse>(
-          `/api/quotes?lat=${pos[0].toFixed(6)}&lng=${pos[1].toFixed(6)}&liters=${Math.max(1, Math.round(liters))}`,
+          `/api/quotes?lat=${pos[0].toFixed(6)}&lng=${pos[1].toFixed(6)}&liters=${Math.max(1, Math.round(liters))}&include_too_small=1`,
         )
         if (cancelled) return
         syncServerClock(res.server_time)
         setQuotes(res.quotes ?? [])
+        setTooSmall(res.too_small ?? [])
         setQuotesError(null)
       } catch (err) {
         if (!cancelled) setQuotesError(err instanceof Error ? err.message : 'No se pudieron cotizar pipas.')
@@ -595,8 +598,11 @@ export function PedirPipaPage() {
                 )}
                 {!loadingQuotes && !quotesError && quotes.length === 0 && (
                   <p className="mt-2 rounded-xl bg-surface-sunken px-3 py-3 text-sm text-ink-muted">
-                    Ninguna pipa activa tiene capacidad para {liters.toLocaleString('es-MX')} L ahora mismo.
-                    Prueba con menos litros.
+                    {tooSmall.length > 0
+                      ? `Ninguna pipa carga ${liters.toLocaleString('es-MX')} L. La más grande disponible carga ${Math.max(
+                          ...tooSmall.map((s) => s.capacity_l),
+                        ).toLocaleString('es-MX')} L; pide esa cantidad o menos.`
+                      : `Ninguna pipa activa tiene capacidad para ${liters.toLocaleString('es-MX')} L ahora mismo. Prueba con menos litros.`}
                   </p>
                 )}
                 <ul className="mt-2 space-y-2">
@@ -634,6 +640,12 @@ export function PedirPipaPage() {
                                 isNew={q.is_new}
                                 penalized={q.penalized}
                               />
+                              {q.capacity_l != null && (
+                                <span className="inline-flex items-center gap-1 text-xs font-semibold text-ink-muted">
+                                  <Droplets className="h-3.5 w-3.5" aria-hidden />
+                                  Carga {q.capacity_l.toLocaleString('es-MX')} L
+                                </span>
+                              )}
                               <span className="inline-flex items-center gap-1 text-xs font-semibold text-ink-muted">
                                 <Clock className="h-3.5 w-3.5" aria-hidden />
                                 {q.eta_min} min
@@ -673,6 +685,39 @@ export function PedirPipaPage() {
                     )
                   })}
                 </ul>
+                {tooSmall.length > 0 && (
+                  <div className="mt-4">
+                    <h3 className="etiqueta text-ink-subtle">Pipas muy chicas para tu pedido</h3>
+                    <ul className="mt-2 space-y-2">
+                      {tooSmall.map((s) => (
+                        <li
+                          key={s.provider_id}
+                          aria-disabled="true"
+                          className="rounded-2xl border border-line bg-surface-sunken p-3 opacity-60"
+                        >
+                          <div className="flex items-start justify-between gap-2">
+                            <p className="min-w-0 truncate text-sm font-extrabold text-ink">{s.name}</p>
+                            <span className="inline-flex shrink-0 items-center gap-1 text-xs font-semibold text-ink-muted">
+                              <Droplets className="h-3.5 w-3.5" aria-hidden />
+                              Carga {s.capacity_l.toLocaleString('es-MX')} L
+                            </span>
+                          </div>
+                          <p className="mt-1 text-xs font-semibold text-ink-muted">
+                            Solo carga {s.capacity_l.toLocaleString('es-MX')} L — no alcanza para tus{' '}
+                            {liters.toLocaleString('es-MX')} L
+                          </p>
+                          <button
+                            type="button"
+                            onClick={() => setLiters(s.capacity_l)}
+                            className="mt-2 rounded-lg border border-turquesa-600 px-2.5 py-1 text-xs font-bold text-turquesa-700 hover:bg-turquesa-100"
+                          >
+                            Pedir {s.capacity_l.toLocaleString('es-MX')} L con esta pipa
+                          </button>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
               </div>
               )}
             </>

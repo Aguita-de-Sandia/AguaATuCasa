@@ -12,6 +12,7 @@ from repositories.orders_repo import get_my_member, lock_order, touch
 from services import agent_service as agent
 from services import contract_service
 from services import fleet_logic as fleet
+from services.fleet_service import capacity_error
 from services.order_service import recalc_liters, reset_to_draft, upsert_member
 from services.order_view import serialize_order
 
@@ -192,11 +193,10 @@ def patch_my_liters(order_id):
         ).fetchone()["s"]
         if order["provider_id"] is not None:
             cap = conn.execute(
-                "SELECT capacity_l FROM providers WHERE id = %s", (order["provider_id"],)
-            ).fetchone()["capacity_l"]
-            if others + liters > cap:
-                raise ApiError(409, "capacity_exceeded",
-                               "La pipa asignada no tiene capacidad para esos litros")
+                "SELECT name, capacity_l FROM providers WHERE id = %s", (order["provider_id"],)
+            ).fetchone()
+            if others + liters > cap["capacity_l"]:
+                raise capacity_error(cap, others + liters)
         conn.execute("UPDATE order_members SET liters = %s WHERE id = %s", (liters, me["id"]))
         reset_to_draft(conn, order)
         recalc_liters(conn, order_id)

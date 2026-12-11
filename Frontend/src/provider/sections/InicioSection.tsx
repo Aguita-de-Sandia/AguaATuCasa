@@ -63,7 +63,8 @@ export function InicioSection() {
     const c = contracts[o.id]
     return c?.signed && (c.phase === 'firmado' || c.phase === 'en_camino')
   })
-  const penalty = (earnings.data?.penalties ?? 0) + (me?.penalties?.pending_total ?? 0)
+  const penalty = me?.penalties?.pending_total ?? earnings.data?.penalties ?? 0
+  const overdue = me?.penalties?.overdue_count ?? 0
   const penaltyCount = me?.penalties?.pending_count ?? 0
   const interviewDone = me?.provider ? me.provider.interview_done !== false : null
 
@@ -131,7 +132,11 @@ export function InicioSection() {
         >
           <p className={`cifra-lg ${penalty > 0 ? 'text-error' : 'text-ink'}`}>{mxn(penalty)}</p>
           <p className="nota text-ink-subtle">
-            {penaltyCount > 0 ? `${penaltyCount} pendiente(s)` : 'Sin pendientes'}
+            {overdue > 0
+              ? 'Vencidas: págalas en tu corte para recibir solicitudes'
+              : penaltyCount > 0
+                ? `${penaltyCount} en tu corte semanal`
+                : 'Sin pendientes'}
           </p>
         </Kpi>
       </div>

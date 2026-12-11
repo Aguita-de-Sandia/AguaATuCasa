@@ -516,7 +516,7 @@ def test_patch_my_liters_direct(client, clock):
     assert client.patch(f"/api/orders/{oid}/members/me", json={"liters": 100}, headers=ARIANA).status_code == 403
     # no cabe en la pipa asignada (10,000 L)
     r = client.patch(f"/api/orders/{oid}/members/me", json={"liters": 12000}, headers=LUPITA)
-    assert r.status_code == 409 and r.get_json()["error"] == "capacity_exceeded"
+    assert r.status_code == 409 and r.get_json()["error"]["code"] == "capacity_exceeded"
     # un vecino cambia lo suyo
     assert client.post("/api/orders/join", json={"invite_code": code, "liters": 1000}, headers=ARIANA).status_code == 200
     j = client.patch(f"/api/orders/{oid}/members/me", json={"liters": 2000}, headers=ARIANA).get_json()
@@ -571,7 +571,7 @@ def test_patch_my_liters_bid_without_and_with_provider(client, clock):
     assert j["members"][0]["share"] == j["offer"]["total"]
     cap = _sql("SELECT capacity_l FROM providers WHERE id = %s", (pick["provider"]["id"],))[0][0]
     r = client.patch(f"/api/orders/{oid}/members/me", json={"liters": cap + 1}, headers=LUPITA)
-    assert r.status_code == 409 and r.get_json()["error"] == "capacity_exceeded"
+    assert r.status_code == 409 and r.get_json()["error"]["code"] == "capacity_exceeded"
 
 
 def test_patch_my_liters_bid_real_provider_must_reaccept(client, clock):

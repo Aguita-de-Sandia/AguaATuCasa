@@ -1,5 +1,5 @@
 import type { useApi } from './client'
-import type { OpenRequest, ProviderOrderItem } from '../types'
+import type { CancelPolicy, CancelQuote, OpenRequest, ProviderOrderItem } from '../types'
 
 type Request = ReturnType<typeof useApi>['request']
 
@@ -150,12 +150,7 @@ export const fechaCorta = (iso: string | null | undefined) =>
 
 export type ContractPhase = 'sin_contrato' | 'firmado' | 'en_camino' | 'entregado' | 'cancelado'
 
-export interface CancelQuote {
-  allowed: boolean
-  penalty: number
-  refund: number
-  explanation: string
-}
+export type { CancelQuote }
 
 export interface Contract {
   folio: string
@@ -175,6 +170,7 @@ export interface ContractInfo {
   signed: boolean
   phase: ContractPhase
   terms: string[]
+  policy?: CancelPolicy
   cancel_quote: { client: CancelQuote; provider: CancelQuote }
 }
 
@@ -185,6 +181,8 @@ export interface Cancellation {
   penalty: number
   refund_total: number
   reason: string | null
+  penalty_status?: 'pendiente' | 'aplicada' | 'condonada'
+  collected_via?: 'refund_deduction' | 'weekly_settlement' | 'none'
   created_at: string
 }
 

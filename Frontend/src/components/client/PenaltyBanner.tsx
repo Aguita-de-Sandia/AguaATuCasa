@@ -7,8 +7,7 @@ export function PenaltyBanner() {
   const { me } = useAppAuth()
   const p = me?.penalties
   const blocked = blockedUntilDate(p)
-  const pending = (p?.pending_count ?? 0) > 0
-  if (!blocked && !pending) return null
+  if (!blocked) return null
 
   return (
     <div
@@ -19,15 +18,8 @@ export function PenaltyBanner() {
       <div className="space-y-0.5">
         {blocked && (
           <p className="font-bold">
-            No puedes crear pedidos hasta el {formatBlockedDate(blocked)}: acumulaste cancelaciones
-            con amonestación.
-          </p>
-        )}
-        {pending && p && (
-          <p>
-            Tienes {p.pending_count} {p.pending_count === 1 ? 'amonestación pendiente' : 'amonestaciones pendientes'}{' '}
-            por <strong>${p.pending_total.toLocaleString('es-MX')} MXN</strong>. No se cobra desde
-            la plataforma; se descuenta de tu próximo reembolso.
+            No puedes crear pedidos hasta el {formatBlockedDate(blocked)}: cancelaste dos pedidos
+            con contrato firmado en 30 días.
           </p>
         )}
       </div>

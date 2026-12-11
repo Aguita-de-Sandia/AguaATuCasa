@@ -12,7 +12,8 @@ from core.utils import money, new_invite_code, num, split
 from services import contract_service
 from services import fleet_logic as fleet
 from services import weather_service
-from services.fleet_service import (active_trips, auto_accept, build_quotes, is_excluded,
+from services.fleet_service import (active_trips, auto_accept, build_quotes, capacity_error,
+                                    is_excluded,
                                     is_simulated, provider_brief, provider_view, quote_for)
 
 MIN_RATIO = Decimal("0.5")        # oferta mínima: 50 % de la cotización más barata
@@ -281,7 +282,7 @@ def place_provider_bid(conn, order, p, total, t) -> dict:
         raise ApiError(403, "provider_penalized",
                        "Tu pipa está suspendida de cotizaciones y ofertas por tus strikes")
     if order["liters_total"] > p["capacity_l"]:
-        raise ApiError(409, "capacity_exceeded", "Tu pipa no tiene capacidad para esos litros")
+        raise capacity_error(p, order["liters_total"])
     client_offer = money(order["max_budget"])
     total = client_offer if total is None else money(total)
     kind = "accept" if total == client_offer else "counter"
@@ -313,7 +314,7 @@ def choose(conn, order, bid_id) -> None:
         raise ApiError(409, "bid_not_open", "Esa puja ya no está disponible")
     p = conn.execute("SELECT * FROM providers WHERE id = %s", (bid["provider_id"],)).fetchone()
     if order["liters_total"] > p["capacity_l"]:
-        raise ApiError(409, "capacity_exceeded", "La pipa elegida no tiene capacidad para esos litros")
+        raise capacity_error(p, order["liters_total"])
     total = money(bid["total"])
     conn.execute(
         """UPDATE orders SET status = 'offered', provider_id = %s, total_price = %s,
@@ -372,7 +373,7 @@ def liters_changed(conn, order) -> None:
         return
     p = conn.execute("SELECT * FROM providers WHERE id = %s", (order["provider_id"],)).fetchone()
     if new > p["capacity_l"]:
-        raise ApiError(409, "capacity_exceeded", "La pipa elegida no tiene capacidad para esos litros")
+        raise capacity_error(p, new)
     total = money(order["total_price"] * ratio)
     conn.execute(
         """UPDATE orders SET version = version + 1, total_price = %s, provider_accepted_version = NULL,

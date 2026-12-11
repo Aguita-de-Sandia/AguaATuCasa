@@ -23,7 +23,8 @@ from core.utils import money, num, split
 from repositories.orders_repo import lock_order, touch
 from services import bid_service, contract_service
 from services import fleet_logic as fleet
-from services.fleet_service import active_trips, maybe_dispatch, provider_view, quote_for
+from services.fleet_service import (active_trips, capacity_error, maybe_dispatch, provider_view,
+                                    quote_for)
 from services.order_view import serialize_order
 
 bp = Blueprint("requests", __name__)
@@ -116,7 +117,7 @@ def offer(order_id):
             bid = bid_service.place_provider_bid(conn, order, p, total, t)
             return jsonify({"ok": True, "bid": bid})
         if order["liters_total"] > p["capacity_l"]:
-            raise ApiError(409, "capacity_exceeded", "Tu pipa no tiene capacidad para esos litros")
+            raise capacity_error(p, order["liters_total"])
         view = provider_view(p, active_trips(conn).get(p["id"]), t)
         lat, lng = _where(order)
         q = quote_for(p, view, order["liters_total"], lat, lng)

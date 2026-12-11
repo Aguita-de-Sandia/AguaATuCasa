@@ -1,9 +1,58 @@
 import { useEffect, useId, useState } from 'react'
 import { useApi } from '../../api'
-import type { ContractResponse, Order } from '../../types'
+import type { CancelQuote, ContractResponse, Order } from '../../types'
 import { Dialog } from '../Dialog'
 
 const mxn = (n: number) => `$${n.toLocaleString('es-MX')} MXN`
+
+/** Cifras exactas de la fase actual: qué te devuelven, qué se queda la pipa y si cuenta como cancelación. */
+function QuoteSummary({ q }: { q: CancelQuote }) {
+  const count = q.cancel_count ?? 1
+  const limit = q.block_limit ?? 2
+  const paid = q.paid_total ?? 0
+  let headline: string
+  let detail: string
+  if (q.penalty > 0) {
+    headline = `Te devolvemos ${mxn(q.refund)}; la pipa se queda ${mxn(q.penalty)} ${
+      q.phase === 'en_camino' ? 'por el traslado' : 'por su tiempo'
+    }.`
+    detail =
+      'Esa cantidad se descuenta de tu reembolso (con varios hogares, en proporción a lo que pagó cada uno): ' +
+      'no te cobramos nada aparte ni queda como deuda.'
+  } else if (q.late) {
+    headline = `Cancelas gratis: te devolvemos ${mxn(q.refund)}.`
+    detail = 'La pipa lleva más de 60 minutos de retraso; la amonestación se carga a la pipa.'
+  } else if (q.counts_toward_block) {
+    headline = paid > 0 ? `Sin costo. Quien ya pagó recibe el 100 % (${mxn(q.refund)}).` : 'Sin costo: aún no habías pagado.'
+    detail = ''
+  } else {
+    headline = 'Sin costo: todavía no hay contrato firmado.'
+    detail = ''
+  }
+  return (
+    <div className="space-y-2">
+      <p className={`rounded-xl p-3 text-sm font-bold text-ink ${q.penalty > 0 ? 'bg-error/10' : 'bg-aceptado/10'}`}>
+        {headline}
+      </p>
+      {detail && <p className="text-xs text-ink-muted">{detail}</p>}
+      {q.counts_toward_block && (
+        <p
+          className={`rounded-xl p-2.5 text-xs ${
+            count >= limit ? 'bg-ambar-50 font-bold text-pendiente' : 'bg-surface text-ink-muted'
+          }`}
+        >
+          Cuenta como cancelación {Math.min(count, limit)} de {limit} en 30 días.
+          {count >= limit
+            ? ' Con esta no podrás crear pedidos por 7 días.'
+            : ` Con ${limit} no podrás crear pedidos por 7 días.`}
+        </p>
+      )}
+      {q.penalty > 0 && q.refund > 0 && (
+        <p className="text-xs text-ink-muted">El reembolso lo hace la pipa a cada hogar; lo verás como pendiente hasta que lo marque.</p>
+      )}
+    </div>
+  )
+}
 
 function CancelBody({
   orderId,
@@ -41,11 +90,12 @@ function CancelBody({
     setBusy(true)
     setError(null)
     try {
-      const updated = await request<Order>(`/api/orders/${orderId}/cancel`, {
+      // El backend responde { order, cancellation }; se acepta también un Order solo.
+      const res = await request<{ order?: Order } & Order>(`/api/orders/${orderId}/cancel`, {
         method: 'POST',
         body: { reason: reason.trim() || undefined },
       })
-      onCancelled(updated)
+      onCancelled(res.order ?? res)
     } catch (err) {
       setError(err instanceof Error ? err.message : 'No se pudo cancelar el pedido.')
       setBusy(false)
@@ -62,17 +112,7 @@ function CancelBody({
             <p className="rounded-xl bg-surface p-3 text-sm text-ink">{q.explanation}</p>
           ) : (
             <>
-              <dl className="grid grid-cols-2 gap-2 text-center">
-                <div className={`rounded-xl p-3 ${q.penalty > 0 ? 'bg-error/10' : 'bg-aceptado/10'}`}>
-                  <dt className="nota text-ink-subtle">Amonestación</dt>
-                  <dd className="cifra-lg text-ink">{q.penalty > 0 ? mxn(q.penalty) : 'Sin costo'}</dd>
-                </div>
-                <div className="rounded-xl bg-azul-cielo-100 p-3">
-                  <dt className="nota text-ink-subtle">Te reembolsan</dt>
-                  <dd className="cifra-lg text-ink">{mxn(q.refund)}</dd>
-                </div>
-              </dl>
-              <p className="text-xs text-ink-muted">{q.explanation}</p>
+              <QuoteSummary q={q} />
               <div>
                 <label htmlFor={reasonId} className="etiqueta text-ink-muted">
                   Motivo (opcional)

@@ -2,7 +2,6 @@ import { useClerk } from '@clerk/react'
 import { Droplets, Truck } from 'lucide-react'
 import { useState } from 'react'
 import { Navigate, useLocation } from 'react-router-dom'
-import { Logo } from '../components/Logo'
 import { getHomePathForSide, getIntent, setIntent, takeNext, useAppAuth } from '../context/authState'
 import type { Side } from '../types'
 
@@ -45,10 +44,13 @@ export function LoginPage() {
     <div className="flex h-dvh items-center justify-center overflow-y-auto bg-ink px-4 py-4 text-white">
       <div className="grid w-full max-w-4xl grid-cols-1 items-center gap-4 md:grid-cols-2 md:gap-8">
         <div className="space-y-2 md:space-y-4">
-          <div className="inline-flex items-center gap-2 rounded-full bg-turquesa-600/20 px-3 py-1 text-xs font-semibold text-turquesa-100 ring-1 ring-turquesa-400/30">
-            <Logo size={24} onDark />
-            Agua en tu Casa · Hackathon MVP
-          </div>
+          <img
+            src="/logo-full.svg"
+            alt="Agua en tu Casa"
+            width={260}
+            height={320}
+            className="h-24 w-auto rounded-2xl bg-white p-2 md:h-36"
+          />
           <h1 className="titulo-lg md:titulo-xl">Vecinos que cooperan, un agente que negocia.</h1>
           <p className="hidden text-sm leading-relaxed text-white/70 md:block">
             Organiza una pipa entre vecinos, negocia con nuestro agente sin comprometer tu dinero,

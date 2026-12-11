@@ -28,7 +28,7 @@ export function ProviderApp() {
     <div className="grid h-dvh grid-cols-1 grid-rows-[auto_minmax(0,1fr)_auto] overflow-hidden bg-surface md:grid-cols-[13rem_minmax(0,1fr)] md:grid-rows-[auto_minmax(0,1fr)]">
       <header className="col-span-full flex items-center justify-between gap-2 border-b border-line bg-surface-raised px-4 py-2">
         <div className="flex items-center gap-2">
-          <Logo size={28} />
+          <Logo size={28} decorative />
           <span className="titulo-md text-ink">Agua en tu Casa · Pipero</span>
         </div>
         <div className="flex items-center gap-2">
