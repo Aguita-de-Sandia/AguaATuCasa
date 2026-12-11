@@ -252,7 +252,8 @@ def negotiate_order(order_id):
 
         providers = conn.execute(
             """SELECT * FROM providers
-                WHERE active AND lower(zone) = lower(%s) AND capacity_l >= %s ORDER BY id""",
+                WHERE active AND onboarding_completed_at IS NOT NULL
+                  AND lower(zone) = lower(%s) AND capacity_l >= %s ORDER BY id""",
             (order["zone"].strip(), order["liters_total"]),
         ).fetchall()
         best, entries = agent.negotiate(providers, order["liters_total"], order["max_budget"])

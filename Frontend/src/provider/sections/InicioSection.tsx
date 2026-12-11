@@ -50,7 +50,7 @@ function Kpi({
   )
 }
 
-export function InicioSection() {
+export function InicioSection({ justOnboarded = false }: { justOnboarded?: boolean }) {
   const { me } = useProviderMe()
   const { orders, contracts } = useProviderOrders()
   const { requests } = useProviderRequests()
@@ -68,25 +68,33 @@ export function InicioSection() {
   const suspended = me?.penalties?.suspended === true
   const overdue = me?.penalties?.overdue_count ?? 0
   const penaltyCount = me?.penalties?.pending_count ?? 0
-  const interviewDone = me?.provider ? me.provider.interview_done !== false : null
 
   const steps = [
-    { done: interviewDone === true, label: 'Termina la entrevista con el agente', to: '/proveedor/entrevista', known: interviewDone !== null },
     { done: bank !== null, label: 'Registra tu CLABE para cobrar con CoDi', to: '/proveedor/cuenta', known: !bankLoading },
-    { done: hasTariff === true && interviewDone !== false, label: 'Fija tu tarifa', to: '/proveedor/tarifa', known: hasTariff !== null },
+    { done: hasTariff === true, label: 'Fija tu tarifa', to: '/proveedor/tarifa', known: hasTariff !== null },
   ]
   const pendingSteps = steps.filter((s) => s.known && !s.done)
 
   return (
     <SectionFrame title="Inicio" subtitle="Resumen de tu pipa hoy">
       <SettlementBanner penalties={me?.penalties} />
-      {interviewDone === false && (
-        <Link
-          to="/proveedor/entrevista"
-          className="rounded-xl border border-ambar-500/50 bg-ambar-50 px-4 py-3 text-xs font-bold text-ink hover:bg-ambar-50/70"
-        >
-          Completa la entrevista con el agente para fijar tu tarifa y aparecer en el mapa.
-        </Link>
+      {justOnboarded && (
+        <section aria-label="Bienvenida" className="rounded-2xl border border-turquesa-400/50 bg-turquesa-100 p-3.5">
+          <h2 className="titulo-md text-ink">¡Bienvenido a Agua en tu Casa!</h2>
+          <p className="mt-1 text-sm text-ink-muted">Tu alta está completa y tu pipa ya aparece a los clientes. Para empezar:</p>
+          <ul className="mt-2 list-disc space-y-1 pl-5 text-sm text-ink">
+            <li>
+              Revisa las <Link to="/proveedor/solicitudes" className="font-bold text-turquesa-700 underline">solicitudes abiertas</Link> y haz tu primera oferta.
+            </li>
+            <li>
+              Ajusta tu precio cuando quieras en <Link to="/proveedor/tarifa" className="font-bold text-turquesa-700 underline">Tarifa</Link>; tus primeros 30 días no pagas comisión.
+            </li>
+            <li>
+              Pregúntale al <Link to="/proveedor/agente" className="font-bold text-turquesa-700 underline">agente</Link> por tu precio frente al mercado, el clima o tus impuestos.
+            </li>
+            <li>Llega a tiempo y entrega los litros completos: así subes de nivel y apareces primero.</li>
+          </ul>
+        </section>
       )}
 
       <div className="grid grid-cols-2 gap-3 @3xl:grid-cols-3">

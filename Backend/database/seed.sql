@@ -72,3 +72,9 @@ ON CONFLICT (clerk_user_id) DO UPDATE SET
     period_s = EXCLUDED.period_s, phase = EXCLUDED.phase, rating_avg = EXCLUDED.rating_avg,
     rating_count = EXCLUDED.rating_count, interview_done = true
   WHERE providers.route IS NULL;
+
+-- Alta de pipero: las pipas sembradas (demo/simuladas) ya están dadas de alta (idempotente).
+UPDATE providers SET onboarding_completed_at = now(), tariff_confirmed_at = COALESCE(tariff_confirmed_at, now()),
+                     rules_accepted_at = COALESCE(rules_accepted_at, now())
+ WHERE onboarding_completed_at IS NULL AND onboarding_step IS NULL
+   AND (clerk_user_id IS NULL OR clerk_user_id NOT LIKE 'user\_%');

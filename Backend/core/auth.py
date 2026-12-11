@@ -175,6 +175,21 @@ def require_provider(fn):
     return wrapper
 
 
+def require_onboarded_provider(fn):
+    """Como @require_provider, pero exige haber terminado el alta de pipero (409 onboarding_required)."""
+
+    @wraps(fn)
+    @require_provider
+    def wrapper(*args, **kwargs):
+        if g.provider.get("onboarding_completed_at") is None:
+            raise ApiError(409, "onboarding_required",
+                           "Termina tu alta de pipero para recibir y atender pedidos.",
+                           {"next_step": "onboarding"})
+        return fn(*args, **kwargs)
+
+    return wrapper
+
+
 def require_client(fn):
     @wraps(fn)
     @require_user

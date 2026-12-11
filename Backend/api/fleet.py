@@ -69,7 +69,7 @@ def get_fleet():
     t = fleet.now()
     with get_conn() as conn:
         dispatch_due(conn, t)
-        providers = conn.execute("SELECT * FROM providers WHERE active ORDER BY id").fetchall()
+        providers = conn.execute("SELECT * FROM providers WHERE active AND onboarding_completed_at IS NOT NULL ORDER BY id").fetchall()
         trips = active_trips(conn)
     weather = weather_service.get_weather()
     trucks = []

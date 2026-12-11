@@ -1,8 +1,8 @@
 import { Landmark } from 'lucide-react'
-import { useState, type FormEvent } from 'react'
+import { useEffect, useState, type FormEvent } from 'react'
 import { useBankAccount } from '../hooks/useBankAccount'
 import { normalizeClabe, validateClabe } from '../lib/clabe'
-import type { CodiBankStatus } from '../types'
+import type { BankAccount, CodiBankStatus } from '../types'
 import { StatusBadge } from './StatusBadge'
 
 const STATUS_INFO: Record<CodiBankStatus, { tone: 'amber' | 'sky' | 'emerald' | 'rose'; label: string; text: string }> = {
@@ -31,8 +31,11 @@ const STATUS_INFO: Record<CodiBankStatus, { tone: 'amber' | 'sky' | 'emerald' | 
 const inputCls =
   'mt-1 w-full rounded-xl border border-line bg-surface-sunken px-3 py-2 text-sm text-ink placeholder:text-ink-subtle focus:border-turquesa-600 focus:outline-none focus:ring-2 focus:ring-turquesa-400/40'
 
-export function ProviderBankCard() {
+export function ProviderBankCard({ onBankChange }: { onBankChange?: (bank: BankAccount | null) => void } = {}) {
   const { bank, loading, saving, error, save } = useBankAccount()
+  useEffect(() => {
+    if (!loading) onBankChange?.(bank)
+  }, [bank, loading, onBankChange])
   const [editing, setEditing] = useState(false)
   const [alias, setAlias] = useState('')
   const [name, setName] = useState('')

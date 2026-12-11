@@ -16,7 +16,7 @@ from decimal import Decimal, InvalidOperation
 
 from flask import Blueprint, g, jsonify, request
 
-from core.auth import require_provider
+from core.auth import require_onboarded_provider, require_provider
 from core.db import get_conn
 from core.errors import ApiError
 from core.utils import money, num, split
@@ -66,7 +66,7 @@ def _item(conn, o, p, view):
 
 
 @bp.get("/api/provider/requests")
-@require_provider
+@require_onboarded_provider
 def open_requests():
     t = fleet.now()
     with get_conn() as conn:
@@ -91,7 +91,7 @@ def open_requests():
 
 
 @bp.post("/api/provider/requests/<int:order_id>/offer")
-@require_provider
+@require_onboarded_provider
 def offer(order_id):
     body = request.get_json(silent=True)
     body = body if isinstance(body, dict) else {}

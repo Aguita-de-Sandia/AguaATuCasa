@@ -211,7 +211,8 @@ def test_dual_profile_one_side_per_request(client, clock):
                                                 "lng": IZTA[1]}, headers=cli)
     assert r.status_code == 403 and r.get_json()["error"] == "own_provider"
 
-    # su pipa no ve ni oferta en el pedido de su propio hogar
+    # su pipa no ve ni oferta en el pedido de su propio hogar (con el alta de pipero ya completa)
+    _sql("UPDATE providers SET onboarding_completed_at = now() WHERE id = %s", (own,))
     r = client.post("/api/orders/bid", json={"liters": 1000, "lat": IZTA[0], "lng": IZTA[1],
                                              "offer_total": 300}, headers=cli)
     assert r.status_code in (200, 201), r.get_json()

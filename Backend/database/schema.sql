@@ -365,3 +365,34 @@ CREATE INDEX IF NOT EXISTS idx_orders_active_trip ON orders (provider_id, dispat
     WHERE status = 'funded' AND dispatched_at IS NOT NULL;
 CREATE INDEX IF NOT EXISTS idx_bids_provider ON bids (provider_id);
 CREATE INDEX IF NOT EXISTS idx_orders_created ON orders (created_at DESC);
+
+-- ---------------------------------------------------------------------
+-- Alta de pipero (onboarding obligatorio, API_V6.md). Idempotente.
+-- Mientras onboarding_completed_at sea NULL la pipa no aparece a los clientes (flota, cotizaciones,
+-- ofertas) y los endpoints de acción del pipero (solicitudes, ofertar, aceptar...) responden
+-- 409 onboarding_required. onboarding_step = pasos consecutivos ya completos (0-5).
+-- ---------------------------------------------------------------------
+ALTER TABLE providers ADD COLUMN IF NOT EXISTS phone                   TEXT;
+ALTER TABLE providers ADD COLUMN IF NOT EXISTS owner_full_name         TEXT;
+ALTER TABLE providers ADD COLUMN IF NOT EXISTS work_mode               TEXT;
+ALTER TABLE providers ADD COLUMN IF NOT EXISTS company_name            TEXT;
+ALTER TABLE providers ADD COLUMN IF NOT EXISTS company_role            TEXT;
+ALTER TABLE providers ADD COLUMN IF NOT EXISTS fleet_size              INTEGER;
+ALTER TABLE providers ADD COLUMN IF NOT EXISTS water_type              TEXT;
+ALTER TABLE providers ADD COLUMN IF NOT EXISTS zones                   JSONB;
+ALTER TABLE providers ADD COLUMN IF NOT EXISTS onboarding_step         INTEGER;
+ALTER TABLE providers ADD COLUMN IF NOT EXISTS tariff_confirmed_at     TIMESTAMPTZ;
+ALTER TABLE providers ADD COLUMN IF NOT EXISTS rules_accepted_at       TIMESTAMPTZ;
+ALTER TABLE providers ADD COLUMN IF NOT EXISTS onboarding_completed_at TIMESTAMPTZ;
+
+-- Respaldo (solo pipas que nunca tocaron el asistente: onboarding_step IS NULL):
+-- 1) pipas demo/simuladas (clerk_user_id que no empieza con "user_") quedan completas;
+-- 2) pipas reales que ya hicieron la entrevista y tienen cuenta CoDi registrada quedan completas.
+UPDATE providers SET onboarding_completed_at = now(), tariff_confirmed_at = COALESCE(tariff_confirmed_at, now()),
+                     rules_accepted_at = COALESCE(rules_accepted_at, now())
+ WHERE onboarding_completed_at IS NULL AND onboarding_step IS NULL
+   AND (clerk_user_id IS NULL OR clerk_user_id NOT LIKE 'user\_%');
+UPDATE providers SET onboarding_completed_at = now(), tariff_confirmed_at = COALESCE(tariff_confirmed_at, now()),
+                     rules_accepted_at = COALESCE(rules_accepted_at, now())
+ WHERE onboarding_completed_at IS NULL AND onboarding_step IS NULL
+   AND interview_done AND pey_bank_account_id IS NOT NULL;

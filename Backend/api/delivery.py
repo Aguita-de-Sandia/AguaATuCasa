@@ -2,7 +2,7 @@
 
 from flask import Blueprint, g, jsonify, request
 
-from core.auth import require_client, require_provider, require_user
+from core.auth import require_client, require_onboarded_provider, require_provider, require_user
 from core.db import get_conn
 from core.errors import ApiError
 from repositories.orders_repo import get_my_member, get_order, lock_order, touch
@@ -66,7 +66,7 @@ def _require_access(conn, order):
 
 # --------------------------------------------------------------- proveedor
 @bp.post("/api/provider/orders/<int:order_id>/deliveries")
-@require_provider
+@require_onboarded_provider
 def register_delivery(order_id):
     body = request.get_json(silent=True) or {}
     member_id = body.get("member_id")

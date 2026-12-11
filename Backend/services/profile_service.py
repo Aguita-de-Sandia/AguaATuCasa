@@ -30,6 +30,8 @@ def provider_json(p) -> dict:
         "min_total": num(p["min_total"]),
         "wallet_address": p["wallet_address"],
         "interview_done": bool(p.get("interview_done")),
+        "onboarding_completed": p.get("onboarding_completed_at") is not None,
+        "onboarding_step": p.get("onboarding_step") or 0,
         "driver": p.get("driver_name"),
         "plate": p.get("plate"),
         "rating": num(p.get("rating_avg")) or 0,
@@ -167,8 +169,9 @@ def list_providers(zone: str | None) -> list:
     with get_conn() as conn:
         if zone:
             rows = conn.execute(
-                "SELECT * FROM providers WHERE active AND lower(zone) = lower(%s) ORDER BY id", (zone,)
+                "SELECT * FROM providers WHERE active AND onboarding_completed_at IS NOT NULL "
+                "AND lower(zone) = lower(%s) ORDER BY id", (zone,)
             ).fetchall()
         else:
-            rows = conn.execute("SELECT * FROM providers WHERE active ORDER BY id").fetchall()
+            rows = conn.execute("SELECT * FROM providers WHERE active AND onboarding_completed_at IS NOT NULL ORDER BY id").fetchall()
     return [provider_json(p) for p in rows]

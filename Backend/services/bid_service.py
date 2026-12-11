@@ -87,7 +87,7 @@ def _simulated_candidates(conn, order, t):
     created = order["created_at"].timestamp()
     lat, lng = order_point(order)
     rows = conn.execute(
-        "SELECT * FROM providers WHERE active AND capacity_l >= %s ORDER BY id",
+        "SELECT * FROM providers WHERE active AND onboarding_completed_at IS NOT NULL AND capacity_l >= %s ORDER BY id",
         (order["liters_total"],),
     ).fetchall()
     out = []

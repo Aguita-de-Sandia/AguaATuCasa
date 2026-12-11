@@ -10,7 +10,7 @@ import logging
 import re
 
 from clients import gemini_client
-from services import contract_service, reputation_service, tariff_service, tax_service
+from services import contract_service, onboarding_service, reputation_service, tariff_service, tax_service
 from services import fleet_logic as fleet
 from services.fleet_service import active_trips, provider_view
 
@@ -99,6 +99,7 @@ def build_context(conn, p, household: dict, now: float | None = None) -> dict:
         "solicitudes_cercanas": {
             "cantidad": len(near), "mas_cercana_km": round(near[0][0], 1) if near else None,
             "litros_totales": sum(o["liters_total"] for _, o in near)},
+        "perfil": onboarding_service.profile_context(p),
         "pedidos_activos": {"activos": active["n"], "con_contrato_firmado": active["signed"]},
         "amonestaciones": {"pendientes": pen["pending_count"], "total_pendiente": pen["pending_total"],
                            "total_vencido": pen["overdue_total"], "suspendida": pen["suspended"],

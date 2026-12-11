@@ -311,8 +311,10 @@ def test_interview_flow_without_gemini(client, clock):
                "FROM providers WHERE clerk_user_id = 't_pipa_nueva'")[0]
     assert row[:5] == ("Lun–Sáb", "07:00–19:00", 8, 6000, 12)
     assert row[5] and len(row[5]) >= 16
-    names = [t["name"] for t in _fleet(client, clock)["trucks"]]
-    assert "Pipas Chuy" in names
+    # sin alta de pipero completa (onboarding) la pipa no aparece a los clientes
+    assert "Pipas Chuy" not in [t["name"] for t in _fleet(client, clock)["trucks"]]
+    _sql("UPDATE providers SET onboarding_completed_at = now() WHERE clerk_user_id = 't_pipa_nueva'")
+    assert "Pipas Chuy" in [t["name"] for t in _fleet(client, clock)["trucks"]]
     # repetir no rompe nada
     assert say("hola")["status"] == "done"
     assert client.get("/api/provider/interview", headers=LUPITA).status_code == 403

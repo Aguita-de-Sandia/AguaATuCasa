@@ -7,7 +7,7 @@ import psycopg
 from flask import Blueprint, g, jsonify, request
 
 from core import config
-from core.auth import require_client, require_provider
+from core.auth import require_client, require_onboarded_provider, require_provider
 from core.db import get_conn
 from core.errors import ApiError
 from repositories.orders_repo import get_my_member, lock_order, touch
@@ -103,7 +103,7 @@ def _my_provider_order(conn, order_id: int) -> dict:
 
 
 @bp.post("/api/provider/orders/<int:order_id>/accept")
-@require_provider
+@require_onboarded_provider
 def provider_accept(order_id):
     body = _body()
     version = _version(body)
@@ -146,7 +146,7 @@ def _reject(conn, order: dict, reason: str) -> None:
 
 
 @bp.post("/api/provider/orders/<int:order_id>/reject")
-@require_provider
+@require_onboarded_provider
 def provider_reject(order_id):
     reason = str(_body().get("reason") or "").strip() or "sin motivo"
     with get_conn() as conn:
@@ -158,7 +158,7 @@ def provider_reject(order_id):
 
 
 @bp.post("/api/provider/orders/<int:order_id>/cancel")
-@require_provider
+@require_onboarded_provider
 def provider_cancel(order_id):
     """La pipa cancela. Sin contrato equivale a rechazar (gratis); con contrato hay amonestación,
     reembolso del 100 % y strike (API_V3.md §2.1)."""
@@ -188,7 +188,7 @@ def provider_cancel(order_id):
 
 
 @bp.post("/api/provider/orders/<int:order_id>/refunds/<int:member_id>/done")
-@require_provider
+@require_onboarded_provider
 def provider_refund_done(order_id, member_id):
     """La pipa marca como hecho el reembolso a un hogar (el reembolso lo hace ella)."""
     with get_conn() as conn:

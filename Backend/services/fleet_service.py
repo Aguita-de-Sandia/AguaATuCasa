@@ -197,7 +197,7 @@ def build_quotes(conn, liters, lat, lng, t, only_provider=None, weather=None) ->
     if weather is None:
         weather = weather_service.get_weather(lat, lng)
     providers = conn.execute(
-        "SELECT * FROM providers WHERE active AND capacity_l >= %s ORDER BY id", (liters,)
+        "SELECT * FROM providers WHERE active AND onboarding_completed_at IS NOT NULL AND capacity_l >= %s ORDER BY id", (liters,)
     ).fetchall()
     trips = active_trips(conn)
     suspended = settlement_service.suspended_ids(conn, t)   # adeudo vencido con la plataforma
@@ -223,7 +223,7 @@ def build_too_small(conn, liters, lat, lng, t, weather=None) -> list:
     if weather is None:
         weather = weather_service.get_weather(lat, lng)
     providers = conn.execute(
-        "SELECT * FROM providers WHERE active AND capacity_l < %s ORDER BY capacity_l DESC, id",
+        "SELECT * FROM providers WHERE active AND onboarding_completed_at IS NOT NULL AND capacity_l < %s ORDER BY capacity_l DESC, id",
         (liters,),
     ).fetchall()
     trips = active_trips(conn)

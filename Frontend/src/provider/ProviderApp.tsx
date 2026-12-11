@@ -4,6 +4,8 @@ import { lazy, Suspense, type ReactNode } from 'react'
 import { NavLink, Route, Routes } from 'react-router-dom'
 import { Logo } from '../components/Logo'
 import { SideSwitcher } from '../components/SideSwitcher'
+import { useProviderOnboarding } from '../hooks/useProviderOnboarding'
+import { OnboardingWizard } from './onboarding/OnboardingWizard'
 
 const ProviderDeliveryPage = lazy(() => import('../pages/ProviderDeliveryPage').then((m) => ({ default: m.ProviderDeliveryPage })))
 const ProviderInterviewPage = lazy(() => import('../pages/ProviderInterviewPage').then((m) => ({ default: m.ProviderInterviewPage })))
@@ -25,6 +27,18 @@ const NAV: { to: string; label: string; icon: LucideIcon; end?: boolean }[] = [
 
 /** Panel del pipero: cabecera compacta, navegación lateral (escritorio) o inferior (móvil) y secciones. */
 export function ProviderApp() {
+  const onboarding = useProviderOnboarding()
+  if (onboarding.loading) {
+    return (
+      <div role="status" aria-label="Cargando" className="flex h-dvh items-center justify-center bg-surface">
+        <div className="h-8 w-8 animate-spin rounded-full border-4 border-line border-t-turquesa-600" />
+      </div>
+    )
+  }
+  // Alta obligatoria: mientras no esté terminada solo se ve el asistente (sin panel ni solicitudes).
+  if (onboarding.state && !onboarding.state.completed) {
+    return <OnboardingWizard state={onboarding.state} onChange={onboarding.update} />
+  }
   return (
     <div className="grid h-dvh grid-cols-1 grid-rows-[auto_minmax(0,1fr)_auto] overflow-hidden bg-surface md:grid-cols-[13rem_minmax(0,1fr)] md:grid-rows-[auto_minmax(0,1fr)]">
       <header className="col-span-full flex items-center justify-between gap-2 border-b border-line bg-surface-raised px-4 py-2">
@@ -73,7 +87,7 @@ export function ProviderApp() {
           }
         >
         <Routes>
-          <Route index element={<InicioSection />} />
+          <Route index element={<InicioSection justOnboarded={onboarding.justFinished} />} />
           <Route path="solicitudes" element={<SolicitudesSection />} />
           <Route path="pedidos" element={<PedidosSection />} />
           <Route path="pedido/:id" element={<ScrollPanel><ProviderDeliveryPage /></ScrollPanel>} />
