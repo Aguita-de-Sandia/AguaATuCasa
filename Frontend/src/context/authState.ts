@@ -4,38 +4,13 @@ import type { UserProfile, UserRole } from '../types'
 export const CLERK_PUBLISHABLE_KEY =
   (import.meta.env.VITE_CLERK_PUBLISHABLE_KEY as string | undefined)?.trim() || ''
 
-export const IS_CLERK_ENABLED = CLERK_PUBLISHABLE_KEY.length > 0
-
-export const DEMO_USERS: Record<UserRole, UserProfile> = {
-  solicitante: {
-    id: 'user-lupita',
-    name: 'Lupita Morales',
-    email: 'lupita@aguaflow.demo',
-    role: 'solicitante',
-  },
-  vecino: {
-    id: 'user-ariana',
-    name: 'Ariana Gómez',
-    email: 'ariana@aguaflow.demo',
-    role: 'vecino',
-  },
-  proveedor: {
-    id: 'user-proveedor',
-    name: 'Pipas Don Beto',
-    email: 'carlos@pipasdelvalle.demo',
-    role: 'proveedor',
-  },
-}
-
 export interface AuthContextValue {
   isLoaded: boolean
   isSignedIn: boolean
-  isClerkEnabled: boolean
   user: UserProfile | null
   hasCompletedOnboarding: boolean
   getToken: () => Promise<string | null>
   selectRole: (role: UserRole) => Promise<void>
-  signInDemo: (role?: UserRole) => void
   signOut: () => Promise<void>
 }
 

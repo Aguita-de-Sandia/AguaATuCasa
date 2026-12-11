@@ -1,20 +1,16 @@
 import { BackendError, backendApi } from './backend'
 import { ApiError, type ApiRequestOptions } from './errors'
-import { API_URL, USE_MOCKS } from './config'
-import { mockApi } from './mock'
+import { API_URL, API_URL_MISSING } from './config'
 import { useCallback } from 'react'
 import { useAppAuth } from '../context/authState'
 
-/**
- * Cliente HTTP unificado. Usa mocks cuando VITE_USE_MOCKS=true;
- * cuando VITE_USE_MOCKS=false envía fetch real a VITE_API_URL con Authorization: Bearer.
- */
+/** Cliente HTTP: fetch real a VITE_API_URL con Authorization: Bearer <token de Clerk>. */
 export async function api<T>(path: string, opts: ApiRequestOptions = {}): Promise<T> {
-  if (USE_MOCKS) {
-    return mockApi<T>(path, opts)
+  if (API_URL_MISSING) {
+    throw new ApiError(0, 'Falta VITE_API_URL: configúrala en las variables de entorno y vuelve a desplegar.')
   }
 
-  // API real de José: src/api/backend.ts traduce rutas, cuerpos y respuestas.
+  // src/api/backend.ts traduce rutas, cuerpos y respuestas del backend.
   try {
     return await backendApi<T>(
       API_URL,

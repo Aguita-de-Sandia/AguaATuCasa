@@ -1,16 +1,15 @@
 import { esMX } from '@clerk/localizations'
 import { ClerkProvider, useAuth, useClerk, useUser } from '@clerk/react'
 import { useCallback, useMemo, useState, type ReactNode } from 'react'
+import { API_URL_MISSING } from '../api/config'
+import { ConfigError } from '../components/ConfigError'
 import type { UserProfile, UserRole } from '../types'
 import {
   AuthContext,
   CLERK_PUBLISHABLE_KEY,
-  DEMO_USERS,
-  IS_CLERK_ENABLED,
   type AuthContextValue,
 } from './authState'
 
-const DEMO_STORAGE_KEY = 'aguaflow_demo_auth_v2'
 const ROLE_STORAGE_KEY = 'aguaflow_role_v2'
 
 // Clerk con la marca de Agua en tu Casa y compacto (cabe en pantalla sin scroll).
@@ -104,8 +103,7 @@ function ClerkAuthBridge({ children }: { children: ReactNode }) {
       isSignedIn && clerkUser && effectiveRole
         ? {
             id: clerkUser.id,
-            // Nunca el nombre de una persona demo: si la cuenta no tiene nombre,
-            // se usa el usuario o la parte local del correo.
+            // Si la cuenta no tiene nombre, se usa el usuario o la parte local del correo.
             name:
               clerkUser.fullName ||
               clerkUser.firstName ||
@@ -120,12 +118,10 @@ function ClerkAuthBridge({ children }: { children: ReactNode }) {
     return {
       isLoaded,
       isSignedIn: Boolean(isSignedIn),
-      isClerkEnabled: true,
       user: profile,
       hasCompletedOnboarding: Boolean(isSignedIn && effectiveRole),
       getToken,
       selectRole,
-      signInDemo: () => {},
       signOut,
     }
   }, [clerkUser, effectiveRole, getToken, isLoaded, isSignedIn, selectRole, signOut])
@@ -133,100 +129,31 @@ function ClerkAuthBridge({ children }: { children: ReactNode }) {
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>
 }
 
-interface DemoStored {
-  signedIn: boolean
-  role: UserRole | null
-}
-
-function readDemoState(): DemoStored {
-  try {
-    const raw = localStorage.getItem(DEMO_STORAGE_KEY)
-    if (raw) {
-      const parsed = JSON.parse(raw) as Partial<DemoStored>
-      const role =
-        parsed.role === 'solicitante' ||
-        parsed.role === 'vecino' ||
-        parsed.role === 'proveedor'
-          ? parsed.role
-          : null
-      return { signedIn: Boolean(parsed.signedIn), role }
-    }
-  } catch {
-    // ignore
-  }
-  return { signedIn: false, role: null }
-}
-
-function DemoAuthBridge({ children }: { children: ReactNode }) {
-  const [state, setState] = useState<DemoStored>(() => readDemoState())
-
-  const persist = useCallback((next: DemoStored) => {
-    setState(next)
-    try {
-      localStorage.setItem(DEMO_STORAGE_KEY, JSON.stringify(next))
-    } catch {
-      // ignore
-    }
-  }, [])
-
-  const selectRole = useCallback(
-    async (role: UserRole) => {
-      persist({ signedIn: true, role })
-    },
-    [persist],
-  )
-
-  const signInDemo = useCallback(
-    (role?: UserRole) => {
-      persist({ signedIn: true, role: role ?? state.role })
-    },
-    [persist, state.role],
-  )
-
-  const signOut = useCallback(async () => {
-    persist({ signedIn: false, role: null })
-  }, [persist])
-
-  const getToken = useCallback(async () => {
-    return state.role ? `demo-token:${state.role}` : null
-  }, [state.role])
-
-  const value = useMemo<AuthContextValue>(() => {
-    const user = state.signedIn && state.role ? DEMO_USERS[state.role] : null
-    return {
-      isLoaded: true,
-      isSignedIn: state.signedIn,
-      isClerkEnabled: false,
-      user,
-      hasCompletedOnboarding: Boolean(state.signedIn && state.role),
-      getToken,
-      selectRole,
-      signInDemo,
-      signOut,
-    }
-  }, [getToken, selectRole, signInDemo, signOut, state])
-
-  return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>
-}
-
 export function AppAuthProvider({ children }: { children: ReactNode }) {
-  if (IS_CLERK_ENABLED) {
+  if (!CLERK_PUBLISHABLE_KEY) {
     return (
-      <ClerkProvider
-        publishableKey={CLERK_PUBLISHABLE_KEY}
-        afterSignOutUrl="/login"
-        // Sin estas URLs Clerk termina el registro (Google, usuario faltante) en su
-        // Account Portal, que en desarrollo regresa a localhost en vez de a Render.
-        signInUrl="/login"
-        signUpUrl="/login?modo=registro"
-        signInFallbackRedirectUrl="/"
-        signUpFallbackRedirectUrl="/"
-        localization={esMX}
-        appearance={CLERK_APPEARANCE}
-      >
-        <ClerkAuthBridge>{children}</ClerkAuthBridge>
-      </ClerkProvider>
+      <ConfigError message="Falta VITE_CLERK_PUBLISHABLE_KEY: configúrala en las variables de entorno y vuelve a desplegar." />
     )
   }
-  return <DemoAuthBridge>{children}</DemoAuthBridge>
+  if (API_URL_MISSING) {
+    return (
+      <ConfigError message="Falta VITE_API_URL: configúrala en las variables de entorno y vuelve a desplegar." />
+    )
+  }
+  return (
+    <ClerkProvider
+      publishableKey={CLERK_PUBLISHABLE_KEY}
+      afterSignOutUrl="/login"
+      // Sin estas URLs Clerk termina el registro (Google, usuario faltante) en su
+      // Account Portal, que en desarrollo regresa a localhost en vez de a Render.
+      signInUrl="/login"
+      signUpUrl="/login?modo=registro"
+      signInFallbackRedirectUrl="/"
+      signUpFallbackRedirectUrl="/"
+      localization={esMX}
+      appearance={CLERK_APPEARANCE}
+      >
+      <ClerkAuthBridge>{children}</ClerkAuthBridge>
+      </ClerkProvider>
+  )
 }

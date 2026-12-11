@@ -1,10 +1,8 @@
 import { SignIn, SignUp } from '@clerk/react'
 import { Logo } from '../components/Logo'
-import { ArrowRight, Truck, UserCheck, Users } from 'lucide-react'
 import { useState } from 'react'
-import { Navigate, useLocation, useNavigate } from 'react-router-dom'
+import { Navigate, useLocation } from 'react-router-dom'
 import { getHomePathForRole, takeNext, useAppAuth } from '../context/authState'
-import type { UserRole } from '../types'
 
 // Clerk dentro de nuestra tarjeta: sin segunda tarjeta, sin título ni pie
 // (las pestañas ya dicen "Iniciar sesión" / "Crear cuenta").
@@ -19,13 +17,12 @@ const EMBEDDED_CLERK = {
 }
 
 export function LoginPage() {
-  const { isLoaded, isSignedIn, isClerkEnabled, user, signInDemo } = useAppAuth()
+  const { isLoaded, isSignedIn, user } = useAppAuth()
   const location = useLocation()
   // Clerk manda aquí con ?modo=registro (p. ej. Google sin cuenta o al pedir el usuario)
   const [tab, setTab] = useState<'signin' | 'signup'>(() =>
     new URLSearchParams(location.search).get('modo') === 'registro' ? 'signup' : 'signin',
   )
-  const navigate = useNavigate()
 
   if (isLoaded && isSignedIn) {
     return (
@@ -34,11 +31,6 @@ export function LoginPage() {
         replace
       />
     )
-  }
-
-  function handleDemo(role?: UserRole) {
-    signInDemo(role)
-    navigate(role ? getHomePathForRole(role) : '/onboarding')
   }
 
   return (
@@ -59,7 +51,6 @@ export function LoginPage() {
         </div>
 
         <div className="rounded-3xl bg-surface-raised p-4 text-ink shadow-2xl md:p-5">
-          {isClerkEnabled ? (
             <div className="space-y-3">
               <div className="flex rounded-xl bg-surface-sunken p-1">
                 <button
@@ -101,71 +92,6 @@ export function LoginPage() {
                 )}
               </div>
             </div>
-          ) : (
-            <div className="space-y-4">
-              <div>
-                <span className="inline-block rounded-full bg-ambar-50 px-2.5 py-0.5 nota font-bold text-pendiente">
-                  Modo Demo (sin VITE_CLERK_PUBLISHABLE_KEY)
-                </span>
-                <h2 className="mt-2 cifra-lg">Entrar con una persona</h2>
-              </div>
-
-              <div className="space-y-2">
-                <button
-                  type="button"
-                  onClick={() => handleDemo('solicitante')}
-                  className="flex w-full items-center justify-between rounded-xl border border-line p-3 text-left hover:border-turquesa-400 hover:bg-turquesa-100"
-                >
-                  <div className="flex items-center gap-3">
-                    <UserCheck className="h-5 w-5 text-turquesa-600" />
-                    <div>
-                      <p className="text-sm font-bold">Lupita · Solicitante</p>
-                      <p className="text-xs text-ink-subtle">Crea pedido, invita y busca pipa</p>
-                    </div>
-                  </div>
-                  <ArrowRight className="h-4 w-4 text-ink-subtle" />
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => handleDemo('vecino')}
-                  className="flex w-full items-center justify-between rounded-xl border border-line p-3 text-left hover:border-turquesa-400 hover:bg-turquesa-100"
-                >
-                  <div className="flex items-center gap-3">
-                    <Users className="h-5 w-5 text-turquesa-600" />
-                    <div>
-                      <p className="text-sm font-bold">Ariana · Vecina</p>
-                      <p className="text-xs text-ink-subtle">Se une por link, acepta y paga su parte</p>
-                    </div>
-                  </div>
-                  <ArrowRight className="h-4 w-4 text-ink-subtle" />
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => handleDemo('proveedor')}
-                  className="flex w-full items-center justify-between rounded-xl border border-line p-3 text-left hover:border-en-entrega/50 hover:bg-azul-cielo-100"
-                >
-                  <div className="flex items-center gap-3">
-                    <Truck className="h-5 w-5 text-en-entrega" />
-                    <div>
-                      <p className="text-sm font-bold">Don Beto · Proveedor</p>
-                      <p className="text-xs text-ink-subtle">Acepta pedidos y registra entrega con foto</p>
-                    </div>
-                  </div>
-                  <ArrowRight className="h-4 w-4 text-ink-subtle" />
-                </button>
-              </div>
-
-              <button
-                type="button"
-                onClick={() => handleDemo(undefined)}
-                className="w-full rounded-xl bg-ink py-2.5 text-xs font-bold text-white hover:bg-ink/90"
-              >
-                Elegir rol en Onboarding
-              </button>
-            </div>
-          )}
         </div>
       </div>
     </div>

@@ -1,13 +1,11 @@
 /**
  * Adaptador entre las páginas del front (tipos de src/types.ts) y la API Flask
- * real (Backend/, contrato de José). Solo se usa cuando VITE_USE_MOCKS=false.
+ * real (Backend/, contrato de José).
  *
  * - Traduce rutas y cuerpos de petición (p. ej. /deliver -> /deliveries,
  *   schedule -> time_window, liters_received -> liters).
  * - Traduce las respuestas del backend a Order / Member / Offer / etc.
- * - Autenticación: con Clerk manda `Authorization: Bearer <token>`; sin Clerk
- *   (modo demo) manda `X-User-Id` con los usuarios sembrados en seed_demo.sql
- *   (el backend debe tener ALLOW_DEV_AUTH=1).
+ * - Autenticación: siempre `Authorization: Bearer <token de Clerk>`.
  */
 import type {
   FundingSummary,
@@ -20,7 +18,6 @@ import type {
   Settlement,
   Tier,
   UserProfile,
-  UserRole,
 } from '../types'
 
 // ---------------------------------------------------------------- tipos backend
@@ -98,16 +95,6 @@ interface BSettlementRow {
 
 // ---------------------------------------------------------------- auth
 
-const DEMO_USER_IDS: Record<UserRole, string> = {
-  solicitante: (import.meta.env.VITE_DEMO_SOLICITANTE_ID as string | undefined) || 'demo_lupita',
-  vecino: (import.meta.env.VITE_DEMO_VECINO_ID as string | undefined) || 'demo_ariana',
-  proveedor: (import.meta.env.VITE_DEMO_PROVEEDOR_ID as string | undefined) || 'demo_beto',
-}
-
-/** Con Clerk, la cuenta de proveedor "reclama" la pipa sembrada con este id. */
-// Solo si se define a propósito: una cuenta proveedor toma una pipa sembrada.
-const DEMO_PROVIDER_ID = Number(import.meta.env.VITE_DEMO_PROVIDER_ID ?? '') || null
-
 export class BackendError extends Error {
   status: number
   detail: string
@@ -126,11 +113,7 @@ interface Ctx {
 
 function authHeaders(ctx: Ctx): Record<string, string> {
   const h: Record<string, string> = { 'Content-Type': 'application/json' }
-  if (ctx.token && !ctx.token.startsWith('demo-token:')) {
-    h.Authorization = `Bearer ${ctx.token}`
-  } else if (ctx.user) {
-    h['X-User-Id'] = DEMO_USER_IDS[ctx.user.role]
-  }
+  if (ctx.token) h.Authorization = `Bearer ${ctx.token}`
   return h
 }
 
@@ -160,19 +143,13 @@ const profileSynced = new Set<string>()
 async function ensureProfile(ctx: Ctx): Promise<void> {
   const u = ctx.user
   if (!u) return
-  const key = `${u.id}:${u.role}:${ctx.token ? 'tok' : 'demo'}`
+  const key = `${u.id}:${u.role}`
   if (profileSynced.has(key)) return
-  const usingDemoHeader = !ctx.token || ctx.token.startsWith('demo-token:')
-  // Los usuarios demo ya están sembrados con su rol y nombre.
-  if (!usingDemoHeader) {
-    const body: Record<string, unknown> = { role: u.role, name: u.name }
-    if (u.role === 'proveedor' && DEMO_PROVIDER_ID) body.claim_provider_id = DEMO_PROVIDER_ID
-    try {
-      await raw(ctx, 'POST', '/api/me/role', body)
-    } catch (err) {
-      // No bloquea la app: si falla, las rutas devolverán el error concreto.
-      console.warn('No se pudo sincronizar el perfil con el backend', err)
-    }
+  try {
+    await raw(ctx, 'POST', '/api/me/role', { role: u.role, name: u.name })
+  } catch (err) {
+    // No bloquea la app: si falla, las rutas devolverán el error concreto.
+    console.warn('No se pudo sincronizar el perfil con el backend', err)
   }
   profileSynced.add(key)
 }
@@ -347,8 +324,7 @@ function clean(obj: Body): Body {
 }
 
 /**
- * Atiende la misma API que usan las páginas (la de los mocks) contra el
- * backend real.
+ * Atiende la API que usan las páginas contra el backend real.
  */
 export async function backendApi<T>(
   baseUrl: string,

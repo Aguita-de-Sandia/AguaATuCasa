@@ -1,6 +1,8 @@
-const RAW_API_URL = ((import.meta.env.VITE_API_URL as string | undefined) ?? '')
-  .trim()
-  .replace(/\/$/, '')
+// En producción VITE_API_URL es obligatoria; solo en desarrollo se usa localhost.
+const RAW_API_URL = (
+  ((import.meta.env.VITE_API_URL as string | undefined) ?? '').trim() ||
+  (import.meta.env.DEV ? 'http://localhost:8000' : '')
+).replace(/\/$/, '')
 
 // Protección contra un error común al desplegar: poner en VITE_API_URL la URL del
 // propio front (aguaflow-web…) en lugar de la de la API (aguaflow-api…).
@@ -20,6 +22,5 @@ function resolveApiUrl(raw: string): string {
 
 export const API_URL = resolveApiUrl(RAW_API_URL)
 
-export const USE_MOCKS =
-  ((import.meta.env.VITE_USE_MOCKS as string | undefined) ?? 'true').toLowerCase() !== 'false' ||
-  API_URL.length === 0
+/** Falta VITE_API_URL en un build de producción (en dev se usa localhost). */
+export const API_URL_MISSING = API_URL.length === 0

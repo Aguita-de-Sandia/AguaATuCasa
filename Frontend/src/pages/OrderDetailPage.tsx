@@ -4,15 +4,14 @@ import {
   Check,
   CheckCircle2,
   Copy,
-  CreditCard,
   Link2,
   Receipt,
   Search,
   ShieldAlert,
 } from 'lucide-react'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useParams } from 'react-router-dom'
-import { ApiError, USE_MOCKS, useApi } from '../api'
+import { ApiError, useApi } from '../api'
 import { OfertaCard } from '../components/OfertaCard'
 import { RatingCard } from '../components/RatingCard'
 import { TrackingCard } from '../components/TrackingCard'
@@ -50,9 +49,6 @@ export function OrderDetailPage() {
   const [accepting, setAccepting] = useState(false)
 
   // Pago idempotente: se genera crypto.randomUUID() UNA sola vez por (pedido, versión)
-  const idempotencyRef = useRef<{ keyFor: string; uuid: string } | null>(null)
-  const [payingPhase, setPayingPhase] = useState<'idle' | 'requested' | 'confirmed'>('idle')
-
   // Entrega / Reporte de problema
   const [showIssueForm, setShowIssueForm] = useState(false)
   const [receivedLitersInput, setReceivedLitersInput] = useState<number | null>(null)
@@ -62,22 +58,12 @@ export function OrderDetailPage() {
   // Liquidación
   const [settlement, setSettlement] = useState<Settlement | null>(null)
 
-  // Con la API real cada miembro trae su id ("hh-N" o el del usuario actual); el
-  // emparejamiento por rol solo aplica a los datos locales de demo (mocks).
-  const isMockData = !order?.members.some((m) => m.user_id.startsWith('hh-'))
-  const myMember =
-    order?.members.find((m) => m.user_id === user?.id) ??
-    (isMockData && user?.role !== 'proveedor'
-      ? order?.members.find((m) => m.role === user?.role)
-      : undefined)
+  // Cada miembro trae su id ("hh-N" o el del usuario actual).
+  const myMember = order?.members.find((m) => m.user_id === user?.id)
 
   const receivedLiters = receivedLitersInput ?? myMember?.liters ?? 0
 
-  const isOrganizer = Boolean(
-    order &&
-      user &&
-      (order.organizer_id === user.id || (isMockData && user.role === 'solicitante')),
-  )
+  const isOrganizer = Boolean(order && user && order.organizer_id === user.id)
 
   // Si nadie toma el pedido en 2 minutos se sugiere subir el máximo.
   const WAIT_MS = 2 * 60 * 1000
@@ -206,35 +192,6 @@ export function OrderDetailPage() {
     }
   }
 
-  async function handlePayMyShare() {
-    if (!order?.offer || !myMember || payingPhase !== 'idle') return
-    if (myMember.payment_status === 'confirmed') return
-
-    const scopeKey = `${order.id}:v${order.offer.version}:${myMember.id}`
-    if (!idempotencyRef.current || idempotencyRef.current.keyFor !== scopeKey) {
-      idempotencyRef.current = {
-        keyFor: scopeKey,
-        uuid: crypto.randomUUID(),
-      }
-    }
-
-    setPayingPhase('requested')
-    try {
-      const updated = await request<Order>(`/api/orders/${order.id}/pay`, {
-        method: 'POST',
-        body: {
-          idempotency_key: idempotencyRef.current.uuid,
-        },
-      })
-      setOrder(updated)
-      setPayingPhase('confirmed')
-      showToast('ok', 'Aporte confirmado (pago simulado idempotente).')
-    } catch (err) {
-      setPayingPhase('idle')
-      showToast('warn', err instanceof Error ? err.message : 'Error al procesar el pago.')
-    }
-  }
-
   async function handleConfirmDelivery(ok: boolean) {
     if (!order || !myMember) return
     setConfirmingDelivery(true)
@@ -296,13 +253,6 @@ export function OrderDetailPage() {
     allMembersAccepted &&
     Boolean(myMember) &&
     myMember!.payment_status !== 'confirmed'
-
-  const effectivePayStatus =
-    myMember?.payment_status === 'confirmed'
-      ? 'confirmed'
-      : payingPhase === 'requested'
-        ? 'requested'
-        : myMember?.payment_status ?? 'pending'
 
   return (
     <div className="flex flex-col gap-4 lg:h-full">
@@ -565,22 +515,6 @@ export function OrderDetailPage() {
                     ? `Aceptaste versión v${order.offer.version}`
                     : 'Aceptar mi parte'}
                 </button>
-
-                {USE_MOCKS && (
-                  <button
-                    type="button"
-                    disabled={!canPayNow || payingPhase !== 'idle'}
-                    onClick={() => void handlePayMyShare()}
-                    className="inline-flex items-center gap-1.5 rounded-xl border border-line bg-surface-raised px-4 py-2.5 text-xs font-bold text-ink-muted hover:bg-surface-sunken disabled:cursor-not-allowed disabled:opacity-50"
-                  >
-                    <CreditCard className="h-4 w-4" />
-                    {effectivePayStatus === 'confirmed'
-                      ? `Confirmado ($${myMember.amount_mxn.toLocaleString('es-MX')})`
-                      : effectivePayStatus === 'requested'
-                        ? 'Solicitado...'
-                        : `Pago simulado ($${myMember.amount_mxn.toLocaleString('es-MX')})`}
-                  </button>
-                )}
 
                 {(canPayNow || myMember.payment_status === 'confirmed') && (
                   <CodiPayCard

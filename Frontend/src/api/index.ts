@@ -1,5 +1,4 @@
-export { API_URL, USE_MOCKS } from './config'
+export { API_URL, API_URL_MISSING } from './config'
 export { ApiError, type ApiRequestOptions } from './errors'
 export { api, useApi } from './client'
-export { resetMockDb } from './mock'
 export * from './endpoints'
