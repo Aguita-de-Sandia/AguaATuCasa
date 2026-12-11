@@ -24,14 +24,10 @@ export function useAppAuth(): AuthContextValue {
   return ctx
 }
 
+/** Vista por defecto para todos los roles: Pedir pipa. */
 export function getHomePathForRole(role: UserRole): string {
-  switch (role) {
-    case 'solicitante':
-    case 'vecino':
-      return '/pedir'
-    case 'proveedor':
-      return '/proveedor'
-  }
+  void role // todos los roles aterrizan en Pedir pipa
+  return '/pedir'
 }
 
 const NEXT_KEY = 'aguaflow_next'

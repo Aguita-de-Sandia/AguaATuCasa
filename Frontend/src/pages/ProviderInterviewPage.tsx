@@ -1,7 +1,8 @@
-import { Bot, CheckCircle2, Send, Sparkles } from 'lucide-react'
+import { Bot, CheckCircle2, Send } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useApi } from '../api'
+import { TariffEditor } from '../components/provider/TariffEditor'
 import type { InterviewState } from '../types'
 
 const HINTS: Record<string, string[]> = {
@@ -14,14 +15,13 @@ const HINTS: Record<string, string[]> = {
   zone: ['10,000 litros, zona Iztapalapa', '5,000 litros, zona Coyoacán'],
 }
 
-const mxn = (n: number) => n.toLocaleString('es-MX', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
-
 export function ProviderInterviewPage() {
   const { request } = useApi()
   const [state, setState] = useState<InterviewState | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [text, setText] = useState('')
   const [sending, setSending] = useState(false)
+  const [skipped, setSkipped] = useState(false)
   const endRef = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
@@ -74,6 +74,7 @@ export function ProviderInterviewPage() {
   async function restart() {
     setError(null)
     try {
+      setSkipped(false)
       setState(
         await request<InterviewState>('/api/provider/interview', { method: 'POST', body: { reset: true } }),
       )
@@ -83,6 +84,7 @@ export function ProviderInterviewPage() {
   }
 
   const done = state?.status === 'done'
+  const showEditor = done || skipped
   const hints = (state?.next_key && HINTS[state.next_key]) || []
 
   return (
@@ -90,7 +92,7 @@ export function ProviderInterviewPage() {
       <div>
         <h1 className="titulo-xl text-ink">Define tu tarifa con el agente</h1>
         <p className="mt-1 text-sm text-ink-muted">
-          Contéstale como le hablarías a un cliente. El agente ajusta tu precio al mercado de tu zona y a tu
+          Contéstale como le hablarías a un cliente. Tú decides tus precios; el agente solo te recomienda según el mercado de tu zona, el clima y tu
           nivel.
         </p>
       </div>
@@ -123,29 +125,11 @@ export function ProviderInterviewPage() {
           <div ref={endRef} />
         </div>
 
-        {state?.pricing && done && (
-          <div className="mx-4 mb-3 rounded-2xl border border-turquesa-400/40 bg-turquesa-100/70 p-4">
-            <div className="flex items-center gap-2">
-              <Sparkles className="h-4 w-4 text-turquesa-700" aria-hidden />
-              <h2 className="titulo-md text-ink">Tu tarifa quedó así</h2>
-            </div>
-            <dl className="mt-2 grid grid-cols-2 gap-2 text-sm sm:grid-cols-4">
-              {[
-                ['Por 1,000 L', state.pricing.price_per_1000],
-                ['Por km', state.pricing.price_per_km],
-                ['Servicio fijo', state.pricing.fixed_fee],
-                ['Mínimo', state.pricing.min_total],
-              ].map(([label, v]) => (
-                <div key={label as string} className="rounded-xl bg-surface-raised p-2.5">
-                  <dt className="nota text-ink-subtle">{label}</dt>
-                  <dd className="cifra-md text-ink">${mxn(v as number)}</dd>
-                </div>
-              ))}
-            </dl>
-            <p className="mt-2 text-xs text-ink-muted">{state.pricing.explanation}</p>
+        {done && (
+          <div className="mx-4 mb-3 flex flex-wrap gap-2">
             <Link
               to="/proveedor"
-              className="mt-3 inline-flex items-center gap-1.5 rounded-xl bg-turquesa-600 px-4 py-2 text-xs font-bold text-white hover:bg-turquesa-700"
+              className="inline-flex items-center gap-1.5 rounded-xl bg-turquesa-600 px-4 py-2 text-xs font-bold text-white hover:bg-turquesa-700"
             >
               <CheckCircle2 className="h-4 w-4" aria-hidden />
               Ver mis pedidos
@@ -153,7 +137,7 @@ export function ProviderInterviewPage() {
             <button
               type="button"
               onClick={() => void restart()}
-              className="mt-3 ml-2 inline-flex items-center gap-1.5 rounded-xl border border-turquesa-400/60 bg-surface-raised px-4 py-2 text-xs font-bold text-turquesa-800 hover:bg-turquesa-100"
+              className="inline-flex items-center gap-1.5 rounded-xl border border-turquesa-400/60 bg-surface-raised px-4 py-2 text-xs font-bold text-turquesa-800 hover:bg-turquesa-100"
             >
               Rehacer entrevista
             </button>
@@ -209,12 +193,23 @@ export function ProviderInterviewPage() {
                 <span className="hidden sm:inline">Enviar</span>
               </button>
             </form>
-            <Link to="/proveedor" className="inline-block nota font-semibold text-turquesa-700 hover:underline">
-              Hacerlo más tarde
-            </Link>
+            <div className="flex flex-wrap gap-3">
+              <button
+                type="button"
+                onClick={() => setSkipped(true)}
+                className="nota font-semibold text-turquesa-700 hover:underline"
+              >
+                Saltar y poner mi tarifa a mano
+              </button>
+              <Link to="/proveedor" className="nota font-semibold text-turquesa-700 hover:underline">
+                Hacerlo más tarde
+              </Link>
+            </div>
           </div>
         )}
       </section>
+
+      {showEditor && <TariffEditor />}
     </div>
   )
 }

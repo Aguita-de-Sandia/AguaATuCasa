@@ -15,7 +15,9 @@ import type {
   Order,
   OrderStatus,
   ProviderOrderItem,
+  MyReport,
   Settlement,
+  Taxes,
   Tier,
   UserProfile,
 } from '../types'
@@ -61,10 +63,14 @@ interface BOrder {
       rating?: number | null
       rating_count?: number | null
       tier?: Tier | null
+      is_new?: boolean
+      penalized?: boolean
     }
     total: number | null
     provider_accepted_version: number | null
     fixed_fee?: number | null
+    taxes?: Taxes | null
+    weather_label?: string | null
   } | null
   members: BMember[]
   funding: { confirmed: number; total: number | null }
@@ -78,6 +84,9 @@ interface BOrder {
   mode?: string | null
   my_rating?: number | null
   can_rate?: boolean
+  bids_open?: number
+  my_report?: MyReport | null
+  can_report?: boolean
 }
 
 interface BSettlementRow {
@@ -98,10 +107,14 @@ interface BSettlementRow {
 export class BackendError extends Error {
   status: number
   detail: string
-  constructor(status: number, detail: string) {
+  code?: string
+  details?: Record<string, unknown>
+  constructor(status: number, detail: string, code?: string, details?: Record<string, unknown>) {
     super(detail)
     this.status = status
     this.detail = detail
+    this.code = code
+    this.details = details
   }
 }
 
@@ -125,13 +138,25 @@ async function raw<T>(ctx: Ctx, method: string, path: string, body?: unknown): P
   })
   if (!res.ok) {
     let detail = `Error ${res.status}`
+    let code: string | undefined
+    let details: Record<string, unknown> | undefined
     try {
-      const j = (await res.json()) as { message?: string; error?: string }
-      detail = j.message ?? j.error ?? detail
+      const j = (await res.json()) as {
+        message?: string
+        error?: string | { code?: string; message?: string; details?: Record<string, unknown> }
+      }
+      if (j.error && typeof j.error === 'object') {
+        detail = j.error.message ?? detail
+        code = j.error.code
+        details = j.error.details
+      } else {
+        detail = j.message ?? (typeof j.error === 'string' ? j.error : detail)
+        if (typeof j.error === 'string') code = j.error
+      }
     } catch {
       // respuesta sin JSON
     }
-    throw new BackendError(res.status, detail)
+    throw new BackendError(res.status, detail, code, details)
   }
   return (await res.json()) as T
 }
@@ -220,7 +245,11 @@ function mapOffer(o: BOrder): Offer | null {
       rating: o.offer.provider.rating ?? null,
       rating_count: o.offer.provider.rating_count ?? null,
       tier: o.offer.provider.tier ?? null,
+      is_new: o.offer.provider.is_new ?? o.offer.provider.rating_count === 0,
+      penalized: o.offer.provider.penalized ?? o.offer.provider.tier === 'observacion',
     },
+    taxes: o.offer.taxes ?? null,
+    weather_label: o.offer.weather_label ?? null,
     total_mxn: total,
     water_mxn: Math.round((total - fee) * 100) / 100,
     delivery_fee_mxn: fee,
@@ -287,6 +316,9 @@ export function mapOrder(o: BOrder, me: UserProfile | null): Order {
     mode: o.mode ?? null,
     my_rating: o.my_rating ?? null,
     can_rate: Boolean(o.can_rate),
+    bids_open: o.bids_open ?? 0,
+    my_report: o.my_report ?? null,
+    can_report: Boolean(o.can_report),
   }
 }
 
@@ -364,6 +396,38 @@ export async function backendApi<T>(
     )
   }
 
+  // Oferta propia del cliente (estilo DiDi): crea un pedido mode='bid'.
+  if (method === 'POST' && path === '/api/orders/bid') {
+    const r = await raw<BOrder | { order: BOrder }>(
+      ctx,
+      'POST',
+      path,
+      clean({
+        liters: Number(body.liters),
+        lat: body.lat,
+        lng: body.lng,
+        address: body.address,
+        offer_total: Number(body.offer_total),
+        scheduled_at: body.scheduled_at,
+      }),
+    )
+    return asOrder('order' in r ? r.order : r)
+  }
+
+  // El organizador elige una puja; mi hogar cambia sus litros.
+  if (
+    method === 'POST' &&
+    /^\/api\/orders\/[^/]+\/bids\/[^/]+\/choose$/.test(path)
+  ) {
+    const r = await raw<BOrder | { order: BOrder }>(ctx, 'POST', path, {})
+    return asOrder('order' in r ? r.order : r)
+  }
+
+  if (method === 'PATCH' && /^\/api\/orders\/[^/]+\/members\/me$/.test(path)) {
+    const r = await raw<BOrder | { order: BOrder }>(ctx, 'PATCH', path, { liters: Number(body.liters) })
+    return asOrder('order' in r ? r.order : r)
+  }
+
   if (method === 'GET' && path === '/api/orders/mine') {
     return (await raw<unknown>(ctx, 'GET', path)) as T
   }
@@ -377,6 +441,9 @@ export async function backendApi<T>(
       members_count: number
       organizer_name: string | null
       status: BOrder['status']
+      total?: number | null
+      offer_total?: number | null
+      max_budget?: number | null
     }>(ctx, 'GET', path)
     const preview: Order = {
       id: String(p.order_id),
@@ -387,7 +454,7 @@ export async function backendApi<T>(
       liters: p.liters_total,
       zone: p.zone ?? '',
       schedule: p.time_window ?? '',
-      max_budget: 0,
+      max_budget: p.total ?? p.offer_total ?? p.max_budget ?? 0,
       status: mapStatus({ status: p.status, members: [] } as unknown as BOrder),
       members: [],
       offer: null,

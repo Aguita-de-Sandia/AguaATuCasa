@@ -1,7 +1,12 @@
 import type {
   BankAccount,
   BankAccountInput,
+  BidsResponse,
   CodiChargeResponse,
+  Order,
+  ReportCategory,
+  ReportResponse,
+  Weather,
 } from '../types'
 import type { useApi } from './client'
 
@@ -26,4 +31,39 @@ export function saveBankAccount(request: Request, input: BankAccountInput) {
     method: 'POST',
     body: input,
   })
+}
+
+/** Clima del punto (ajuste de precio que se le muestra al cliente). */
+export function getWeather(request: Request, lat: number, lng: number) {
+  return request<Weather>(`/api/weather?lat=${lat.toFixed(4)}&lng=${lng.toFixed(4)}`)
+}
+
+/** Crea un pedido con oferta propia (mode = 'bid'). */
+export function createBidOrder(
+  request: Request,
+  input: { liters: number; lat: number; lng: number; address: string; offer_total: number; scheduled_at?: string },
+) {
+  return request<Order>('/api/orders/bid', { method: 'POST', body: input })
+}
+
+export function getBids(request: Request, orderId: string) {
+  return request<BidsResponse>(`/api/orders/${orderId}/bids`)
+}
+
+/** Solo el organizador: elige la puja y el pedido pasa a oferta lista. */
+export function chooseBid(request: Request, orderId: string, bidId: number) {
+  return request<Order>(`/api/orders/${orderId}/bids/${bidId}/choose`, { method: 'POST' })
+}
+
+/** Cambia MIS litros (solo si el pedido es editable y no he pagado). */
+export function updateMyLiters(request: Request, orderId: string, liters: number) {
+  return request<Order>(`/api/orders/${orderId}/members/me`, { method: 'PATCH', body: { liters } })
+}
+
+export function reportOrder(
+  request: Request,
+  orderId: string,
+  input: { category: ReportCategory; description?: string },
+) {
+  return request<ReportResponse>(`/api/orders/${orderId}/report`, { method: 'POST', body: input })
 }

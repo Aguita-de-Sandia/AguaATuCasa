@@ -2,6 +2,7 @@ import { CheckCircle2, Droplets, MapPin, ShieldCheck, XCircle } from 'lucide-rea
 import { useEffect, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { useApi } from '../api'
+import { ShareEstimate } from '../components/client/ShareEstimate'
 import type { Order } from '../types'
 
 export function JoinOrderPage() {
@@ -116,10 +117,11 @@ export function JoinOrderPage() {
 
         <form onSubmit={(e) => void handleJoin(e)} className="mt-4 space-y-3">
           <div>
-            <label className="block text-xs font-semibold text-ink-muted">
+            <label htmlFor="join-litros" className="block text-xs font-semibold text-ink-muted">
               Mis litros a reservar
             </label>
             <input
+              id="join-litros"
               type="number"
               min={500}
               step={250}
@@ -129,11 +131,18 @@ export function JoinOrderPage() {
             />
           </div>
 
+          <ShareEstimate
+            total={preview.max_budget > 0 ? (preview.max_budget * (preview.liters + liters)) / Math.max(1, preview.liters) : 0}
+            myLiters={liters}
+            groupLiters={preview.liters + liters}
+          />
+
           <div>
-            <label className="block text-xs font-semibold text-ink-muted">
+            <label htmlFor="join-dir" className="block text-xs font-semibold text-ink-muted">
               Dirección / referencia de descarga
             </label>
             <input
+              id="join-dir"
               type="text"
               value={address}
               onChange={(e) => setAddress(e.target.value)}

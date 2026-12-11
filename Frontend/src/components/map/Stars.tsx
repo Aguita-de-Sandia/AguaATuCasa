@@ -13,7 +13,7 @@ export function StarsDisplay({
   size?: number
 }) {
   if (!rating || (count !== undefined && count === 0)) {
-    return <span className="nota text-ink-subtle">Sin calificaciones</span>
+    return <span className="etiqueta rounded-full bg-azul-cielo-100 px-2 py-0.5 text-ink">Nuevo</span>
   }
   return (
     <span className="inline-flex items-center gap-1 text-xs font-bold text-ink">

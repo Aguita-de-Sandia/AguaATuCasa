@@ -1,7 +1,7 @@
 """Entrevista del agente al piparo (GET/POST /api/provider/interview).
 
-El estado vive en providers.interview (JSONB). Al terminar, el agente decide los
-precios (agent.decide_pricing) y se guardan en la pipa con interview_done = true.
+El estado vive en providers.interview (JSONB). Al terminar se guarda el precio que pidió el
+piparo tal cual (con interview_done = true) y el agente responde con su consejo (Advice).
 """
 
 import json
@@ -13,6 +13,7 @@ from core.db import get_conn
 from core.errors import ApiError
 from services import agent_service as agent
 from services import fleet_logic as fleet
+from services import tariff_service
 
 bp = Blueprint("interview", __name__)
 
@@ -78,16 +79,14 @@ def post_interview():
             # Pipa sembrada (entrevista hecha sin historial): se devuelve tal cual.
             return jsonify(_state_json(st))
 
-        def market():
-            rows = conn.execute(
-                "SELECT zone, price_per_1000, price_per_km FROM providers WHERE active AND id <> %s",
-                (prov["id"],),
-            ).fetchall()
-            zone = st["answers"].get("zone") or prov["zone"]
-            tier = fleet.tier_for(prov["rating_avg"], prov["rating_count"])
-            return agent.market_from_rows(rows, zone, tier)
+        def advice(pricing, answers):
+            # Consejo del agente sobre la tarifa que pidió (no la cambia).
+            draft = {**{k: pricing[k] for k in ("price_per_1000", "price_per_km", "fixed_fee", "min_total")},
+                     "weather_auto": prov["weather_auto"], "zone": answers.get("zone") or prov["zone"],
+                     "capacity_l": answers.get("capacity_l") or prov["capacity_l"]}
+            return tariff_service.advise(conn, prov, draft)
 
-        new = agent.interview_turn(st, message, market)
+        new = agent.interview_turn(st, message, advice_fn=advice)
         if new["status"] == "done" and new.get("pricing") and not (st.get("status") == "done"):
             _persist(conn, prov, new)
         else:

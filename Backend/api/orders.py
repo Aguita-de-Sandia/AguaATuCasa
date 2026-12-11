@@ -171,6 +171,35 @@ def join_order():
     return jsonify(out)
 
 
+# ---------------------------------------------------------------- mis litros
+@bp.patch("/api/orders/<int:order_id>/members/me")
+@require_user
+def patch_my_liters(order_id):
+    liters = _pos_int(_body().get("liters"), "liters")
+    with get_conn() as conn:
+        order = lock_order(conn, order_id)
+        me = get_my_member(conn, order_id, g.household["id"])
+        _require_editable(order)
+        if me["payment_status"] != "none":
+            raise ApiError(409, "already_paid", "Ya pagaste tu parte: no puedes cambiar tus litros")
+        others = conn.execute(
+            "SELECT COALESCE(SUM(liters), 0) AS s FROM order_members WHERE order_id = %s AND id <> %s",
+            (order_id, me["id"]),
+        ).fetchone()["s"]
+        if order["provider_id"] is not None:
+            cap = conn.execute(
+                "SELECT capacity_l FROM providers WHERE id = %s", (order["provider_id"],)
+            ).fetchone()["capacity_l"]
+            if others + liters > cap:
+                raise ApiError(409, "capacity_exceeded",
+                               "La pipa asignada no tiene capacidad para esos litros")
+        conn.execute("UPDATE order_members SET liters = %s WHERE id = %s", (liters, me["id"]))
+        reset_to_draft(conn, order)
+        recalc_liters(conn, order_id)
+        out = serialize_order(conn, order_id, g.household["id"])
+    return jsonify(out)
+
+
 # ---------------------------------------------------------------- salir
 @bp.post("/api/orders/<int:order_id>/leave")
 @require_user

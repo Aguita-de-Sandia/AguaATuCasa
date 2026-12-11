@@ -35,7 +35,7 @@ def _db_url():
 def _reset(url):
     with psycopg.connect(url, autocommit=True) as conn:
         conn.execute(
-            "DROP TABLE IF EXISTS webhook_events, codi_payments, codi_charges, ratings, negotiation_log, "
+            "DROP TABLE IF EXISTS webhook_events, codi_payments, codi_charges, ratings, negotiation_log, bids, reports, "
             "order_members, orders, providers, households CASCADE"
         )
         for name in ("schema.sql", "seed.sql"):
@@ -72,6 +72,17 @@ def client(db_url):
 
 def as_user(user_id):
     return {"X-User-Id": user_id}
+
+
+@pytest.fixture(autouse=True)
+def _fake_weather(monkeypatch):
+    """Clima: las pruebas nunca llaman a Open-Meteo. Por defecto el servicio "falla" (factor 1.0)."""
+    from services import weather_service
+
+    weather_service.reset_cache()
+    monkeypatch.setattr(weather_service, "fetcher", lambda lat, lng: None)
+    yield
+    weather_service.reset_cache()
 
 
 @pytest.fixture(autouse=True)

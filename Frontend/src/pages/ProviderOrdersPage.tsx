@@ -6,11 +6,17 @@ import { ApiError, useApi } from '../api'
 import { FleetMarkers } from '../components/map/FleetMarkers'
 import { MapBase } from '../components/map/MapBase'
 import { ProviderBankCard } from '../components/ProviderBankCard'
+import { BidActions } from '../components/provider/BidActions'
+import { EarningsCard } from '../components/provider/EarningsCard'
+import { ReputationCard } from '../components/provider/ReputationCard'
+import { sendBid, type ProviderOpenRequest } from '../api/provider'
 import { StatusBadge } from '../components/StatusBadge'
 import { IZTAPALAPA } from '../fleet/sim'
 import { useFleet } from '../hooks/useFleet'
 import { pinIcon } from '../components/map/icons'
 import type { MeResponse, OpenRequest, OpenRequestsResponse, ProviderOrderItem } from '../types'
+
+type OpenReq = ProviderOpenRequest
 
 const mxn = (n: number) =>
   `$${n.toLocaleString('es-MX', { minimumFractionDigits: 0, maximumFractionDigits: 2 })}`
@@ -26,7 +32,7 @@ export function ProviderOrdersPage() {
   const [loading, setLoading] = useState(true)
   const [message, setMessage] = useState<string | null>(null)
   const [busyId, setBusyId] = useState<string | null>(null)
-  const [openReqs, setOpenReqs] = useState<OpenRequest[]>([])
+  const [openReqs, setOpenReqs] = useState<OpenReq[]>([])
   const [offering, setOffering] = useState<number | null>(null)
 
   // Si el piparo aún no hizo la entrevista del agente, se le manda ahí (una vez por sesión).
@@ -95,7 +101,7 @@ export function ProviderOrdersPage() {
   const loadRequests = useCallback(async () => {
     try {
       const data = await request<OpenRequestsResponse>('/api/provider/requests')
-      setOpenReqs(data.requests)
+      setOpenReqs(data.requests as OpenReq[])
     } catch {
       setOpenReqs([])
     }
@@ -106,7 +112,7 @@ export function ProviderOrdersPage() {
     const poll = async () => {
       try {
         const data = await request<OpenRequestsResponse>('/api/provider/requests')
-        if (!cancelled) setOpenReqs(data.requests)
+        if (!cancelled) setOpenReqs(data.requests as OpenReq[])
       } catch {
         if (!cancelled) setOpenReqs([])
       }
@@ -118,6 +124,22 @@ export function ProviderOrdersPage() {
       window.clearInterval(timer)
     }
   }, [request])
+
+  async function handleBid(item: OpenReq, total?: number) {
+    setOffering(item.id)
+    setMessage(null)
+    try {
+      await sendBid(request, item.id, total)
+      const t = total ?? item.client_offer ?? item.max_budget ?? 0
+      setMessage(`Enviaste tu puja de ${mxn(t)}. El cliente elegirá entre las ofertas que reciba.`)
+      await loadRequests()
+    } catch (err) {
+      setMessage(err instanceof Error ? err.message : 'No se pudo enviar tu puja.')
+      await loadRequests()
+    } finally {
+      setOffering(null)
+    }
+  }
 
   async function handleOffer(item: OpenRequest, total?: number) {
     setOffering(item.id)
@@ -185,6 +207,11 @@ export function ProviderOrdersPage() {
         </Link>
       )}
 
+      <div className="grid gap-3 lg:grid-cols-2">
+        <ReputationCard />
+        <EarningsCard />
+      </div>
+
       <ProviderBankCard />
 
       {(myTruck.length > 0 || openReqs.length > 0) && (
@@ -245,6 +272,8 @@ export function ProviderOrdersPage() {
                   <p className="mt-2 text-xs font-semibold text-red-700">
                     Tu pipa no tiene capacidad para estos litros.
                   </p>
+                ) : r.mode === 'bid' ? (
+                  <BidActions req={r} busy={offering === r.id} onBid={(t) => void handleBid(r, t)} />
                 ) : (
                   <div className="mt-2 flex flex-wrap gap-2">
                     <button

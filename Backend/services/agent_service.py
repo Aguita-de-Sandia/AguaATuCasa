@@ -490,61 +490,24 @@ def _ack(found: dict) -> str:
     return "Anotado: " + ", ".join(bits) + "." if bits else ""
 
 
-def decide_pricing(answers: dict, market: dict) -> dict:
-    """El agente decide el precio final: ancla en lo que pide el piparo, lo ajusta a la
-    mediana del mercado (±15 %) descontando el factor de su nivel y deriva cargo fijo y mínimo."""
-    factor = Decimal(str(market.get("tier_factor") or 1))
-    asked = Decimal(str(answers["price_per_liter"])) * 1000
-    med = market.get("median_1000")
-    lo, hi = Decimal(0), Decimal(10**9)
-    if med:
-        med = Decimal(str(med))
-        lo, hi = med * Decimal("0.85") / factor, med * Decimal("1.15") / factor
-    price = Decimal(round(asked / 5) * 5)
-    lo_i, hi_i = (math.ceil(lo / 5) * 5, math.floor(hi / 5) * 5) if med else (5, 10**6)
-    if lo_i > hi_i:
-        lo_i = hi_i = int(round(med))
-    price = max(Decimal(lo_i), min(Decimal(hi_i), max(price, Decimal(5))))
-    asked_km = Decimal(str(answers.get("price_per_km", 12)))
-    med_km = market.get("median_km")
-    klo, khi = Decimal(5), Decimal(30)
-    if med_km:
-        m = Decimal(str(med_km))
-        klo, khi = max(klo, m * Decimal("0.85")), min(khi, m * Decimal("1.15"))
-    km = max(klo, min(khi, asked_km)).quantize(Decimal("1"))
-    fee = Decimal(max(50, min(200, round(float(price) * 0.45 / 10) * 10)))
-    min_total = Decimal(max(300, round((float(price) * 2.5 + float(fee)) / 50) * 50))
-    scope = market.get("scope")
-    if med:
-        where = "tu zona" if scope == "zona" else "las pipas activas"
-        txt = (f"Pides ${float(asked) / 1000:.2f}/L (${float(asked):,.0f} por mil); la mediana de {where} "
-               f"es ${float(med):,.0f} por mil. ")
-        if price != money(asked) and abs(price - asked) >= 1:
-            txt += f"Te dejo en ${float(price):,.0f} por mil para mantenerte dentro del ±15 % del mercado"
-            txt += f" (tu nivel {market.get('tier', 'nuevo')} ya suma su ajuste). "
-        else:
-            txt += f"Tu precio de ${float(price):,.0f} por mil está dentro del rango del mercado. "
-    else:
-        txt = (f"Pides ${float(asked) / 1000:.2f}/L (${float(asked):,.0f} por mil); aún no hay pipas para "
-               f"comparar, así que respeto tu precio. ")
-    txt += (f"Por kilómetro ${float(km):,.0f}, cargo fijo ${float(fee):,.0f} y mínimo por viaje "
-            f"${float(min_total):,.0f}.")
-    return {"price_per_1000": float(price), "price_per_km": float(km), "fixed_fee": float(fee),
+def decide_pricing(answers: dict, market: dict | None = None) -> dict:
+    """Tarifa que pidió el piparo, tal cual (sin recortarla al mercado). Solo deriva el cargo
+    fijo y el mínimo por viaje, que la entrevista no pregunta. El consejo sobre el mercado
+    lo da tariff_service.advise(); `market` se acepta por compatibilidad y no se usa."""
+    asked = money(Decimal(str(answers["price_per_liter"])) * 1000)
+    km = money(answers.get("price_per_km", 12))
+    price = float(asked)
+    fee = Decimal(max(50, min(200, round(price * 0.45 / 10) * 10)))
+    min_total = Decimal(max(300, round((price * 2.5 + float(fee)) / 50) * 50))
+    txt = (f"Pides ${price:,.2f} por mil litros y ${float(km):,.2f} por kilómetro. "
+           f"Cargo fijo ${float(fee):,.0f} y mínimo por viaje ${float(min_total):,.0f}.")
+    return {"price_per_1000": price, "price_per_km": float(km), "fixed_fee": float(fee),
             "min_total": float(min_total), "explanation": txt}
 
 
-def _gemini_rephrase(pricing: dict, answers: dict) -> str | None:
-    prompt = (
-        "Redacta en español, en 2 o 3 frases cortas y amables, para un piparo, esta explicación de "
-        "los precios que le asignó Agua en tu Casa. No cambies ninguna cifra ni inventes datos.\n"
-        f"Explicación: {pricing['explanation']}"
-    )
-    txt = gemini_client.generate(prompt).strip()
-    return txt[:600] if txt else None
-
-
-def interview_turn(state: dict | None, message: str | None, market_fn) -> dict:
-    """Avanza la entrevista un turno. `market_fn()` -> dict de mercado (se llama al terminar).
+def interview_turn(state: dict | None, message: str | None, market_fn=None, advice_fn=None) -> dict:
+    """Avanza la entrevista un turno. Al terminar guarda el precio que pidió el piparo; si hay
+    `advice_fn(pricing, answers) -> Advice`, el mensaje final es su resumen y sus recomendaciones.
 
     state: {"status", "answers", "messages", "pricing"}. Devuelve el estado nuevo."""
     st = {"status": "in_progress", "answers": {}, "messages": [], "pricing": None}
@@ -568,16 +531,16 @@ def interview_turn(state: dict | None, message: str | None, market_fn) -> dict:
     st["answers"].update(found)
     nk = next_key(st["answers"])
     if nk is None:
-        market = market_fn()
-        pricing = decide_pricing(st["answers"], market)
-        if gemini_client.is_configured():
-            try:
-                pricing["explanation"] = _gemini_rephrase(pricing, st["answers"]) or pricing["explanation"]
-            except Exception as exc:
-                log.warning("Gemini falló al redactar la explicación: %s", exc)
+        pricing = decide_pricing(st["answers"])
+        text = pricing["explanation"]
+        if advice_fn:
+            advice = advice_fn(pricing, st["answers"])
+            pricing["advice"] = advice
+            pricing["explanation"] = advice["summary"]
+            text = advice["summary"] + "".join(f"\n• {i['text']}" for i in advice["items"])
         st["pricing"] = pricing
         st["status"] = "done"
-        st["messages"].append({"role": "agent", "text": "¡Listo! " + pricing["explanation"]})
+        st["messages"].append({"role": "agent", "text": "¡Listo! " + text})
     else:
         st["messages"].append({"role": "agent",
                                "text": " ".join(x for x in (_ack(found), question_text(st["answers"])) if x)})

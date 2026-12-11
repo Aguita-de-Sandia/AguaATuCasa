@@ -1,6 +1,8 @@
 import { CheckCircle2, Clock, Truck } from 'lucide-react'
 import type { Offer } from '../types'
 import { StatusBadge } from './StatusBadge'
+import { ProviderReputation } from './TierBadge'
+import { TaxBreakdown, WeatherChip } from './client/TaxBreakdown'
 
 interface OfertaCardProps {
   offer: Offer
@@ -26,6 +28,16 @@ export function OfertaCard({ offer, myShareMxn, myLiters }: OfertaCardProps) {
             <p className="text-xs text-ink-subtle">
               Dueño: {offer.provider.owner_name} · {offer.schedule}
             </p>
+            <div className="mt-1 flex flex-wrap items-center gap-2">
+              <ProviderReputation
+                rating={offer.provider.rating}
+                count={offer.provider.rating_count}
+                tier={offer.provider.tier}
+                isNew={offer.provider.is_new}
+                penalized={offer.provider.penalized}
+              />
+              <WeatherChip label={offer.weather_label} />
+            </div>
           </div>
         </div>
 
@@ -73,6 +85,12 @@ export function OfertaCard({ offer, myShareMxn, myLiters }: OfertaCardProps) {
           </p>
         </div>
       </div>
+
+      {offer.taxes && (
+        <div className="mt-3">
+          <TaxBreakdown taxes={offer.taxes} />
+        </div>
+      )}
     </div>
   )
 }

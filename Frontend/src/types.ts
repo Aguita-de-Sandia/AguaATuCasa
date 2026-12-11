@@ -64,7 +64,14 @@ export interface Offer {
     rating?: number | null
     rating_count?: number | null
     tier?: Tier | null
+    /** rating_count == 0: se muestra "Nuevo" en lugar de estrellas. */
+    is_new?: boolean
+    /** En observación (castigo vigente). */
+    penalized?: boolean
   }
+  /** Desglose de impuestos (orientativo) y etiqueta del ajuste por clima. */
+  taxes?: Taxes | null
+  weather_label?: string | null
   total_mxn: number
   water_mxn: number
   delivery_fee_mxn: number
@@ -106,6 +113,10 @@ export interface Order {
   mode?: string | null
   my_rating?: number | null
   can_rate?: boolean
+  /** Pujas abiertas (solo tiene sentido si mode == 'bid'). */
+  bids_open?: number
+  my_report?: MyReport | null
+  can_report?: boolean
 }
 
 export interface Settlement {
@@ -200,6 +211,77 @@ export interface FleetResponse {
   trucks: FleetTruck[]
 }
 
+export interface Weather {
+  factor: number
+  pct: number
+  label: string
+  reasons: string[]
+  temp_max: number | null
+  rain_mm: number | null
+  rain_prob: number | null
+  source: 'open-meteo' | 'none'
+}
+
+export interface Taxes {
+  water: number
+  service: number
+  iva: number
+  subtotal: number
+  total: number
+  note: string
+}
+
+export interface ProviderBrief {
+  id: number
+  name: string
+  driver: string
+  plate: string
+  rating: number
+  rating_count: number
+  tier: Tier
+  is_new: boolean
+  penalized: boolean
+}
+
+export type BidKind = 'accept' | 'counter'
+
+export interface Bid {
+  id: number
+  provider: ProviderBrief
+  total: number
+  kind: BidKind
+  distance_km: number
+  eta_min: number
+  status: 'open' | 'chosen' | 'rejected'
+  created_at: string
+}
+
+export interface BidsResponse {
+  offer_total: number
+  status: string
+  suggested: { low: number; median: number }
+  bids: Bid[]
+}
+
+export type ReportCategory =
+  | 'calidad_agua'
+  | 'no_llego'
+  | 'litros_incompletos'
+  | 'cobro_indebido'
+  | 'trato'
+  | 'otro'
+
+export interface MyReport {
+  folio: string
+  category: ReportCategory
+  status: 'pendiente' | 'verificado' | 'descartado'
+}
+
+export interface ReportResponse {
+  report: { id: number; folio: string; category: ReportCategory; status: MyReport['status']; created_at: string }
+  support: { email: string; mailto: string }
+}
+
 export interface Quote {
   provider_id: number
   name: string
@@ -212,11 +294,16 @@ export interface Quote {
   lng: number
   distance_km: number
   eta_min: number
-  breakdown: { water: number; distance: number; fixed_fee: number }
+  breakdown: { water: number; distance: number; fixed_fee: number; weather_adj?: number }
   total: number
+  is_new?: boolean
+  penalized?: boolean
+  weather?: Weather
+  taxes?: Taxes
 }
 
 export interface QuotesResponse {
+  weather?: Weather
   server_time: number
   liters: number
   origin: { lat: number; lng: number }

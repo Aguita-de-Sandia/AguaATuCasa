@@ -1,0 +1,77 @@
+"""Oferta propia del cliente (estilo DiDi): crear la orden, ver las pujas y elegir una."""
+
+from decimal import Decimal, InvalidOperation
+
+from flask import Blueprint, g, jsonify
+
+from api.fleet import _body, _coord, _liters
+from core.auth import require_user
+from core.db import get_conn
+from core.errors import ApiError
+from core.utils import money
+from repositories.orders_repo import get_my_member, get_order, lock_order
+from services import bid_service
+from services import fleet_logic as fleet
+from services.order_view import serialize_order
+
+bp = Blueprint("bids", __name__)
+
+
+def _offer_total(v) -> Decimal:
+    try:
+        if isinstance(v, bool) or v in (None, ""):
+            raise ValueError
+        d = money(Decimal(str(v).replace(",", "").replace("$", "").strip()))
+        if not d.is_finite() or d <= 0 or d > 10_000_000:
+            raise ValueError
+    except (InvalidOperation, ValueError):
+        raise ApiError(400, "invalid_offer_total", "offer_total debe ser un número positivo")
+    return d
+
+
+@bp.post("/api/orders/bid")
+@require_user
+def create_bid():
+    body = _body()
+    liters = _liters(body.get("liters"))
+    lat = _coord(body.get("lat"), "lat", -90, 90)
+    lng = _coord(body.get("lng"), "lng", -180, 180)
+    offer = _offer_total(body.get("offer_total"))
+    address = body.get("address")
+    address = address.strip()[:200] if isinstance(address, str) and address.strip() else None
+    t = fleet.now()
+    sched_ts = None
+    if body.get("scheduled_at") not in (None, ""):
+        sched_ts = fleet.parse_iso(body["scheduled_at"])
+        if sched_ts is None or sched_ts <= t:
+            raise ApiError(400, "invalid_scheduled_at", "scheduled_at debe ser una fecha futura (ISO-8601)")
+    with get_conn() as conn:
+        order_id = bid_service.create_bid_order(conn, g.household["id"], liters, lat, lng, address,
+                                                offer, sched_ts, t)
+        out = serialize_order(conn, order_id, g.household["id"])
+    return jsonify(out), 201
+
+
+@bp.get("/api/orders/<int:order_id>/bids")
+@require_user
+def get_bids(order_id):
+    t = fleet.now()
+    with get_conn() as conn:
+        order = get_order(conn, order_id)
+        get_my_member(conn, order_id, g.household["id"])
+        if order["mode"] != "bid":
+            raise ApiError(409, "not_a_bid_order", "Esta orden no es de oferta propia")
+        out = bid_service.list_bids(conn, order, t)
+    return jsonify(out)
+
+
+@bp.post("/api/orders/<int:order_id>/bids/<int:bid_id>/choose")
+@require_user
+def choose_bid(order_id, bid_id):
+    with get_conn() as conn:
+        order = lock_order(conn, order_id)
+        if order["organizer_id"] != g.household["id"]:
+            raise ApiError(403, "not_organizer", "Solo el organizador puede hacer esto")
+        bid_service.choose(conn, order, bid_id)
+        out = serialize_order(conn, order_id, g.household["id"])
+    return jsonify(out)

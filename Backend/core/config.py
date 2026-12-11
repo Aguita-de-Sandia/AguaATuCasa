@@ -49,3 +49,8 @@ def gemini_api_key() -> str:
 
 def gemini_model() -> str:
     return os.environ.get("GEMINI_MODEL", "gemini-3.5-flash-lite")
+
+
+def admin_token() -> str:
+    """Token de soporte para /api/admin/*. Vacío = los endpoints de admin responden 404."""
+    return os.environ.get("ADMIN_TOKEN", "").strip()

@@ -15,9 +15,10 @@ from core.errors import ApiError
 from core.utils import money, new_invite_code, num
 from repositories.orders_repo import lock_order, touch
 from services import fleet_logic as fleet
+from services import reputation_service, weather_service
 from services.fleet_service import (SIM_EVIDENCE, active_trips, auto_accept, build_quotes,
-                                    dispatch_due, dispatch_order, is_simulated, json_field, motion,
-                                    provider_view)
+                                    dispatch_due, dispatch_order, effective_tier, is_simulated,
+                                    json_field, motion, provider_view)
 from services.order_view import serialize_order
 
 bp = Blueprint("fleet", __name__)
@@ -68,6 +69,7 @@ def get_fleet():
         dispatch_due(conn, t)
         providers = conn.execute("SELECT * FROM providers WHERE active ORDER BY id").fetchall()
         trips = active_trips(conn)
+    weather = weather_service.get_weather()
     trucks = []
     for p in providers:
         v = provider_view(p, trips.get(p["id"]), t)
@@ -80,25 +82,29 @@ def get_fleet():
             "work_days": p["work_days"], "work_hours": p["work_hours"],
             "status": v["status"], "route": v["route"], "period_s": v["period_s"],
             "phase": v["phase"], "lat": round(v["lat"], 6), "lng": round(v["lng"], 6),
-            "zone": p["zone"],
+            "zone": p["zone"], "is_new": not (p["rating_count"] or 0),
+            "penalized": v["penalized"], "weather_auto": p["weather_auto"],
+            "weather": weather_service.for_provider(weather, p),
         })
-    return jsonify({"server_time": t, "trucks": trucks})
+    return jsonify({"server_time": t, "trucks": trucks, "weather": weather})
 
 
 # ---------------------------------------------------------------- cotizaciones
 
 
 @bp.get("/api/quotes")
+@bp.get("/api/fleet/quotes")
 @require_user
 def get_quotes():
     lat = _coord(request.args.get("lat"), "lat", -90, 90)
     lng = _coord(request.args.get("lng"), "lng", -180, 180)
     liters = _liters(request.args.get("liters"))
     t = fleet.now()
+    weather = weather_service.get_weather(lat, lng)
     with get_conn() as conn:
-        quotes = build_quotes(conn, liters, lat, lng, t)
+        quotes = build_quotes(conn, liters, lat, lng, t, weather=weather)
     return jsonify({"server_time": t, "liters": liters, "origin": {"lat": lat, "lng": lng},
-                    "quotes": quotes})
+                    "weather": weather, "quotes": quotes})
 
 
 # ---------------------------------------------------------------- pedido directo
@@ -250,7 +256,7 @@ def tracking(order_id):
         provider = {
             "id": prov["id"], "name": prov["name"], "driver": prov["driver_name"],
             "plate": prov["plate"], "rating": num(prov["rating_avg"]) or 0,
-            "tier": fleet.tier_for(prov["rating_avg"], prov["rating_count"]),
+            "tier": effective_tier(prov, t),
         }
     return jsonify({
         "order_id": order_id, "status": order["status"], "phase": phase, "provider": provider,
@@ -304,8 +310,10 @@ def rate(order_id):
             "UPDATE providers SET rating_avg = %s, rating_count = %s WHERE id = %s",
             (avg, count, prov["id"]),
         )
+        rep = reputation_service.evaluate(conn, prov["id"])
         touch(conn, order_id)
         out = serialize_order(conn, order_id, g.household["id"])
-    out["provider_rating"] = {"rating": avg, "rating_count": count, "tier": fleet.tier_for(avg, count)}
+    tier = "observacion" if rep["penalized"] else fleet.tier_for(avg, count)
+    out["provider_rating"] = {"rating": avg, "rating_count": count, "tier": tier}
     return jsonify(out)
 

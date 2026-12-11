@@ -136,17 +136,23 @@ def eta_min(distance_km: float) -> int:
     return math.ceil(distance_km / SPEED_KMH * 60) + 3
 
 
-def compute_quote(liters, distance_km, price_per_1000, price_per_km, fixed_fee, min_total, tier):
-    """water = L/1000 * precio_por_mil * factor; distance = km * precio_km; total >= min_total."""
+def compute_quote(liters, distance_km, price_per_1000, price_per_km, fixed_fee, min_total, tier,
+                  weather_factor=1):
+    """water = L/1000 * precio_por_mil * factor; distance = km * precio_km; total >= min_total.
+
+    El factor de clima se aplica solo al agua; su monto sale aparte en `weather_adj`
+    (no se mezcla en `breakdown`, que suma lo base)."""
     water = money(Decimal(str(liters)) / 1000 * Decimal(str(price_per_1000)) * price_factor(tier))
+    weather_adj = money(water * (Decimal(str(weather_factor)) - 1))
     dist = money(Decimal(str(distance_km)) * Decimal(str(price_per_km or 0)))
     fee = money(fixed_fee or 0)
-    total = water + dist + fee
+    total = water + weather_adj + dist + fee
     floor = money(min_total or 0)
     if total < floor:
         total = floor
     return {
         "breakdown": {"water": num(water), "distance": num(dist), "fixed_fee": num(fee)},
+        "weather_adj": weather_adj,
         "total": total,
     }
 

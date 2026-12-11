@@ -223,3 +223,45 @@ CREATE TABLE IF NOT EXISTS webhook_events (
     type         TEXT,
     received_at  TIMESTAMPTZ NOT NULL DEFAULT now()
 );
+
+-- ---------------------------------------------------------------------
+-- API v2 (API_V2.md): clima, reputación/castigos, oferta propia y reportes. Idempotente.
+-- orders.mode ahora: negotiated | direct | bid
+-- ---------------------------------------------------------------------
+ALTER TABLE providers ADD COLUMN IF NOT EXISTS weather_auto   BOOLEAN NOT NULL DEFAULT TRUE;
+ALTER TABLE providers ADD COLUMN IF NOT EXISTS penalty_until  TIMESTAMPTZ;
+ALTER TABLE providers ADD COLUMN IF NOT EXISTS penalty_reason TEXT;
+ALTER TABLE providers ADD COLUMN IF NOT EXISTS strikes        INTEGER NOT NULL DEFAULT 0;
+
+-- bids: pujas de las pipas a una oferta propia del cliente (mode = 'bid').
+-- kind: accept = toma el precio del cliente; counter = contraoferta.
+CREATE TABLE IF NOT EXISTS bids (
+    id           SERIAL PRIMARY KEY,
+    order_id     INTEGER NOT NULL REFERENCES orders(id) ON DELETE CASCADE,
+    provider_id  INTEGER NOT NULL REFERENCES providers(id),
+    total        NUMERIC(12,2) NOT NULL CHECK (total > 0),
+    kind         TEXT NOT NULL CHECK (kind IN ('accept','counter')),
+    status       TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open','chosen','rejected')),
+    created_at   TIMESTAMPTZ NOT NULL DEFAULT now(),
+    UNIQUE (order_id, provider_id)
+);
+CREATE INDEX IF NOT EXISTS idx_bids_order ON bids (order_id);
+
+-- reports: quejas de un hogar que pagó. No afectan la reputación hasta que soporte
+-- las marca 'verificado'.
+CREATE TABLE IF NOT EXISTS reports (
+    id               SERIAL PRIMARY KEY,
+    folio            TEXT NOT NULL UNIQUE,
+    order_id         INTEGER NOT NULL REFERENCES orders(id) ON DELETE CASCADE,
+    household_id     INTEGER NOT NULL REFERENCES households(id),
+    provider_id      INTEGER NOT NULL REFERENCES providers(id),
+    category         TEXT NOT NULL CHECK (category IN ('calidad_agua','no_llego','litros_incompletos',
+                                                       'cobro_indebido','trato','otro')),
+    description      TEXT,
+    status           TEXT NOT NULL DEFAULT 'pendiente' CHECK (status IN ('pendiente','verificado','descartado')),
+    resolution_note  TEXT,
+    created_at       TIMESTAMPTZ NOT NULL DEFAULT now(),
+    resolved_at      TIMESTAMPTZ,
+    UNIQUE (order_id, household_id)
+);
+CREATE INDEX IF NOT EXISTS idx_reports_provider ON reports (provider_id);

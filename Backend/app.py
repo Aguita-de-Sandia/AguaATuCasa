@@ -41,19 +41,26 @@ def init_db_if_requested():
 
 
 def register_blueprints(app: Flask) -> None:
+    from api.admin import bp as admin_bp
     from api.bank_account import bp as bank_account_bp
+    from api.bids import bp as bids_bp
     from api.codi import bp as codi_bp
     from api.delivery import bp as delivery_bp
+    from api.earnings import bp as earnings_bp
     from api.fleet import bp as fleet_bp
     from api.interview import bp as interview_bp
     from api.me import bp as me_bp
     from api.orders import bp as orders_bp
     from api.payments import bp as payments_bp
+    from api.reports import bp as reports_bp
     from api.requests import bp as requests_bp
+    from api.tariff import bp as tariff_bp
+    from api.weather import bp as weather_bp
     from api.webhooks import bp as webhooks_bp
 
     for bp in (me_bp, orders_bp, payments_bp, codi_bp, bank_account_bp, webhooks_bp,
-               delivery_bp, fleet_bp, interview_bp, requests_bp):
+               delivery_bp, fleet_bp, interview_bp, requests_bp, bids_bp, tariff_bp, earnings_bp,
+               weather_bp, reports_bp, admin_bp):
         app.register_blueprint(bp)
 
 
@@ -81,8 +88,8 @@ def create_app():
     CORS(
         app,
         resources={r"/api/*": {"origins": config.cors_origins()}},
-        allow_headers=["Authorization", "Content-Type", "X-User-Id", "Idempotency-Key"],
-        methods=["GET", "POST", "PATCH", "OPTIONS"],
+        allow_headers=["Authorization", "Content-Type", "X-User-Id", "Idempotency-Key", "X-Admin-Token"],
+        methods=["GET", "POST", "PATCH", "PUT", "OPTIONS"],
     )
     register_error_handlers(app)
 

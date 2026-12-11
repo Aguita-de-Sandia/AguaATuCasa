@@ -21,7 +21,7 @@ export async function api<T>(path: string, opts: ApiRequestOptions = {}): Promis
       opts.user ?? null,
     )
   } catch (err) {
-    if (err instanceof BackendError) throw new ApiError(err.status, err.detail)
+    if (err instanceof BackendError) throw new ApiError(err.status, err.detail, err.code, err.details)
     throw new ApiError(0, 'No hay conexión con el servidor. Intenta de nuevo.')
   }
 }

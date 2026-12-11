@@ -20,7 +20,7 @@ interface NavItem {
 }
 
 const NAV_ITEMS: NavItem[] = [
-  { to: '/pedir', label: 'Pedir pipa', icon: MapPin, roles: ['solicitante', 'vecino'] },
+  { to: '/pedir', label: 'Pedir pipa', icon: MapPin, roles: ['solicitante', 'vecino', 'proveedor'] },
   { to: '/pedido/nuevo', label: 'Pedido con el agente', icon: PlusCircle, roles: ['solicitante'] },
   { to: '/mis-pedidos', label: 'Mis pedidos', icon: Users, roles: ['solicitante', 'vecino'] },
   { to: '/proveedor', label: 'Pedidos proveedor', icon: Truck, roles: ['proveedor'] },
@@ -38,9 +38,12 @@ export function Layout() {
 
   const visibleNav = NAV_ITEMS.filter((item) => item.roles.includes(user.role))
 
+  const inProviderArea = pathname.startsWith('/proveedor')
+
   async function handleSwitchRole(role: UserRole) {
     await selectRole(role)
-    navigate(getHomePathForRole(role))
+    // "Necesito agua" va a Pedir pipa; "Tengo una pipa" al panel del pipero.
+    navigate(role === 'proveedor' ? '/proveedor' : getHomePathForRole(role))
   }
 
   return (
@@ -72,7 +75,9 @@ export function Layout() {
                     ['proveedor', 'Tengo una pipa', Truck],
                   ] as const
                 ).map(([r, label, Icon]) => {
-                  const active = r === 'proveedor' ? user.role === 'proveedor' : user.role !== 'proveedor'
+                  const active = r === 'proveedor' ? inProviderArea : !inProviderArea
+                  // Si el rol guardado no coincide con la vista, el clic lo corrige.
+                  const needsSwitch = r === 'proveedor' ? !active : !active || user.role === 'proveedor'
                   return (
                     <button
                       key={r}
@@ -80,7 +85,7 @@ export function Layout() {
                       aria-pressed={active}
                       title={label}
                       onClick={() => {
-                        if (!active) void handleSwitchRole(r)
+                        if (needsSwitch) void handleSwitchRole(r)
                       }}
                       className={`inline-flex items-center gap-1 rounded-lg px-2 py-1 text-xs font-semibold transition ${
                         active

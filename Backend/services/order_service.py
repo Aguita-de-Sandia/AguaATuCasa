@@ -16,6 +16,11 @@ def recalc_liters(conn, order_id: int) -> int:
 
 def reset_to_draft(conn, order: dict) -> None:
     """Cualquier cambio sobre una oferta vigente la invalida y exige reaceptar."""
+    if order.get("mode") == "bid" and order["status"] in ("draft", "offered", "no_offer"):
+        # Oferta propia: se escala el presupuesto / el total en proporción a los litros.
+        from services.bid_service import liters_changed
+        liters_changed(conn, order)
+        return
     if order["status"] not in ("offered", "no_offer"):
         return
     if order["status"] == "offered" and order.get("mode") == "direct":

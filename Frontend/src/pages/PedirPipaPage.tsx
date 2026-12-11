@@ -6,6 +6,8 @@ import {
   ChevronUp,
   Clock,
   Crosshair,
+  HandCoins,
+  ListChecks,
   MapPin,
   Navigation,
   Route,
@@ -15,18 +17,25 @@ import {
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Marker, useMap, useMapEvents } from 'react-leaflet'
 import { useNavigate } from 'react-router-dom'
-import { useApi } from '../api'
+import { ApiError, createBidOrder, getWeather, useApi } from '../api'
+import { TaxBreakdown, WeatherChip } from '../components/client/TaxBreakdown'
+import { ProviderReputation } from '../components/TierBadge'
+import { mxn } from '../lib/format'
 import { FleetMarkers } from '../components/map/FleetMarkers'
 import { pinIcon } from '../components/map/icons'
 import { MapBase } from '../components/map/MapBase'
-import { StarsDisplay, TierBadge } from '../components/map/Stars'
 import { haversineKm, IZTAPALAPA, syncServerClock } from '../fleet/sim'
 import { useFleet } from '../hooks/useFleet'
-import type { FleetTruck, LatLngTuple, Order, Quote, QuotesResponse } from '../types'
+import type { FleetTruck, LatLngTuple, Order, Quote, QuotesResponse, Weather } from '../types'
 
 const LITER_CHIPS = [1000, 2500, 5000, 10000]
-const mxn = (n: number) =>
-  n.toLocaleString('es-MX', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+
+function median(nums: number[]): number {
+  if (nums.length === 0) return 0
+  const a = [...nums].sort((x, y) => x - y)
+  const mid = Math.floor(a.length / 2)
+  return a.length % 2 ? a[mid] : (a[mid - 1] + a[mid]) / 2
+}
 
 // ---------------------------------------------------------------- agenda
 
@@ -127,6 +136,17 @@ export function PedirPipaPage() {
   const [dayIdx, setDayIdx] = useState(0)
   const [slot, setSlot] = useState('')
   const [maxBudget, setMaxBudget] = useState('')
+
+  // Propón tu precio (estilo DiDi)
+  const [mode, setMode] = useState<'listed' | 'offer'>('listed')
+  const [offerInput, setOfferInput] = useState('')
+  const [offerError, setOfferError] = useState<string | null>(null)
+  const [minSuggested, setMinSuggested] = useState<number | null>(null)
+  const [offering, setOffering] = useState(false)
+
+  // Clima del punto (se refresca al mover el pin ~0.1°)
+  const [weather, setWeather] = useState<Weather | null>(null)
+  const weatherKey = `${pos[0].toFixed(1)},${pos[1].toFixed(1)}`
   const [submitting, setSubmitting] = useState(false)
   const [submitError, setSubmitError] = useState<string | null>(null)
 
@@ -193,6 +213,58 @@ export function PedirPipaPage() {
       window.clearInterval(iv)
     }
   }, [request, pos, liters])
+
+  useEffect(() => {
+    let cancelled = false
+    const [lat, lng] = weatherKey.split(',').map(Number)
+    getWeather(request, lat, lng)
+      .then((w) => {
+        if (!cancelled) setWeather(w)
+      })
+      .catch(() => {
+        // el clima es informativo: si falla, no se muestra
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [request, weatherKey])
+
+  const cheapest = quotes.length ? Math.min(...quotes.map((q) => q.total)) : 0
+  const medianTotal = median(quotes.map((q) => q.total))
+  const offerValue = Number(offerInput) || 0
+
+  async function handleOffer() {
+    if (!(offerValue > 0)) {
+      setOfferError('Escribe cuánto quieres pagar por el total.')
+      return
+    }
+    setOffering(true)
+    setOfferError(null)
+    setMinSuggested(null)
+    try {
+      const order = await createBidOrder(request, {
+        liters: Math.round(liters),
+        lat: pos[0],
+        lng: pos[1],
+        address: address.trim() || `Ubicación marcada (${pos[0].toFixed(4)}, ${pos[1].toFixed(4)})`,
+        offer_total: Math.round(offerValue * 100) / 100,
+      })
+      navigate(`/pedido/${order.id}`)
+    } catch (err) {
+      if (err instanceof ApiError && err.code === 'offer_too_low') {
+        const min = Number(err.details?.min_suggested)
+        setMinSuggested(Number.isFinite(min) && min > 0 ? min : null)
+        setOfferError(
+          Number.isFinite(min) && min > 0
+            ? `Tu oferta está muy baja para esta zona. Prueba con al menos $${mxn(min)}.`
+            : 'Tu oferta está muy baja para esta zona. Súbela un poco.',
+        )
+      } else {
+        setOfferError(err instanceof Error ? err.message : 'No se pudo enviar tu oferta.')
+      }
+      setOffering(false)
+    }
+  }
 
   const liveChosen = chosen ? (quotes.find((q) => q.provider_id === chosen.provider_id) ?? chosen) : null
   const chosenTruck: FleetTruck | undefined = chosen
@@ -302,7 +374,10 @@ export function PedirPipaPage() {
         <div className="min-h-0 flex-1 space-y-3 overflow-y-auto px-4 pb-4 lg:pt-4">
           {step === 'select' ? (
             <>
-              <h1 className="hidden titulo-lg text-ink lg:block">Pedir pipa</h1>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h1 className="hidden titulo-lg text-ink lg:block">Pedir pipa</h1>
+                <WeatherChip weather={weather ?? undefined} label={weather ? weather.label : undefined} />
+              </div>
 
               {/* Dirección */}
               <div>
@@ -369,7 +444,129 @@ export function PedirPipaPage() {
                 </div>
               </div>
 
+              {/* Modo: elegir pipa o proponer precio */}
+              <div
+                role="radiogroup"
+                aria-label="Cómo quieres pedir"
+                className="grid grid-cols-2 gap-1 rounded-xl border border-line bg-surface-sunken p-1"
+              >
+                {(
+                  [
+                    ['listed', 'Elegir una pipa', ListChecks],
+                    ['offer', 'Propón tu precio', HandCoins],
+                  ] as const
+                ).map(([m, label, Icon]) => (
+                  <button
+                    key={m}
+                    type="button"
+                    role="radio"
+                    aria-checked={mode === m}
+                    onClick={() => setMode(m)}
+                    className={`inline-flex items-center justify-center gap-1.5 rounded-lg px-2 py-2 text-xs font-bold transition ${
+                      mode === m ? 'bg-surface-raised text-turquesa-700 shadow-2xs' : 'text-ink-muted hover:text-ink'
+                    }`}
+                  >
+                    <Icon className="h-4 w-4" aria-hidden />
+                    {label}
+                  </button>
+                ))}
+              </div>
+
+              {mode === 'offer' && (
+                <div className="space-y-2.5 rounded-2xl border border-turquesa-400/40 bg-turquesa-100/40 p-3">
+                  <label htmlFor="pedir-oferta" className="etiqueta text-ink-muted">
+                    ¿Cuánto quieres pagar por {liters.toLocaleString('es-MX')} L? (total, IVA incluido)
+                  </label>
+                  <div className="relative">
+                    <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 font-bold text-ink-subtle">
+                      $
+                    </span>
+                    <input
+                      id="pedir-oferta"
+                      type="number"
+                      min={1}
+                      step={10}
+                      inputMode="decimal"
+                      value={offerInput}
+                      onChange={(e) => {
+                        setOfferInput(e.target.value)
+                        setOfferError(null)
+                        setMinSuggested(null)
+                      }}
+                      placeholder={medianTotal ? String(Math.round(medianTotal)) : 'Tu oferta'}
+                      aria-describedby="pedir-oferta-ayuda"
+                      className="w-full rounded-xl border border-line-strong bg-surface-raised py-2.5 pr-3 pl-7 text-lg font-extrabold"
+                    />
+                  </div>
+                  <div id="pedir-oferta-ayuda" aria-live="polite" className="space-y-1.5 text-xs text-ink-muted">
+                    {quotes.length > 0 ? (
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span>Precios de hoy:</span>
+                        <button
+                          type="button"
+                          onClick={() => setOfferInput(String(Math.ceil(cheapest)))}
+                          className="rounded-full bg-surface-raised px-2.5 py-1 font-bold text-ink ring-1 ring-line hover:bg-azul-cielo-100"
+                        >
+                          Más barata ${mxn(cheapest)}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setOfferInput(String(Math.ceil(medianTotal)))}
+                          className="rounded-full bg-surface-raised px-2.5 py-1 font-bold text-ink ring-1 ring-line hover:bg-azul-cielo-100"
+                        >
+                          Mediana ${mxn(medianTotal)}
+                        </button>
+                      </div>
+                    ) : (
+                      <p>Aún no hay precios de referencia para estos litros.</p>
+                    )}
+                    {cheapest > 0 && offerValue > 0 && offerValue < cheapest * 0.5 && (
+                      <p className="rounded-lg bg-error/10 px-2.5 py-1.5 font-semibold text-error">
+                        Es una oferta muy baja: casi seguro ninguna pipa la tomará.
+                      </p>
+                    )}
+                    {cheapest > 0 && offerValue >= cheapest * 0.5 && offerValue < cheapest * 0.8 && (
+                      <p className="rounded-lg bg-ambar-50 px-2.5 py-1.5 font-semibold text-ink ring-1 ring-ambar-500/40">
+                        Está por debajo de lo normal: puede que pocas pipas acepten o te contraofertarán.
+                      </p>
+                    )}
+                  </div>
+                  {offerError && (
+                    <div role="alert" className="rounded-xl border border-error/30 bg-error/10 px-3 py-2 text-xs font-semibold text-error">
+                      <p>{offerError}</p>
+                      {minSuggested && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setOfferInput(String(Math.ceil(minSuggested)))
+                            setOfferError(null)
+                            setMinSuggested(null)
+                          }}
+                          className="mt-1 underline"
+                        >
+                          Usar ${mxn(minSuggested)}
+                        </button>
+                      )}
+                    </div>
+                  )}
+                  <button
+                    type="button"
+                    disabled={offering || !(offerValue > 0) || liters < 100}
+                    onClick={() => void handleOffer()}
+                    className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl bg-turquesa-600 px-4 py-3 text-sm font-bold text-white hover:bg-turquesa-700 active:bg-turquesa-800 disabled:opacity-50"
+                  >
+                    <HandCoins className="h-4 w-4" aria-hidden />
+                    {offering ? 'Enviando...' : offerValue > 0 ? `Proponer $${mxn(offerValue)}` : 'Proponer mi precio'}
+                  </button>
+                  <p className="nota text-ink-subtle">
+                    Las pipas cercanas aceptan tu precio o te contraofertan; tú eliges la que más te convenga.
+                    No se cobra nada hasta que el grupo junta el total.
+                  </p>
+                </div>
+              )}
+
               {/* Cotizaciones */}
+              {mode === 'listed' && (
               <div>
                 <h2 className="etiqueta text-ink-muted">
                   Pipas cerca de ti{quotes.length > 0 && ` (${quotes.length})`}
@@ -416,8 +613,13 @@ export function PedirPipaPage() {
                               <p className="cifra-md text-ink">${mxn(q.total)}</p>
                             </div>
                             <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1">
-                              <StarsDisplay rating={q.rating} count={q.rating_count} />
-                              <TierBadge tier={q.tier} />
+                              <ProviderReputation
+                                rating={q.rating}
+                                count={q.rating_count}
+                                tier={q.tier}
+                                isNew={q.is_new}
+                                penalized={q.penalized}
+                              />
                               <span className="inline-flex items-center gap-1 text-xs font-semibold text-ink-muted">
                                 <Clock className="h-3.5 w-3.5" aria-hidden />
                                 {q.eta_min} min
@@ -431,7 +633,17 @@ export function PedirPipaPage() {
                               Agua ${mxn(q.breakdown.water)} · Distancia ${mxn(q.breakdown.distance)} · Servicio $
                               {mxn(q.breakdown.fixed_fee)}
                             </p>
+                            {q.weather && q.weather.label !== 'Clima normal' && (
+                              <div className="mt-1.5">
+                                <WeatherChip weather={q.weather} />
+                              </div>
+                            )}
                           </button>
+                          {q.taxes && (
+                            <div className="mt-1.5">
+                              <TaxBreakdown taxes={q.taxes} weatherAdj={q.breakdown.weather_adj} />
+                            </div>
+                          )}
                           {active && (
                             <button
                               type="button"
@@ -448,6 +660,7 @@ export function PedirPipaPage() {
                   })}
                 </ul>
               </div>
+              )}
             </>
           ) : (
             liveChosen && (
@@ -473,9 +686,22 @@ export function PedirPipaPage() {
                     <p className="cifra-md text-ink">${mxn(liveChosen.total)}</p>
                   </div>
                   <div className="mt-1.5 flex items-center gap-2">
-                    <StarsDisplay rating={liveChosen.rating} count={liveChosen.rating_count} />
-                    <TierBadge tier={liveChosen.tier} />
+                    <ProviderReputation
+                      rating={liveChosen.rating}
+                      count={liveChosen.rating_count}
+                      tier={liveChosen.tier}
+                      isNew={liveChosen.is_new}
+                      penalized={liveChosen.penalized}
+                    />
+                    {liveChosen.weather && liveChosen.weather.label !== 'Clima normal' && (
+                      <WeatherChip weather={liveChosen.weather} />
+                    )}
                   </div>
+                  {liveChosen.taxes && (
+                    <div className="mt-2">
+                      <TaxBreakdown taxes={liveChosen.taxes} weatherAdj={liveChosen.breakdown.weather_adj} />
+                    </div>
+                  )}
                   <p className="mt-1.5 nota text-ink-subtle">
                     {liters.toLocaleString('es-MX')} L · {address.trim() || 'Ubicación del pin'}
                   </p>

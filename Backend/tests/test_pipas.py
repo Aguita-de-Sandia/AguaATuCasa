@@ -300,8 +300,8 @@ def test_interview_flow_without_gemini(client, clock):
     s = say("Mi pipa es de 6 mil litros y trabajo en Iztapalapa")
     assert s["status"] == "done" and s["next_key"] is None
     pr = s["pricing"]
-    # mediana de la zona = 205 -> ±15 %
-    assert 205 * 0.85 <= pr["price_per_1000"] <= 205 * 1.15
+    # el precio que pidió el piparo se guarda tal cual (ya no se recorta al mercado)
+    assert pr["price_per_1000"] == 200
     assert pr["price_per_km"] == 12 and pr["fixed_fee"] > 0 and pr["min_total"] >= 300
     assert "$" in pr["explanation"]
 
@@ -318,19 +318,14 @@ def test_interview_flow_without_gemini(client, clock):
     assert client.get("/api/provider/interview", headers=LUPITA).status_code == 403
 
 
-def test_interview_pricing_clamped_to_market():
+def test_interview_pricing_is_not_clamped_to_market():
     from services import agent_service as agent
 
-    ans = {"price_per_liter": 0.5, "price_per_km": 40}
-    p = agent.decide_pricing(ans, {"median_1000": 200, "median_km": 12, "scope": "zona", "tier": "oro",
-                                   "tier_factor": fleet.price_factor("oro")})
-    assert p["price_per_1000"] * 1.10 <= 200 * 1.15 + 0.01
-    assert p["price_per_km"] <= 12 * 1.15 + 0.5
-    assert "mediana" in p["explanation"]
-    p = agent.decide_pricing({"price_per_liter": 0.1, "price_per_km": 3},
-                             {"median_1000": 200, "median_km": 12, "scope": "global", "tier": "nuevo",
-                              "tier_factor": 1})
-    assert p["price_per_1000"] >= 170
+    p = agent.decide_pricing({"price_per_liter": 0.5, "price_per_km": 40})
+    assert p["price_per_1000"] == 500 and p["price_per_km"] == 40
+    p = agent.decide_pricing({"price_per_liter": 0.1, "price_per_km": 3})
+    assert p["price_per_1000"] == 100 and p["price_per_km"] == 3
+    assert "$" in p["explanation"]
 
 
 def test_simulated_pipa_accepts_and_delivers_by_itself(client, clock):

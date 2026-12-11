@@ -21,6 +21,7 @@ from core.db import get_conn
 from core.errors import ApiError
 from core.utils import money, num, split
 from repositories.orders_repo import lock_order, touch
+from services import bid_service
 from services import fleet_logic as fleet
 from services.fleet_service import active_trips, maybe_dispatch, provider_view, quote_for
 from services.order_view import serialize_order
@@ -43,7 +44,7 @@ def _where(o):
     return fleet.zone_center(o["zone"])
 
 
-def _item(o, p, view):
+def _item(conn, o, p, view):
     lat, lng = _where(o)
     q = quote_for(p, view, o["liters_total"], lat, lng)
     budget = num(o["max_budget"])
@@ -57,6 +58,9 @@ def _item(o, p, view):
         "my_quote": q["total"], "breakdown": q["breakdown"],
         "fits_budget": budget is None or q["total"] <= budget,
         "fits_capacity": o["liters_total"] <= p["capacity_l"],
+        "mode": o["mode"] or "negotiated",
+        "client_offer": budget if o["mode"] == "bid" else None,
+        "my_bid": bid_service.my_bid(conn, o["id"], p["id"]) if o["mode"] == "bid" else None,
     }
 
 
@@ -68,7 +72,7 @@ def open_requests():
         p = conn.execute("SELECT * FROM providers WHERE id = %s", (g.provider["id"],)).fetchone()
         view = provider_view(p, active_trips(conn).get(p["id"]), t)
         rows = conn.execute(OPEN_SQL + " ORDER BY o.updated_at DESC LIMIT 50").fetchall()
-        items = [_item(o, p, view) for o in rows]
+        items = [_item(conn, o, p, view) for o in rows]
     items = [i for i in items if i["distance_km"] <= MAX_KM]
     items.sort(key=lambda i: i["distance_km"])
     return jsonify({"server_time": t, "me": {"lat": view["lat"], "lng": view["lng"]},
@@ -88,6 +92,20 @@ def offer(order_id):
                     and order["max_budget"] is not None)):
             raise ApiError(409, "request_taken", "Esta solicitud ya la tomó otra pipa o se canceló")
         p = conn.execute("SELECT * FROM providers WHERE id = %s", (g.provider["id"],)).fetchone()
+        if order["mode"] == "bid":
+            # Oferta propia: la pipa puja (accept / counter) y el cliente elige; no toma la orden.
+            total = None
+            if body.get("total") not in (None, ""):
+                try:
+                    total = money(Decimal(str(body["total"]).replace(",", "").replace("$", "")))
+                except (InvalidOperation, ValueError):
+                    raise ApiError(400, "invalid_total", "total debe ser un número")
+                if total <= 0:
+                    raise ApiError(400, "invalid_total", "total debe ser positivo")
+            if order["liters_total"] <= 0 or order["max_budget"] is None:
+                raise ApiError(409, "request_taken", "Esta solicitud ya la tomó otra pipa o se canceló")
+            bid = bid_service.place_provider_bid(conn, order, p, total, t)
+            return jsonify({"ok": True, "bid": bid})
         if order["liters_total"] > p["capacity_l"]:
             raise ApiError(409, "capacity_exceeded", "Tu pipa no tiene capacidad para esos litros")
         view = provider_view(p, active_trips(conn).get(p["id"]), t)

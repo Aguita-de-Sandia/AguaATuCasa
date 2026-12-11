@@ -43,6 +43,21 @@ Reglas clave:
   cuenta por defecto de la API key (cuenta de pruebas de pey), y la API lo expone en `charge.payee`.
 - El pago simulado (`POST /api/orders/<id>/pay`) solo existe con `ALLOW_SIMULATED_PAYMENTS=1`.
 
+## API v2 (contrato: `API_V2.md`)
+
+| Tema | API | Servicio | Notas |
+|---|---|---|---|
+| Clima | `api/weather.py` | `weather_service.py` | `clients/weather_client.py` (Open-Meteo, 3 s, nunca lanza). Caché 30 min por celda de 0.1°; reloj (`fleet_logic.now`) y `fetcher` reemplazables en pruebas. |
+| Impuestos y comisión | `api/earnings.py` | `tax_service.py` | IVA 0 % al agua, ISR RESICO por tramo, comisión 6 % + IVA (30 días de promo, tope mensual $1,500). Solo se calcula; no se cobra. |
+| Oferta propia (bids) | `api/bids.py`, `api/requests.py` | `bid_service.py` | Pujas de las pipas; las sembradas pujan de forma perezosa y determinista en `GET /api/orders/<id>/bids`. |
+| Litros por hogar | `PATCH /api/orders/<id>/members/me` en `api/orders.py` | `order_service.reset_to_draft` | En modo `bid` delega en `bid_service.liters_changed`. |
+| Tarifas | `api/tariff.py`, `api/interview.py` | `tariff_service.py` | El pipero fija sus precios (sin recorte); el agente solo aconseja. Gemini solo redacta el resumen y nunca cambia cifras. |
+| Reputación y castigos | `api/reports.py` | `reputation_service.py` | `evaluate()` tras `/rate` y tras verificar un reporte: strikes y castigo de 7/15/30 días; con 3 strikes la pipa sale de cotizaciones y ofertas. |
+| Reportes y soporte | `api/reports.py`, `api/admin.py` | `report_service.py` | Solo reporta quien pagó. Pendiente no afecta la reputación. `/api/admin/*` existe solo con `ADMIN_TOKEN` (header `X-Admin-Token`; sin la variable, 404). |
+
+Los errores con `details` (p. ej. `offer_too_low`) usan la forma `{error:{code,message,details}}`; el resto
+conserva la forma plana `{error, message}`.
+
 ## Módulos heredados
 
 `api/orders.py`, `api/fleet.py`, `api/delivery.py`, `api/requests.py`, `api/interview.py` y

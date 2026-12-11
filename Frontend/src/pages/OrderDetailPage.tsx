@@ -18,6 +18,9 @@ import { TrackingCard } from '../components/TrackingCard'
 import { StatusBadge } from '../components/StatusBadge'
 import { TablaReparto } from '../components/TablaReparto'
 import { CodiPayCard } from '../components/CodiPayCard'
+import { BidsPanel } from '../components/client/BidsPanel'
+import { MyLitersCard } from '../components/client/MyLitersCard'
+import { ReportCard } from '../components/client/ReportCard'
 import { useAppAuth } from '../context/authState'
 import { useOrder } from '../hooks/useOrder'
 import type { Order, Settlement } from '../types'
@@ -64,6 +67,8 @@ export function OrderDetailPage() {
   const receivedLiters = receivedLitersInput ?? myMember?.liters ?? 0
 
   const isOrganizer = Boolean(order && user && order.organizer_id === user.id)
+  const isBid = order?.mode === 'bid'
+  const biddingOpen = Boolean(isBid && order && order.status === 'confirmed')
 
   // Si nadie toma el pedido en 2 minutos se sugiere subir el máximo.
   const WAIT_MS = 2 * 60 * 1000
@@ -80,7 +85,7 @@ export function OrderDetailPage() {
         order.status === 'draft' ||
         order.status === 'confirmed' ||
         (order.mode === 'direct' && order.status === 'offer_ready' && !order.offer?.provider_accepted)),
-  )
+  ) && order?.mode !== 'bid'
   const sinceMs = order ? Date.parse(order.updated_at || order.created_at) : NaN
   const waitedLong = waitingForPipa && Number.isFinite(sinceMs) && nowMs - sinceMs >= WAIT_MS
   // Sugerencia: el precio más bajo que cotizó alguna pipa (o +15 % si no hay cotizaciones).
@@ -284,11 +289,12 @@ export function OrderDetailPage() {
                     : 'sky'
               }
             >
-              {STATUS_LABEL[order.status]}
+              {biddingOpen ? 'Recibiendo ofertas' : STATUS_LABEL[order.status]}
             </StatusBadge>
           </div>
           <p className="mt-1 text-xs text-ink-muted">
-            Organiza: <strong>{order.organizer_name}</strong> · {order.schedule} · Máximo total:{' '}
+            Organiza: <strong>{order.organizer_name}</strong> · {order.schedule} ·{' '}
+            {isBid ? 'Tu oferta' : 'Máximo total'}:{' '}
             <strong>${order.max_budget.toLocaleString('es-MX')} MXN</strong> · Sincronización
             automática cada 3 s
           </p>
@@ -296,6 +302,7 @@ export function OrderDetailPage() {
 
         {isOrganizer &&
           order.mode !== 'direct' &&
+          order.mode !== 'bid' &&
           ['draft', 'confirmed', 'no_offer', 'offer_ready'].includes(order.status) && (
           <button
             type="button"
@@ -314,7 +321,7 @@ export function OrderDetailPage() {
       </div>
 
       <div
-        className={`grid gap-4 lg:min-h-0 lg:flex-1 ${order.offer ? 'lg:grid-cols-2' : ''}`}
+        className={`grid gap-4 lg:min-h-0 lg:flex-1 ${order.offer || order.can_report || order.my_report ? 'lg:grid-cols-2' : ''}`}
       >
       <div className="space-y-3 lg:min-h-0 lg:overflow-y-auto lg:pr-1">
       {/* Tarjeta Invita a tus vecinos */}
@@ -364,6 +371,31 @@ export function OrderDetailPage() {
         totalMxn={order.offer?.total_mxn ?? 0}
         totalLiters={order.liters}
       />
+
+      {/* Ofertas de pipas en vivo (Propón tu precio) */}
+      {biddingOpen && (
+        <BidsPanel
+          order={order}
+          isOrganizer={isOrganizer}
+          onChosen={(o) => {
+            setOrder(o)
+            showToast('ok', 'Elegiste tu pipa. Ahora acepten y paguen su parte.')
+          }}
+        />
+      )}
+
+      {/* Mis litros */}
+      {myMember && (
+        <MyLitersCard
+          key={`${order.id}-${myMember.liters}`}
+          order={order}
+          member={myMember}
+          onSaved={(o) => {
+            setOrder(o)
+            showToast('ok', 'Actualizamos tus litros.')
+          }}
+        />
+      )}
 
       {/* Nadie lo toma en 2 min: sugerir subir el máximo */}
       {isOrganizer && waitedLong && (
@@ -455,6 +487,9 @@ export function OrderDetailPage() {
       <div className="space-y-3 lg:min-h-0 lg:overflow-y-auto lg:pr-1">
       {/* Seguimiento tipo DiDi (programada / en camino / llegó) */}
       {order.mode === 'direct' && <TrackingCard orderId={order.id} />}
+
+      {/* Reportar un problema con la pipa (después de pagar) */}
+      <ReportCard order={order} onReported={refresh} />
 
       {/* Calificación al terminar */}
       {order.offer && (order.can_rate || order.my_rating) && (

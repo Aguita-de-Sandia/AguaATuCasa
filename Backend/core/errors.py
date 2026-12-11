@@ -12,4 +12,11 @@ class ApiError(Exception):
         self.extra = extra or {}
 
     def to_dict(self):
-        return {"error": self.code, "message": self.message, **self.extra}
+        extra = dict(self.extra)
+        details = extra.pop("details", None)
+        if details is not None:
+            # Con `details` la forma es {error:{code,message,details}} (API_V2.md); `message`
+            # también va arriba para los clientes que leen la forma plana.
+            return {"error": {"code": self.code, "message": self.message, "details": details},
+                    "message": self.message, **extra}
+        return {"error": self.code, "message": self.message, **extra}

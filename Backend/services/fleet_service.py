@@ -5,10 +5,12 @@ solo se une con la base de datos. Lo usan api/fleet.py, api/requests.py y los pa
 """
 
 import json
+from decimal import Decimal
 
 from core.errors import ApiError
 from core.utils import money, num, split
 from services import fleet_logic as fleet
+from services import tax_service, weather_service
 
 
 # Evidencia que dejan las pipas simuladas al llegar (dibujo de una pipa).
@@ -78,10 +80,39 @@ def trip_position(order, t):
     return fleet.lerp_point(a, b, k)
 
 
+def is_penalized(p, t) -> bool:
+    """¿Tiene un castigo vigente (penalty_until > t)?"""
+    until = p.get("penalty_until")
+    return bool(until and until.timestamp() > t)
+
+
+def is_excluded(p, t) -> bool:
+    """Con 3 o más strikes y castigo vigente la pipa no sale en cotizaciones ni ofertas."""
+    return (p.get("strikes") or 0) >= 3 and is_penalized(p, t)
+
+
+def effective_tier(p, t) -> str:
+    """Nivel efectivo: 'observacion' mientras dure el castigo."""
+    if is_penalized(p, t):
+        return "observacion"
+    return fleet.tier_for(p["rating_avg"], p["rating_count"])
+
+
+def provider_brief(p, t=None) -> dict:
+    """ProviderBrief (API_V2.md §2)."""
+    t = fleet.now() if t is None else t
+    count = p["rating_count"] or 0
+    return {
+        "id": p["id"], "name": p["name"], "driver": p["driver_name"], "plate": p["plate"],
+        "rating": num(p["rating_avg"]) or 0, "rating_count": count,
+        "tier": effective_tier(p, t), "is_new": count == 0, "penalized": is_penalized(p, t),
+    }
+
+
 def provider_view(p, trip, t) -> dict:
     """Estado de una pipa en el instante t (posición, estado, nivel)."""
     route, period, phase = motion(p)
-    tier = fleet.tier_for(p["rating_avg"], p["rating_count"])
+    tier = effective_tier(p, t)
     pos = None
     if trip is not None:
         status = "en_servicio"
@@ -93,19 +124,29 @@ def provider_view(p, trip, t) -> dict:
     if pos is None:
         pos = fleet.truck_position(route, period, phase, t)
     return {"route": route, "period_s": period, "phase": phase, "tier": tier,
-            "status": status, "lat": pos[0], "lng": pos[1]}
+            "penalized": is_penalized(p, t), "status": status, "lat": pos[0], "lng": pos[1]}
 
 
-def quote_for(p, view, liters, lat, lng) -> dict:
+def quote_for(p, view, liters, lat, lng, weather=None) -> dict:
+    """Cotización de una pipa. `weather` es el clima del punto; solo se aplica al agua si la
+    pipa tiene weather_auto (si no, se le muestra al cliente como "Precio fijo")."""
+    if weather is None:
+        weather = weather_service.get_weather(lat, lng)
+    pw = weather_service.for_provider(weather, p)
     dist = fleet.haversine_km(view["lat"], view["lng"], lat, lng)
     q = fleet.compute_quote(liters, dist, p["price_per_1000"], p["price_per_km"],
-                            p["fixed_fee"], p["min_total"], view["tier"])
+                            p["fixed_fee"], p["min_total"], view["tier"], pw["factor"])
+    water = Decimal(str(q["breakdown"]["water"])) + q["weather_adj"]
+    count = p["rating_count"] or 0
     return {
         "provider_id": p["id"], "name": p["name"], "driver": p["driver_name"], "plate": p["plate"],
-        "rating": num(p["rating_avg"]) or 0, "rating_count": p["rating_count"] or 0,
-        "tier": view["tier"], "lat": round(view["lat"], 6), "lng": round(view["lng"], 6),
+        "rating": num(p["rating_avg"]) or 0, "rating_count": count,
+        "tier": view["tier"], "is_new": count == 0, "penalized": view.get("penalized", False),
+        "lat": round(view["lat"], 6), "lng": round(view["lng"], 6),
         "distance_km": round(dist, 2), "eta_min": fleet.eta_min(dist),
-        "breakdown": q["breakdown"], "total": num(q["total"]), "_total": q["total"],
+        "breakdown": {**q["breakdown"], "weather_adj": num(q["weather_adj"])},
+        "weather": pw, "taxes": tax_service.taxes_breakdown(q["total"], water),
+        "total": num(q["total"]), "_total": q["total"],
     }
 
 
@@ -141,7 +182,9 @@ def dispatch_due(conn, t) -> None:
         dispatch_order(conn, o, t)
 
 
-def build_quotes(conn, liters, lat, lng, t, only_provider=None) -> list:
+def build_quotes(conn, liters, lat, lng, t, only_provider=None, weather=None) -> list:
+    if weather is None:
+        weather = weather_service.get_weather(lat, lng)
     providers = conn.execute(
         "SELECT * FROM providers WHERE active AND capacity_l >= %s ORDER BY id", (liters,)
     ).fetchall()
@@ -150,10 +193,12 @@ def build_quotes(conn, liters, lat, lng, t, only_provider=None) -> list:
     for p in providers:
         if only_provider is not None and p["id"] != only_provider:
             continue
+        if is_excluded(p, t):
+            continue
         v = provider_view(p, trips.get(p["id"]), t)
         if v["status"] == "fuera_de_horario":
             continue
-        out.append(quote_for(p, v, liters, lat, lng))
+        out.append(quote_for(p, v, liters, lat, lng, weather))
     out.sort(key=lambda q: (fleet.tier_rank(q["tier"]), q["_total"], q["eta_min"]))
     for q in out:
         q.pop("_total")
