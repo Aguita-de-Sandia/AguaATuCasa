@@ -64,9 +64,16 @@ export function setIntent(side: Side): void {
 
 const NEXT_KEY = 'aguaflow_next'
 
+/** Rutas que no sirven como destino: "/" solo redirige y volver a ella deja la pantalla en blanco. */
+function isUsefulNext(path: string | null): path is string {
+  if (!path || !path.startsWith('/')) return false
+  const p = path.split('?')[0]
+  return p !== '/' && !p.startsWith('/login') && !p.startsWith('/onboarding')
+}
+
 /** Guarda a dónde regresar tras iniciar sesión / elegir rol (solo rutas internas). */
 export function rememberNext(path: string): void {
-  if (path.startsWith('/') && !path.startsWith('/login') && !path.startsWith('/onboarding')) {
+  if (isUsefulNext(path)) {
     sessionStorage.setItem(NEXT_KEY, path)
   }
 }
@@ -77,15 +84,15 @@ let lastTaken: string | null = null
 
 export function takeNext(): string | null {
   const v = sessionStorage.getItem(NEXT_KEY)
-  if (v) {
-    sessionStorage.removeItem(NEXT_KEY)
+  if (v) sessionStorage.removeItem(NEXT_KEY)
+  if (isUsefulNext(v)) {
     lastTaken = v
     setTimeout(() => {
       lastTaken = null
     }, 2000)
     return v
   }
-  return lastTaken
+  return isUsefulNext(lastTaken) ? lastTaken : null
 }
 
 /** Lee la ruta pendiente sin consumirla. */
