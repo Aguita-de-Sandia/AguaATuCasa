@@ -986,7 +986,7 @@ export function PedirPipaPage() {
                         </div>
                         {(liveChosen || offerValue > 0) && (
                           <div className="flex justify-between gap-2">
-                            <dt>Tu parte aprox.</dt>
+                            <dt>Tu parte</dt>
                             <dd className="font-bold text-turquesa-700">
                               ≈ ${mxn(partOf(sendsBid ? offerValue : (liveChosen?.total ?? 0)))}
                             </dd>
@@ -1091,7 +1091,7 @@ export function PedirPipaPage() {
                         [
                           ['listed', `Pagar el precio de la pipa: $${mxn(liveChosen.total)}`, Truck,
                             shared
-                              ? `Tu parte aprox. $${mxn(partOf(liveChosen.total))} de $${mxn(liveChosen.total)}. Se confirma sin regatear.`
+                              ? `Tu parte: $${mxn(partOf(liveChosen.total))} de $${mxn(liveChosen.total)}. Se confirma sin regatear.`
                               : 'Sin regatear: la pipa lo acepta y listo.'],
                           ['offer', 'Proponer mi precio', HandCoins,
                             'Ofrece menos y las pipas aceptan o contraofertan; tú eliges.'],
