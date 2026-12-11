@@ -89,7 +89,7 @@ def create_app():
     CORS(
         app,
         resources={r"/api/*": {"origins": config.cors_origins()}},
-        allow_headers=["Authorization", "Content-Type", "X-User-Id", "Idempotency-Key", "X-Admin-Token"],
+        allow_headers=["Authorization", "Content-Type", "X-User-Id", "Idempotency-Key", "X-Admin-Token", "X-Agua-Side"],
         methods=["GET", "POST", "PATCH", "PUT", "OPTIONS"],
     )
     register_error_handlers(app)
