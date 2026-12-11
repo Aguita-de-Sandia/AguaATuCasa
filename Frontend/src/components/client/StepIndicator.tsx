@@ -1,0 +1,52 @@
+import { Check } from 'lucide-react'
+
+/**
+ * Pasos de un flujo (lista ordenada accesible). `current` es el índice (0-based)
+ * del paso en curso; los anteriores se marcan como hechos.
+ */
+export function StepIndicator({
+  steps,
+  current,
+  label = 'Pasos',
+}: {
+  steps: string[]
+  current: number
+  label?: string
+}) {
+  return (
+    <ol aria-label={label} className="flex items-center gap-1">
+      {steps.map((name, i) => {
+        const done = i < current
+        const active = i === current
+        return (
+          <li
+            key={name}
+            aria-current={active ? 'step' : undefined}
+            className={`flex items-center gap-1.5 ${i < steps.length - 1 ? 'flex-1' : ''}`}
+          >
+            <span
+              className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-[11px] font-bold ${
+                done
+                  ? 'bg-turquesa-600 text-white'
+                  : active
+                    ? 'bg-ink text-white'
+                    : 'bg-surface-sunken text-ink-subtle ring-1 ring-line'
+              }`}
+            >
+              {done ? <Check className="h-3.5 w-3.5" aria-hidden /> : i + 1}
+            </span>
+            <span
+              className={`etiqueta ${active ? 'text-ink' : 'hidden text-ink-subtle sm:inline'}`}
+            >
+              {name}
+              <span className="sr-only">{done ? ' (listo)' : active ? ' (paso actual)' : ''}</span>
+            </span>
+            {i < steps.length - 1 && (
+              <span aria-hidden className={`h-0.5 flex-1 rounded ${done ? 'bg-turquesa-600' : 'bg-line'}`} />
+            )}
+          </li>
+        )
+      })}
+    </ol>
+  )
+}

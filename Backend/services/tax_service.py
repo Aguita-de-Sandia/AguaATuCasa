@@ -92,7 +92,8 @@ def _period_bounds(period: str, now_ts: float):
     return midnight - timedelta(days=midnight.weekday()), dt
 
 
-def earnings(conn, prov, period: str, now_ts: float) -> dict:
+def earnings(conn, prov, period: str, now_ts: float, upper: float | None = None) -> dict:
+    """`upper`: si se da, ignora pagos posteriores a ese instante (corte de una semana ya cerrada)."""
     start, end = _period_bounds(period, now_ts)
     # Se traen los pedidos desde el inicio del mes de `start` para aplicar el tope mensual
     # y el tramo de ISR con el ingreso acumulado del mes.
@@ -118,6 +119,8 @@ def earnings(conn, prov, period: str, now_ts: float) -> dict:
         paid = r["paid_at"].astimezone(fleet.MX_TZ)
         if paid < month_start:
             continue
+        if upper is not None and paid.timestamp() > upper:
+            break
         water = estimate_water(r["total_price"], r["liters_total"], prov["price_per_1000"])
         tx = taxes_breakdown(r["total_price"], water)
         sub = Decimal(str(tx["subtotal"]))

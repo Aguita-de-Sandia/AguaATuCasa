@@ -81,9 +81,10 @@ export function AcceptContractDialog({ order, onClose, onAccepted, onError }: Pr
           {info?.policy && <CancelPolicyTable policy={info.policy} side="provider" />}
           {info && (
             <p className="rounded-xl bg-ambar-50 px-3 py-2 text-xs text-pendiente">
-              Al firmar, el precio y los litros quedan fijos. Si tú cancelas con el pedido ya pagado, la
-              amonestación se suma a tu corte semanal con la plataforma (línea &quot;Amonestaciones&quot;) y
-              recibes un strike; antes del pago completo no hay costo en dinero, pero el strike sí aplica.
+              Al firmar, el precio y los litros quedan fijos. Si cancelas antes de que el pedido esté pagado
+              completo, es sin costo y sin sanción para nadie. Si cancelas con el pedido ya pagado, la
+              amonestación se suma a tu liquidación semanal con la plataforma (línea &quot;Amonestaciones&quot;) y
+              recibes un strike.
             </p>
           )}
           <label htmlFor={checkId} className="flex items-start gap-2 text-sm font-semibold text-ink">

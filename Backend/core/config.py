@@ -54,3 +54,8 @@ def gemini_model() -> str:
 def admin_token() -> str:
     """Token de soporte para /api/admin/*. Vacío = los endpoints de admin responden 404."""
     return os.environ.get("ADMIN_TOKEN", "").strip()
+
+
+def platform_clabe() -> str:
+    """CLABE de la plataforma para las liquidaciones semanales (vacía = pedir los datos a soporte)."""
+    return os.environ.get("PLATFORM_CLABE", "").strip()

@@ -15,11 +15,12 @@ from core.errors import ApiError
 from core.utils import money, new_invite_code, num
 from repositories.orders_repo import lock_order, touch
 from services import fleet_logic as fleet
-from services import contract_service, reputation_service, weather_service
+from services import contract_service, reputation_service, settlement_service, weather_service
 from services.fleet_service import (SIM_EVIDENCE, active_trips, auto_accept, build_quotes,
                                     build_too_small, capacity_error,
                                     dispatch_due, dispatch_order, effective_tier, is_simulated,
                                     json_field, motion, provider_view)
+from services import tracking_service
 from services.order_view import serialize_order
 
 bp = Blueprint("fleet", __name__)
@@ -168,6 +169,8 @@ def create_direct():
                 raise ApiError(404, "provider_not_found", "No existe esa pipa")
             if exists["capacity_l"] < liters:
                 raise capacity_error(exists, liters)
+            if provider_id in settlement_service.suspended_ids(conn, t):
+                raise ApiError(409, "provider_unavailable", "Esta pipa no está disponible por ahora")
             raise ApiError(409, "provider_unavailable", "La pipa está fuera de horario")
         q = quotes[0]
         total = money(q["total"])
@@ -268,6 +271,9 @@ def tracking(order_id):
         truck = {"lat": pos[0], "lng": pos[1]}
     if phase == "entregada":
         progress, eta = 1.0, 0
+    origin = {"lat": a["lat"], "lng": a["lng"]} if a else None
+    dest_pt = (order["lat"], order["lng"]) if order["lat"] is not None else None
+    metrics = tracking_service.trip_metrics((a["lat"], a["lng"]) if a else None, dest_pt, progress)
     provider = None
     if prov is not None:
         provider = {
@@ -277,7 +283,9 @@ def tracking(order_id):
         }
     return jsonify({
         "order_id": order_id, "status": order["status"], "phase": phase, "provider": provider,
-        "destination": dest, "truck": truck, "route": route,
+        "destination": dest, "origin": origin, "truck": truck, "route": route,
+        "steps": tracking_service.steps(order["status"], phase), **metrics,
+        "contract_signed": order["contract_signed_at"] is not None,
         "dispatched_at": order["dispatched_at"].isoformat() if order["dispatched_at"] else None,
         "trip_s": fleet.TRIP_S, "progress": round(progress, 4), "eta_min": eta,
         "scheduled_at": order["scheduled_at"].isoformat() if order["scheduled_at"] else None,

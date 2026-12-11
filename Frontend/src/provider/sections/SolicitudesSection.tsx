@@ -3,6 +3,7 @@ import { Marker, Popup } from 'react-leaflet'
 import { useApi } from '../../api'
 import { mxn, sendBid, type ProviderOpenRequest } from '../../api/provider'
 import { BidActions } from '../../components/provider/BidActions'
+import { SettlementBanner } from '../../components/provider/SettlementBanner'
 import { FleetMarkers } from '../../components/map/FleetMarkers'
 import { pinIcon } from '../../components/map/icons'
 import { MapBase } from '../../components/map/MapBase'
@@ -64,6 +65,7 @@ export function SolicitudesSection() {
       title="Solicitudes"
       subtitle={`${requests.length} buscando pipa cerca de ti`}
     >
+      <SettlementBanner penalties={me?.penalties} />
       {message && <Notice>{message}</Notice>}
       <div className="grid min-h-0 flex-1 gap-3 @3xl:grid-cols-[minmax(0,1fr)_minmax(20rem,26rem)]">
         <div className="h-56 overflow-hidden rounded-2xl border border-line shadow-2xs @3xl:h-auto">

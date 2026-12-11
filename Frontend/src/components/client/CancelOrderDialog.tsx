@@ -22,9 +22,12 @@ function QuoteSummary({ q }: { q: CancelQuote }) {
   } else if (q.late) {
     headline = `Cancelas gratis: te devolvemos ${mxn(q.refund)}.`
     detail = 'La pipa lleva más de 60 minutos de retraso; la amonestación se carga a la pipa.'
-  } else if (q.counts_toward_block) {
-    headline = paid > 0 ? `Sin costo. Quien ya pagó recibe el 100 % (${mxn(q.refund)}).` : 'Sin costo: aún no habías pagado.'
-    detail = ''
+  } else if (q.phase !== 'sin_contrato' && !q.funded) {
+    headline =
+      paid > 0
+        ? `Sin costo y sin sanción. Quien ya pagó recibe el 100 % (${mxn(q.refund)}).`
+        : 'Sin costo y sin sanción: aún no habían pagado.'
+    detail = 'El viaje se confirma hasta que el pedido está pagado completo; por eso no cuenta como cancelación.'
   } else {
     headline = 'Sin costo: todavía no hay contrato firmado.'
     detail = ''

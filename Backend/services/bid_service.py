@@ -11,7 +11,7 @@ from core.errors import ApiError
 from core.utils import money, new_invite_code, num, split
 from services import contract_service
 from services import fleet_logic as fleet
-from services import weather_service
+from services import settlement_service, weather_service
 from services.fleet_service import (active_trips, auto_accept, build_quotes, capacity_error,
                                     is_excluded,
                                     is_simulated, provider_brief, provider_view, quote_for)
@@ -91,8 +91,9 @@ def _simulated_candidates(conn, order, t):
         (order["liters_total"],),
     ).fetchall()
     out = []
+    suspended = settlement_service.suspended_ids(conn, t)
     for p in rows:
-        if not is_simulated(p) or is_excluded(p, t):
+        if not is_simulated(p) or is_excluded(p, t) or p["id"] in suspended:
             continue
         v = provider_view(p, None, created)
         if v["status"] == "fuera_de_horario":
@@ -278,6 +279,7 @@ def my_bid(conn, order_id, provider_id):
 def place_provider_bid(conn, order, p, total, t) -> dict:
     if order["status"] != "draft":
         raise ApiError(409, "request_taken", "Esta solicitud ya la tomó otra pipa o se canceló")
+    settlement_service.require_not_suspended(conn, p["id"], t)
     if is_excluded(p, t):
         raise ApiError(403, "provider_penalized",
                        "Tu pipa está suspendida de cotizaciones y ofertas por tus strikes")

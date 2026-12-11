@@ -36,7 +36,7 @@ def _db_url():
 def _reset(url):
     with psycopg.connect(url, autocommit=True) as conn:
         conn.execute(
-            "DROP TABLE IF EXISTS cancellations, webhook_events, codi_payments, codi_charges, ratings, negotiation_log, bids, reports, "
+            "DROP TABLE IF EXISTS settlements, cancellations, webhook_events, codi_payments, codi_charges, ratings, negotiation_log, bids, reports, "
             "order_members, orders, providers, households CASCADE"
         )
         for name in ("schema.sql", "seed.sql"):

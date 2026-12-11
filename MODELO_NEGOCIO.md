@@ -19,8 +19,8 @@
 ### Cómo se cobra sin tocar el dinero del cliente
 
 - El pago CoDi va **directo a la CLABE del pipero**: la plataforma no intermedia los fondos.
-- La comisión se acumula y se liquida en un **corte semanal con un QR CoDi** que el pipero paga desde su app. Usamos la misma infraestructura de pey.
-- Si una pipa no paga su corte, baja en el ranking hasta que se ponga al día. No se le retiene dinero.
+- La comisión se acumula y se liquida en una **liquidación semanal** (lunes a domingo, hora de CDMX) que el pipero paga por SPEI o CoDi a la CLABE de la plataforma y reporta con su folio o clave de rastreo; soporte lo verifica. Tiene 7 días para pagar.
+- Si una liquidación pasa su fecha límite sin pagarse, la pipa queda **suspendida por adeudo**: no aparece en cotizaciones ni solicitudes y no puede ofertar ni aceptar pedidos nuevos hasta ponerse al corriente. Los pedidos ya aceptados siguen su curso. Mientras soporte verifica un pago reportado, no se bloquea. No se le retiene dinero.
 - El pipero ve en "Tus ganancias" sus ventas brutas, el IVA, la comisión, el ISR estimado y su neto.
 
 ## Cancelaciones y amonestaciones (sin cuenta concentradora)
@@ -29,13 +29,14 @@ La plataforma no guarda dinero: el hogar paga directo a la pipa y esta solo sale
 
 | Situación | Cancela el cliente | Cancela la pipa |
 |---|---|---|
-| Contrato firmado, pedido sin pago completo | **$0**. Cuenta como cancelación (2 en 30 días = 7 días sin pedir). Quien ya pagó recibe el 100 %. | **$0**, strike en su reputación y reembolso del 100 %. |
-| Pagado, la pipa aún no sale | 10 % (mín. $50), descontado del reembolso; la pipa se lo queda por su tiempo. | Reembolsa el 100 %, strike y 20 % (mín. $150) en su corte semanal. |
-| Pagado, pipa en camino | Cargo de traslado (mín. 25 %), descontado del reembolso; la pipa se lo queda. | Reembolsa el 100 %, strike y 30 % (mín. $250) en su corte semanal. |
+| Contrato firmado, pedido sin pago completo (el viaje aún no se confirma) | **Sin costo y sin sanción para nadie.** No cuenta para el bloqueo. Quien ya pagó recibe el 100 %. | **$0, sin strike** y reembolso del 100 %. |
+| Pagado, la pipa aún no sale | 10 % (mín. $50), descontado del reembolso; la pipa se lo queda por su tiempo. | Reembolsa el 100 %, strike y 20 % (mín. $150) en su liquidación semanal. |
+| Pagado, pipa en camino | Cargo de traslado (mín. 25 %), descontado del reembolso; la pipa se lo queda. | Reembolsa el 100 %, strike y 30 % (mín. $250) en su liquidación semanal. |
 | Pipa tarde más de 60 min | Gratis, 100 % de reembolso. | Amonestación de "en camino" y strike. |
 
 - La amonestación del cliente se descuenta del reembolso (proporcional a lo que pagó cada hogar) y nunca excede lo pagado: no hay deudas por cobrar.
-- La amonestación de la pipa va en el mismo corte semanal con QR CoDi que la comisión, en su propia línea "Amonestaciones". Ese dinero se queda en la plataforma y financia el soporte y la verificación de reportes. Si pasa de 7 días sin pagarse se marca como vencida en el perfil y el dashboard del pipero.
+- Solo las cancelaciones con el pedido ya pagado cuentan para el bloqueo del cliente (2 en 30 días = 7 días sin pedir) y llevan amonestación o strike.
+- La amonestación de la pipa va en su liquidación semanal junto con la comisión, en su propia línea "Amonestaciones". Ese dinero se queda en la plataforma y financia el soporte y la verificación de reportes. Detalle técnico en Backend/API_V5.md.
 
 ## Impuestos (orientativo, no es asesoría fiscal)
 

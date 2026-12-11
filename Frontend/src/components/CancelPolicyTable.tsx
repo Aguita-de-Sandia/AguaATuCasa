@@ -14,30 +14,32 @@ function build(policy: CancelPolicy, side: 'client' | 'provider') {
 
   const clientCancels: Cell[] = [
     {
-      main: 'Sin costo',
-      detail: 'Cuenta como cancelación: con 2 en 30 días, 7 días sin poder pedir. Quien ya pagó recibe el 100 %.',
+      main: 'Sin costo y sin sanción para nadie',
+      detail: 'El viaje aún no está confirmado. No cuenta para el bloqueo. Quien ya pagó recibe el 100 %.',
     },
     {
       main: clientFirm,
-      detail: 'Se descuenta del reembolso y la pipa se la queda por su tiempo. Nunca más de lo pagado.',
+      detail:
+        'Se descuenta del reembolso y la pipa se la queda por su tiempo. Cuenta para el bloqueo: con 2 en 30 días, 7 días sin poder pedir.',
     },
     {
       main: clientRoad,
-      detail: 'Se descuenta del reembolso y la pipa se la queda por el traslado.',
+      detail:
+        'Se descuenta del reembolso y la pipa se la queda por el traslado. Cuenta para el bloqueo: con 2 en 30 días, 7 días sin poder pedir.',
     },
   ]
   const providerCancels: Cell[] = [
     {
-      main: 'Sin costo en dinero',
-      detail: 'Recibe un strike en su reputación. Reembolsa el 100 % de lo ya pagado.',
+      main: 'Sin costo y sin sanción para nadie',
+      detail: 'Sin strike ni amonestación. Reembolsa el 100 % de lo ya pagado, si hubiera algo.',
     },
     {
       main: provFirm,
-      detail: 'Reembolsa el 100 %, suma un strike y paga la amonestación en su corte semanal con la plataforma.',
+      detail: 'Reembolsa el 100 %, suma un strike y paga la amonestación en su liquidación semanal con la plataforma.',
     },
     {
       main: provRoad,
-      detail: 'Reembolsa el 100 %, suma un strike y paga la amonestación en su corte semanal con la plataforma.',
+      detail: 'Reembolsa el 100 %, suma un strike y paga la amonestación en su liquidación semanal con la plataforma.',
     },
   ]
   return side === 'client'
@@ -87,8 +89,8 @@ export function CancelPolicyTable({ policy, side }: { policy: CancelPolicy; side
         </table>
       </div>
       <p className="text-[11px] text-ink-subtle">
-        &quot;Antes de pagar&quot; es mientras falte algún pago: la pipa solo sale con el pedido pagado completo.
-        Si la pipa se retrasa más de 60 minutos, el cliente cancela gratis y la amonestación es para la pipa.
+        &quot;Antes de pagar&quot; es mientras falte algún pago: el viaje se confirma, y la pipa sale, solo con el
+        pedido pagado completo; por eso nadie sufre sanción si se cancela antes. Si la pipa se retrasa más de 60 minutos, el cliente cancela gratis y la amonestación es para la pipa.
       </p>
     </section>
   )

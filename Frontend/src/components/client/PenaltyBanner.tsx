@@ -19,7 +19,7 @@ export function PenaltyBanner() {
         {blocked && (
           <p className="font-bold">
             No puedes crear pedidos hasta el {formatBlockedDate(blocked)}: cancelaste dos pedidos
-            con contrato firmado en 30 días.
+            ya pagados en 30 días.
           </p>
         )}
       </div>

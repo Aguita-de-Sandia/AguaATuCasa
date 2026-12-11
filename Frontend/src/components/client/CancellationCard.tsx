@@ -30,7 +30,7 @@ export function CancellationCard({ order, me }: { order: Order; me?: Member }) {
             <p>
               {c.phase === 'retraso'
                 ? 'Cancelación gratis por el retraso de la pipa.'
-                : 'Sin costo: el pedido aún no estaba pagado por completo.'}{' '}
+                : 'Sin costo y sin sanción: el pedido aún no estaba pagado por completo, así que el viaje no estaba confirmado.'}{' '}
               {c.refund_total > 0 ? (
                 <>
                   Reembolso total: <strong>{mxn(c.refund_total)}</strong>.
@@ -43,10 +43,9 @@ export function CancellationCard({ order, me }: { order: Order; me?: Member }) {
           {!byClient && (
             <p>
               Reembolso del 100 % a los hogares que pagaron: <strong>{mxn(c.refund_total)}</strong>. La pipa
-              recibe un strike
               {c.penalty > 0
-                ? ` y su amonestación de ${mxn(c.penalty)} se suma a su corte semanal con la plataforma; tú no pagas nada.`
-                : '; no hay cobro en dinero porque el pedido aún no estaba pagado por completo.'}
+                ? ` recibe un strike y su amonestación de ${mxn(c.penalty)} se suma a su liquidación semanal con la plataforma; tú no pagas nada.`
+                : ' no recibe sanción: el pedido aún no estaba pagado por completo, así que el viaje no estaba confirmado.'}
             </p>
           )}
         </div>

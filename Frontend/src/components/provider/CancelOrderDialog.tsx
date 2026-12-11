@@ -79,7 +79,7 @@ export function CancelOrderDialog({ order, onClose, onCancelled, onError }: Prop
                   ? 'Este pedido ya no se puede cancelar'
                   : quote.penalty > 0
                     ? `Amonestación: ${mxn(quote.penalty)}`
-                    : 'Sin amonestación en dinero'}
+                    : 'Sin costo y sin sanción'}
               </p>
               <p>{quote.explanation}</p>
               {quote.allowed && (
@@ -91,18 +91,23 @@ export function CancelOrderDialog({ order, onClose, onCancelled, onError }: Prop
                   )}
                   {quote.penalty > 0 ? (
                     <p>
-                      La amonestación de <strong>{mxn(quote.penalty)}</strong> se suma a tu corte semanal con la
+                      La amonestación de <strong>{mxn(quote.penalty)}</strong> se suma a tu liquidación semanal con la
                       plataforma, en la línea &quot;Amonestaciones&quot;. No se la quedan los clientes: financia el
-                      soporte y la verificación de reportes. Si pasan 7 días sin pagarla, dejas de recibir
-                      solicitudes nuevas.
+                      soporte y la verificación de reportes. Si tu liquidación vence sin pagarse, quedas suspendida
+                      por adeudo y dejas de recibir solicitudes nuevas.
                     </p>
                   ) : (
-                    <p>El pedido aún no está pagado por completo, por eso no hay cobro en dinero.</p>
+                    <p>
+                      El pedido aún no está pagado por completo: el viaje no estaba confirmado, así que nadie
+                      sufre sanción.
+                    </p>
                   )}
-                  <p className="font-bold text-error">
-                    Cancelar suma un strike a tu cuenta. Con varios strikes tu pipa entra en observación y deja de
-                    aparecer en cotizaciones.
-                  </p>
+                  {quote.strike && (
+                    <p className="font-bold text-error">
+                      Cancelar suma un strike a tu cuenta. Con varios strikes tu pipa entra en observación y deja de
+                      aparecer en cotizaciones.
+                    </p>
+                  )}
                 </>
               )}
             </div>

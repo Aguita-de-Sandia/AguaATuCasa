@@ -10,7 +10,7 @@ from decimal import Decimal
 from core.errors import ApiError
 from core.utils import money, num, split
 from services import fleet_logic as fleet
-from services import tax_service, weather_service
+from services import settlement_service, tax_service, weather_service
 
 
 # Evidencia que dejan las pipas simuladas al llegar (dibujo de una pipa).
@@ -200,11 +200,12 @@ def build_quotes(conn, liters, lat, lng, t, only_provider=None, weather=None) ->
         "SELECT * FROM providers WHERE active AND capacity_l >= %s ORDER BY id", (liters,)
     ).fetchall()
     trips = active_trips(conn)
+    suspended = settlement_service.suspended_ids(conn, t)   # adeudo vencido con la plataforma
     out = []
     for p in providers:
         if only_provider is not None and p["id"] != only_provider:
             continue
-        if is_excluded(p, t):
+        if is_excluded(p, t) or p["id"] in suspended:
             continue
         v = provider_view(p, trips.get(p["id"]), t)
         if v["status"] == "fuera_de_horario":
@@ -226,9 +227,10 @@ def build_too_small(conn, liters, lat, lng, t, weather=None) -> list:
         (liters,),
     ).fetchall()
     trips = active_trips(conn)
+    suspended = settlement_service.suspended_ids(conn, t)
     out = []
     for p in providers:
-        if is_excluded(p, t):
+        if is_excluded(p, t) or p["id"] in suspended:
             continue
         v = provider_view(p, trips.get(p["id"]), t)
         if v["status"] == "fuera_de_horario":

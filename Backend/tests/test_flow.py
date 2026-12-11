@@ -158,6 +158,7 @@ def test_cancel_refunds_confirmed_payments(client):
     assert o["members"][0]["payment_status"] == "refunded"
     # contrato firmado, pedido sin pago completo (solo pagó Lupita): sin amonestación, reembolso del 100 %
     assert body["cancellation"]["phase"] == "firmado" and body["cancellation"]["penalty"] == 0
+    assert body["cancellation"]["counts_toward_block"] is False
     assert o["members"][0]["refund_due"] == 475 and o["members"][0]["refund_status"] == "pendiente"
     s = client.get(f"/api/orders/{oid}/settlement", headers=LUPITA).get_json()
     assert s["households"][0]["refunded"] == 475

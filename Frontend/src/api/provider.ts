@@ -138,6 +138,42 @@ export const sendBid = (request: Request, id: number, total?: number) =>
     body: total === undefined ? {} : { total },
   })
 
+// ---------------------------------------------------------------- API v5: liquidación semanal
+
+export type SettlementStatus = 'pendiente' | 'reportada' | 'pagada' | 'condonada'
+
+export interface Settlement {
+  id: number
+  period_start: string
+  period_end: string
+  commission: number
+  commission_iva: number
+  penalties: number
+  total: number
+  status: SettlementStatus
+  due_at: string
+  overdue: boolean
+  days_left: number | null
+  reported_at: string | null
+  reference: string | null
+  paid_at: string | null
+}
+
+export interface SettlementsResponse {
+  settlements: Settlement[]
+  payment: { clabe: string | null; support_email: string; instructions: string }
+  suspended: boolean
+  suspension: { overdue_total: number; since: string; message: string } | null
+  pending_total: number
+  overdue_total: number
+  next_due_at: string | null
+}
+
+export const getSettlements = (request: Request) => request<SettlementsResponse>('/api/provider/settlements')
+
+export const reportSettlement = (request: Request, id: number, reference: string) =>
+  request<Settlement>(`/api/provider/settlements/${id}/report`, { method: 'POST', body: { reference } })
+
 export const mxn = (n: number) =>
   `$${n.toLocaleString('es-MX', { minimumFractionDigits: 0, maximumFractionDigits: 2 })}`
 

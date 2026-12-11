@@ -21,7 +21,7 @@ from core.db import get_conn
 from core.errors import ApiError
 from core.utils import money, num, split
 from repositories.orders_repo import lock_order, touch
-from services import bid_service, contract_service
+from services import bid_service, contract_service, settlement_service
 from services import fleet_logic as fleet
 from services.fleet_service import (active_trips, capacity_error, maybe_dispatch, provider_view,
                                     quote_for)
@@ -72,6 +72,10 @@ def open_requests():
     with get_conn() as conn:
         p = conn.execute("SELECT * FROM providers WHERE id = %s", (g.provider["id"],)).fetchone()
         view = provider_view(p, active_trips(conn).get(p["id"]), t)
+        susp = settlement_service.suspension(conn, p["id"], t)
+        if susp:   # suspendida por adeudo: no ve solicitudes nuevas hasta ponerse al corriente
+            return jsonify({"server_time": t, "me": {"lat": view["lat"], "lng": view["lng"]},
+                            "requests": [], "suspended": True, "suspension": susp})
         # Perfil doble: la pipa no ve los pedidos de su propio hogar (no se atiende a sí misma).
         rows = conn.execute(
             OPEN_SQL + """ AND NOT EXISTS (SELECT 1 FROM order_members m
@@ -83,7 +87,7 @@ def open_requests():
     items = [i for i in items if i["distance_km"] <= MAX_KM]
     items.sort(key=lambda i: i["distance_km"])
     return jsonify({"server_time": t, "me": {"lat": view["lat"], "lng": view["lng"]},
-                    "requests": items})
+                    "requests": items, "suspended": False, "suspension": None})
 
 
 @bp.post("/api/provider/requests/<int:order_id>/offer")
@@ -102,6 +106,7 @@ def offer(order_id):
                         (order_id, g.household["id"])).fetchone():
             raise ApiError(403, "own_order", "No puedes ofertar en un pedido de tu propio hogar")
         p = conn.execute("SELECT * FROM providers WHERE id = %s", (g.provider["id"],)).fetchone()
+        settlement_service.require_not_suspended(conn, p["id"], t)
         if order["mode"] == "bid":
             # Oferta propia: la pipa puja (accept / counter) y el cliente elige; no toma la orden.
             total = None

@@ -11,7 +11,7 @@ from core.auth import require_client, require_provider
 from core.db import get_conn
 from core.errors import ApiError
 from repositories.orders_repo import get_my_member, lock_order, touch
-from services import contract_service, payment_service
+from services import contract_service, payment_service, settlement_service
 from services import fleet_logic as fleet
 from services.fleet_service import is_simulated
 from services.order_service import maybe_mark_accepted
@@ -112,6 +112,7 @@ def provider_accept(order_id):
         # Idempotente: si ya firmó esta versión (p. ej. pipa simulada), no es error.
         if order["provider_accepted_version"] == version and order["version"] == version:
             return jsonify(serialize_order(conn, order_id, None))
+        settlement_service.require_not_suspended(conn, g.provider["id"], fleet.now())
         if not is_simulated(g.provider):   # las pipas demo aceptan solas, sin contrato explícito
             _require_contract_acceptance(body)
         if order["status"] != "offered":

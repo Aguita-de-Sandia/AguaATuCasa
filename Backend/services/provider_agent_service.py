@@ -100,7 +100,9 @@ def build_context(conn, p, household: dict, now: float | None = None) -> dict:
             "cantidad": len(near), "mas_cercana_km": round(near[0][0], 1) if near else None,
             "litros_totales": sum(o["liters_total"] for _, o in near)},
         "pedidos_activos": {"activos": active["n"], "con_contrato_firmado": active["signed"]},
-        "amonestaciones": {"pendientes": pen["pending_count"], "total_pendiente": pen["pending_total"]},
+        "amonestaciones": {"pendientes": pen["pending_count"], "total_pendiente": pen["pending_total"],
+                           "total_vencido": pen["overdue_total"], "suspendida": pen["suspended"],
+                           "proximo_vencimiento": pen["next_due_at"]},
     }
 
 
@@ -173,14 +175,21 @@ def rule_reply(intent: str, ctx: dict) -> str:
         return (f"{s} Tienes {act['activos']} pedido(s) activo(s), {act['con_contrato_firmado']} con contrato "
                 "firmado. Revisa Solicitudes para ofertar.")
     if intent == "cancelacion":
-        pend = (f"Tienes {pen['pendientes']} amonestación(es) pendiente(s) por {_fmt(pen['total_pendiente'])}."
+        pend = (f"Tienes {pen['pendientes']} pago(s) pendiente(s) con la plataforma (liquidación semanal y "
+                f"amonestaciones) por {_fmt(pen['total_pendiente'])}."
                 if pen["pendientes"] else "No tienes amonestaciones pendientes.")
-        return ("Antes de firmar el contrato puedes rechazar sin costo. Ya firmado pero con el pedido sin pago "
-                "completo, cancelar no cuesta dinero, pero suma un strike y reembolsas lo pagado. Con el pedido "
-                "pagado, cancelar te cuesta 20 % del total (mínimo $150) si aún no sales, o 30 % (mínimo $250) "
-                "si vas en camino, más el reembolso del 100 % y un strike; esa amonestación se suma a tu corte "
-                "semanal con la plataforma. Si llegas 60 minutos tarde, el cliente cancela gratis "
-                f"y la amonestación es tuya. {pend}")
+        liq = ""
+        if pen["suspendida"]:
+            liq = (f" Tu pipa está suspendida por adeudo: debes {_fmt(pen['total_vencido'])} de tu liquidación semanal; "
+                   "págala y repórtala en Cuenta para volver a recibir solicitudes.")
+        elif pen["proximo_vencimiento"]:
+            liq = f" Tu próxima liquidación vence el {pen['proximo_vencimiento'][:10]}."
+        return ("Antes del pago completo el viaje no está confirmado: si cancelas (o rechazas) sin que el pedido "
+                "esté pagado, es sin costo y sin strike para ti, y reembolsas lo que ya se hubiera pagado. Con el "
+                "pedido pagado, cancelar te cuesta 20 % del total (mínimo $150) si aún no sales, o 30 % "
+                "(mínimo $250) si vas en camino, más el reembolso del 100 % y un strike; esa amonestación se "
+                "suma a tu liquidación semanal con la plataforma. Si llegas 60 minutos tarde, el cliente "
+                f"cancela gratis y la amonestación es tuya. {pend}{liq}")
     return ("Hola, soy tu agente. Te ayudo con tu precio y tarifa, el clima, impuestos, comisión y ganancias, "
             f"tu reputación, las solicitudes cercanas y las cancelaciones. Hoy llevas {_fmt(ea['gross'])} "
             f"brutos esta semana y hay {sol['cantidad']} solicitud(es) cerca. ¿Qué quieres revisar?")

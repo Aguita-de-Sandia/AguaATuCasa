@@ -1,6 +1,6 @@
 """Política de amonestaciones sin cuenta concentradora (API_V3.md §2.1).
 
-A) contrato firmado y pedido sin pago completo: $0; cuenta para el bloqueo (cliente) o strike (pipa).
+A) contrato firmado y pedido sin pago completo: $0, sin strike y sin contar para el bloqueo (cualquier lado).
 B) pedido pagado completo: cliente -> la amonestación sale del reembolso; pipa -> reembolso total y
    la amonestación va a su corte semanal.
 """
@@ -8,7 +8,7 @@ B) pedido pagado completo: cliente -> la amonestación sale del reembolso; pipa 
 import pytest
 
 from test_flow import _setup_roles
-from test_v3 import (ARIANA, BETO, LUPITA, DAY, _cancel, _funded, _pct, _signed, _sql, clock)  # noqa: F401
+from test_v3 import (ARIANA, BETO, LUPITA, DAY, _beto_id, _cancel, _funded, _pct, _signed, _sql, clock)  # noqa: F401
 
 
 def _group_signed(client, liters_b=1500):
@@ -41,21 +41,31 @@ def _pay(client, oid, headers, key):
 
 
 # ------------------------------------------------------------ A) firmado, sin pago completo
-def test_a_client_cancel_unpaid_is_free_counts_and_second_blocks(client, clock):
-    first = _signed(client, clock)
-    q = client.get(f"/api/orders/{first['id']}/contract", headers=LUPITA).get_json()["cancel_quote"]["client"]
-    assert q["penalty"] == 0 and q["collected_via"] == "none" and q["kept_by"] is None
-    assert q["counts_toward_block"] and q["cancel_count"] == 1 and q["block_limit"] == 2
-    assert "1 de 2" in q["explanation"] and "Sin costo" in q["explanation"]
-    c = _cancel(client, first["id"])["cancellation"]
-    assert c["penalty"] == 0 and c["penalty_status"] == "condonada" and c["counts_toward_block"] is True
+def test_a_client_cancel_unpaid_is_free_and_never_counts_or_blocks(client, clock):
+    for _ in range(3):
+        o = _signed(client, clock)
+        q = client.get(f"/api/orders/{o['id']}/contract", headers=LUPITA).get_json()["cancel_quote"]["client"]
+        assert q["penalty"] == 0 and q["collected_via"] == "none" and q["kept_by"] is None
+        assert q["counts_toward_block"] is False and q["cancel_count"] == 0
+        assert "Sin costo y sin sanción" in q["explanation"]
+        c = _cancel(client, o["id"])["cancellation"]
+        assert c["penalty"] == 0 and c["penalty_status"] == "condonada" and c["counts_toward_block"] is False
     me = client.get("/api/me", headers=LUPITA).get_json()["penalties"]
     assert me["pending_count"] == 0 and me["blocked_until"] is None
+    assert _sql("SELECT bool_or(after_payment) FROM cancellations")[0][0] is False
+    r = client.post("/api/orders/direct", json={"provider_id": _beto_id(client), "liters": 1000,
+                                                "lat": 19.35, "lng": -99.08}, headers=LUPITA)
+    assert r.status_code == 201
 
-    second = _signed(client, clock)
-    q = client.get(f"/api/orders/{second['id']}/contract", headers=LUPITA).get_json()["cancel_quote"]["client"]
-    assert q["cancel_count"] == 2 and "2 de 2" in q["explanation"]
-    _cancel(client, second["id"])
+
+def test_a_client_two_paid_cancellations_block(client, clock):
+    for _ in range(2):
+        j = _funded(client, clock, hours=3)
+        q = client.get(f"/api/orders/{j['id']}/contract", headers=LUPITA).get_json()["cancel_quote"]["client"]
+        assert q["counts_toward_block"] is True
+        c = _cancel(client, j["id"])["cancellation"]
+        assert c["counts_toward_block"] is True and c["penalty_status"] == "aplicada"
+        clock.t += 60
     assert client.get("/api/me", headers=LUPITA).get_json()["penalties"]["blocked_until"]
     r = client.post("/api/orders/direct", json={"provider_id": 1, "liters": 1000, "lat": 19.35, "lng": -99.08},
                     headers=LUPITA)
@@ -76,17 +86,19 @@ def test_a_client_cancel_partially_paid_refunds_everything(client, clock):
     assert _sql("SELECT penalty_status FROM cancellations")[0][0] == "condonada"
 
 
-def test_a_provider_cancel_unpaid_zero_money_strike_full_refund(client, clock):
+def test_a_provider_cancel_unpaid_zero_money_no_strike_full_refund(client, clock):
     o = _group_signed(client)
     _pay(client, o["id"], ARIANA, "a2")
     q = client.get(f"/api/orders/{o['id']}/contract", headers=BETO).get_json()["cancel_quote"]["provider"]
-    assert q["penalty"] == 0 and q["strike"] is True and q["collected_via"] == "none"
+    assert q["penalty"] == 0 and q["strike"] is False and q["collected_via"] == "none"
+    assert "Sin costo y sin sanción" in q["explanation"]
     r = client.post(f"/api/provider/orders/{o['id']}/cancel", json={"reason": "No puedo salir hoy"}, headers=BETO)
     assert r.status_code == 200, r.get_json()
     c = r.get_json()["cancellation"]
     assert c["penalty"] == 0 and c["penalty_status"] == "condonada" and c["refund_total"] > 0
     assert sum(m["refund_due"] or 0 for m in r.get_json()["order"]["members"]) == pytest.approx(c["refund_total"])
-    assert _sql("SELECT strikes FROM providers WHERE clerk_user_id = 'demo_beto'")[0][0] == 1
+    assert _sql("SELECT strikes FROM providers WHERE clerk_user_id = 'demo_beto'")[0][0] == 0
+    assert client.get("/api/provider/reputation", headers=BETO).get_json()["penalized"] is False
     # sin amonestación pendiente ni en el corte
     assert client.get("/api/me", headers=BETO).get_json()["penalties"]["pending_count"] == 0
     assert client.get("/api/provider/earnings?period=week", headers=BETO).get_json()["penalties"] == 0
@@ -149,14 +161,19 @@ def test_b_provider_cancel_funded_full_refund_penalty_in_weekly_settlement(clien
         e["subtotal"] - e["commission"] - e["commission_iva"] - e["isr_estimate"] - pen, abs=0.02)
 
 
-def test_b_provider_penalty_overdue_after_7_days_is_exposed(client, clock):
+def test_b_provider_penalty_goes_into_a_settlement_and_overdue_is_exposed(client, clock):
     j = _funded(client, clock, hours=3)
     client.post(f"/api/provider/orders/{j['id']}/cancel", json={"reason": "Se descompuso la pipa"}, headers=BETO)
     me = client.get("/api/me", headers=BETO).get_json()["penalties"]
-    assert me["pending_count"] == 1 and me["overdue_count"] == 0
-    clock.t += 8 * DAY
+    assert me["pending_count"] == 1 and me["overdue_count"] == 0 and me["suspended"] is False
+    clock.t += 8 * DAY       # la semana cerró: la amonestación quedó en la liquidación
+    me = client.get("/api/me", headers=BETO).get_json()["penalties"]
+    assert me["pending_count"] == 1 and me["pending_total"] > 0 and me["overdue_count"] == 0
+    assert me["next_due_at"] and me["suspended"] is False
+    clock.t += 8 * DAY       # vencida sin pagar
     me = client.get("/api/me", headers=BETO).get_json()["penalties"]
     assert me["overdue_count"] == 1 and me["overdue_total"] == me["pending_total"] > 0
+    assert me["suspended"] is True
 
 
 def test_late_cancel_by_client_is_still_free_and_does_not_count(client, clock):

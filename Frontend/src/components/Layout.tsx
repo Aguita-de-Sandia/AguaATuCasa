@@ -1,103 +1,94 @@
 import { Show, UserButton } from '@clerk/react'
-import { MapPin, PlusCircle, Users } from 'lucide-react'
+import { Bot, ClipboardList, MapPin, type LucideIcon } from 'lucide-react'
 import { Link, NavLink, Outlet, useLocation } from 'react-router-dom'
 import { useAppAuth } from '../context/authState'
 import { Logo } from './Logo'
 import { SideSwitcher } from './SideSwitcher'
 
-const NAV_ITEMS = [
-  { to: '/pedir', label: 'Pedir pipa', icon: MapPin },
-  { to: '/pedido/nuevo', label: 'Pedido con el agente', icon: PlusCircle },
-  { to: '/mis-pedidos', label: 'Mis pedidos', icon: Users },
+const NAV_ITEMS: { to: string; label: string; short: string; icon: LucideIcon }[] = [
+  { to: '/pedir', label: 'Pedir pipa', short: 'Pedir', icon: MapPin },
+  { to: '/mis-pedidos', label: 'Mis pedidos', short: 'Pedidos', icon: ClipboardList },
+  { to: '/pedido/nuevo', label: 'Pedido con el agente', short: 'Agente', icon: Bot },
 ]
 
-/** Layout del CLIENTE. El pipero tiene su propio shell en src/provider. */
+/**
+ * Shell del CLIENTE: cabecera compacta, navegación lateral (escritorio) o inferior
+ * (móvil). La ventana no scrollea: cada pantalla lo hace dentro de su panel.
+ * El pipero tiene su propio shell en src/provider.
+ */
 export function Layout() {
   const { user } = useAppAuth()
   const { pathname } = useLocation()
-  // Pantallas de mapa: ocupan toda la ventana, sin scroll ni márgenes.
-  const fullBleed = pathname.startsWith('/pedir')
+  // Pantalla de mapa: ocupa todo el panel, sin márgenes ni scroll propio.
+  const fullBleed = pathname === '/pedir'
 
   if (!user) return null
 
   return (
-    <div
-      className={
-        fullBleed
-          ? 'flex h-dvh min-h-0 flex-col overflow-hidden bg-surface'
-          : 'min-h-screen bg-surface pb-16 md:pb-8 lg:flex lg:h-dvh lg:min-h-0 lg:flex-col lg:overflow-hidden lg:pb-0'
-      }
-    >
-      <header className="sticky top-0 z-30 border-b border-line bg-surface-raised/95 backdrop-blur">
-        <div className="mx-auto flex max-w-5xl items-center justify-between gap-2 px-4 py-3">
-          <div className="flex items-center gap-2">
-            <Logo size={32} decorative />
-            <span className="titulo-md text-ink">
-              Agua en tu Casa
-            </span>
-          </div>
-
-          <div className="flex items-center gap-2">
-            <Show when="signed-in">
-              <UserButton />
-            </Show>
-            <Show when="signed-out">
-              <Link
-                to="/login"
-                className="rounded-lg border border-line bg-surface-raised px-2.5 py-1.5 text-xs font-medium text-ink-muted hover:bg-surface"
-              >
-                Iniciar sesión
-              </Link>
-              <Link
-                to="/login?modo=registro"
-                className="rounded-lg bg-turquesa-600 px-2.5 py-1.5 text-xs font-bold text-white hover:bg-turquesa-700"
-              >
-                Crear cuenta
-              </Link>
-            </Show>
-          </div>
-        </div>
-
-        {/* Navegación principal */}
-        <div className="border-t border-line bg-surface/80 px-4 py-2">
-          <div className="mx-auto flex max-w-5xl flex-wrap items-center justify-between gap-2">
-            <nav className="flex flex-wrap items-center gap-1.5">
-              {NAV_ITEMS.map((item) => {
-                const Icon = item.icon
-                return (
-                  <NavLink
-                    key={item.to}
-                    to={item.to}
-                    className={({ isActive }) =>
-                      `inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-bold transition ${
-                        isActive
-                          ? 'bg-turquesa-600 text-white'
-                          : 'bg-surface-raised text-ink-muted ring-1 ring-line hover:bg-surface-sunken'
-                      }`
-                    }
-                  >
-                    <Icon className="h-3.5 w-3.5" />
-                    {item.label}
-                  </NavLink>
-                )
-              })}
-            </nav>
-
-            <SideSwitcher />
-          </div>
+    <div className="grid h-dvh grid-cols-1 grid-rows-[auto_minmax(0,1fr)_auto] overflow-hidden bg-surface md:grid-cols-[13rem_minmax(0,1fr)] md:grid-rows-[auto_minmax(0,1fr)]">
+      <header className="col-span-full flex items-center justify-between gap-2 border-b border-line bg-surface-raised px-4 py-2">
+        <Link to="/mis-pedidos" className="flex items-center gap-2" aria-label="Agua en tu Casa, ir a mis pedidos">
+          <Logo size={30} decorative />
+          <span className="titulo-md text-ink">Agua en tu Casa</span>
+        </Link>
+        <div className="flex items-center gap-2">
+          <Show when="signed-in">
+            <SideSwitcher compact />
+            <UserButton />
+          </Show>
+          <Show when="signed-out">
+            <Link
+              to="/login"
+              className="rounded-lg border border-line bg-surface-raised px-2.5 py-1.5 text-xs font-medium text-ink-muted hover:bg-surface"
+            >
+              Iniciar sesión
+            </Link>
+            <Link
+              to="/login?modo=registro"
+              className="rounded-lg bg-turquesa-600 px-2.5 py-1.5 text-xs font-bold text-white hover:bg-turquesa-700"
+            >
+              Crear cuenta
+            </Link>
+          </Show>
         </div>
       </header>
 
-      <main
-        className={
-          fullBleed
-            ? 'min-h-0 w-full flex-1'
-            : 'mx-auto w-full max-w-6xl px-4 pt-4 lg:min-h-0 lg:flex-1 lg:overflow-y-auto lg:pb-4'
-        }
+      <nav
+        aria-label="Secciones"
+        className="row-start-3 border-t border-line bg-surface-raised pb-[env(safe-area-inset-bottom)] md:row-start-2 md:border-r md:border-t-0 md:pb-0"
       >
-        <Outlet />
-      </main>
+        <ul className="grid grid-cols-3 md:grid-cols-1 md:gap-1 md:p-2">
+          {NAV_ITEMS.map(({ to, label, short, icon: Icon }) => (
+            <li key={to}>
+              <NavLink
+                to={to}
+                end
+                className={({ isActive }) =>
+                  `flex flex-col items-center gap-0.5 px-1 py-2 text-[11px] font-bold md:flex-row md:gap-2.5 md:rounded-xl md:px-3 md:py-2.5 md:text-sm ${
+                    isActive
+                      ? 'text-turquesa-700 md:bg-turquesa-100'
+                      : 'text-ink-muted hover:text-ink md:hover:bg-surface-sunken'
+                  }`
+                }
+              >
+                <Icon className="h-5 w-5" aria-hidden />
+                <span className="md:hidden">{short}</span>
+                <span className="hidden md:inline">{label}</span>
+              </NavLink>
+            </li>
+          ))}
+        </ul>
+      </nav>
 
+      <main className={fullBleed ? 'min-h-0' : 'min-h-0 overflow-y-auto'}>
+        {fullBleed ? (
+          <Outlet />
+        ) : (
+          <div className="mx-auto w-full max-w-5xl px-4 py-4 md:py-6">
+            <Outlet />
+          </div>
+        )}
+      </main>
     </div>
   )
 }

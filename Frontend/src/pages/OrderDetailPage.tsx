@@ -1,18 +1,25 @@
 import {
   AlertTriangle,
+  ArrowLeft,
+  Ban,
   Bot,
   Check,
-  Ban,
   CheckCircle2,
   Copy,
   FileText,
+  Hourglass,
   Link2,
+  MapPin,
+  PackageCheck,
   Receipt,
   Search,
   ShieldAlert,
+  Truck,
+  Users,
+  Wallet,
 } from 'lucide-react'
-import { useEffect, useState } from 'react'
-import { useParams } from 'react-router-dom'
+import { useEffect, useState, type ReactNode } from 'react'
+import { Link, useParams } from 'react-router-dom'
 import { ApiError, useApi } from '../api'
 import { OfertaCard } from '../components/OfertaCard'
 import { RatingCard } from '../components/RatingCard'
@@ -24,10 +31,14 @@ import { BidsPanel } from '../components/client/BidsPanel'
 import { MyLitersCard } from '../components/client/MyLitersCard'
 import { CancelOrderDialog } from '../components/client/CancelOrderDialog'
 import { CancellationCard } from '../components/client/CancellationCard'
+import { Collapsible } from '../components/client/Collapsible'
 import { ContractDialog } from '../components/client/ContractDialog'
+import { OrderTimeline, type TimelineStep } from '../components/client/OrderTimeline'
 import { ReportCard } from '../components/client/ReportCard'
 import { useAppAuth } from '../context/authState'
 import { useOrder } from '../hooks/useOrder'
+import { useTracking } from '../hooks/useTracking'
+import { mxn } from '../lib/format'
 import type { Order, Settlement } from '../types'
 
 const STATUS_LABEL: Record<Order['status'], string> = {
@@ -37,11 +48,46 @@ const STATUS_LABEL: Record<Order['status'], string> = {
   no_offer: 'Sin oferta válida',
   offer_ready: 'Oferta lista',
   funding: 'Fondeando',
-  funded: 'Fondeado',
+  funded: 'Pagado',
   delivering: 'En entrega',
   completed: 'Completado',
   disputed: 'Con reporte',
   cancelled: 'Cancelado',
+}
+
+const PRIMARY_BTN =
+  'inline-flex w-full items-center justify-center gap-2 rounded-xl bg-turquesa-600 px-4 py-3 text-sm font-bold text-white shadow-2xs hover:bg-turquesa-700 active:bg-turquesa-800 disabled:opacity-50 sm:w-auto'
+
+/** Tarjeta de "lo que pasa ahora y lo que tienes que hacer". */
+function NowCard({
+  icon,
+  title,
+  tone = 'info',
+  children,
+}: {
+  icon: ReactNode
+  title: string
+  tone?: 'info' | 'action' | 'ok' | 'warn'
+  children?: ReactNode
+}) {
+  const ring =
+    tone === 'action'
+      ? 'border-turquesa-600 bg-turquesa-100/50 ring-2 ring-turquesa-600/20'
+      : tone === 'ok'
+        ? 'border-aceptado/40 bg-aceptado/10'
+        : tone === 'warn'
+          ? 'border-ambar-500/50 bg-ambar-50'
+          : 'border-line bg-surface-raised'
+  return (
+    <section aria-live="polite" className={`rounded-2xl border p-4 ${ring}`}>
+      <p className="etiqueta text-ink-subtle">{tone === 'action' ? 'Te toca a ti' : 'Ahora'}</p>
+      <div className="mt-1 flex items-start gap-2.5">
+        <span className="mt-0.5 shrink-0 text-turquesa-700">{icon}</span>
+        <h2 className="titulo-lg text-ink">{title}</h2>
+      </div>
+      {children && <div className="mt-3 space-y-3 text-sm text-ink-muted">{children}</div>}
+    </section>
+  )
 }
 
 export function OrderDetailPage() {
@@ -58,7 +104,6 @@ export function OrderDetailPage() {
   const [contractDialog, setContractDialog] = useState<'accept' | 'view' | null>(null)
   const [cancelOpen, setCancelOpen] = useState(false)
 
-  // Pago idempotente: se genera crypto.randomUUID() UNA sola vez por (pedido, versión)
   // Entrega / Reporte de problema
   const [showIssueForm, setShowIssueForm] = useState(false)
   const [receivedLitersInput, setReceivedLitersInput] = useState<number | null>(null)
@@ -78,6 +123,11 @@ export function OrderDetailPage() {
   const contractSigned = Boolean(order?.contract_signed)
   const isCancelled = order?.status === 'cancelled'
   const biddingOpen = Boolean(isBid && order && order.status === 'confirmed')
+
+  // Seguimiento de la pipa: solo con el pedido ya pagado (consulta cada 5 s).
+  const paidStatus = Boolean(order && ['funded', 'delivering', 'completed', 'disputed'].includes(order.status))
+  const live = useTracking(order?.id, paidStatus, 5000)
+  const phase = live.tracking?.phase
 
   // Si nadie toma el pedido en 2 minutos se sugiere subir el máximo.
   const WAIT_MS = 2 * 60 * 1000
@@ -270,11 +320,294 @@ export function OrderDetailPage() {
     allMembersAccepted &&
     Boolean(myMember) &&
     myMember!.payment_status !== 'confirmed'
+  const iAccepted = Boolean(myMember?.accepted && myMember.accepted_version === order.offer?.version)
+  const iPaid = myMember?.payment_status === 'confirmed'
+  const deliveryOpen = order.status === 'funded' || order.status === 'delivering'
+  const pendingConfirm = Boolean(myMember && myMember.buyer_confirmed === null && deliveryOpen)
+  const arrived =
+    phase === 'llego' || phase === 'entregada' || order.status === 'delivering' || order.status === 'completed'
+  const finished = order.status === 'completed' || order.status === 'disputed'
+
+  // Línea de tiempo: Contrato firmado → Pagado → En camino → Llegó → Entregado
+  const steps: TimelineStep[] = [
+    { key: 'contrato', label: 'Contrato firmado', reached: contractSigned },
+    { key: 'pagado', label: 'Pagado', reached: paidStatus },
+    {
+      key: 'camino',
+      label: 'En camino',
+      reached: phase === 'en_camino' || phase === 'llego' || phase === 'entregada' || order.status === 'delivering' || finished,
+    },
+    { key: 'llego', label: 'Llegó', reached: arrived },
+    { key: 'entregado', label: 'Entregado', reached: finished },
+  ]
+
+  // ---------------------------------------------------------------- qué sigue (hero)
+  let now: ReactNode = null
+  if (isCancelled) {
+    now = <CancellationCard order={order} me={myMember} />
+  } else if (finished) {
+    now = (
+      <NowCard
+        tone={order.status === 'completed' ? 'ok' : 'warn'}
+        icon={<PackageCheck className="h-6 w-6" aria-hidden />}
+        title={order.status === 'completed' ? 'Entrega completada' : 'Entrega con reporte'}
+      >
+        <p>
+          {order.status === 'completed'
+            ? 'Todos los hogares confirmaron. Tu pago ya se liberó a la pipa.'
+            : 'Un hogar reportó un problema: lo controvertido queda retenido bajo revisión.'}
+        </p>
+      </NowCard>
+    )
+  } else if (deliveryOpen && pendingConfirm && arrived) {
+    now = (
+      <NowCard
+        tone="action"
+        icon={<PackageCheck className="h-6 w-6" aria-hidden />}
+        title={phase === 'llego' ? 'La pipa llegó: confirma tu agua' : 'Confirma que recibiste tu agua'}
+      >
+        <p>
+          Acordados: <strong className="text-ink">{myMember!.liters.toLocaleString('es-MX')} L</strong>
+          {myMember!.driver_delivered_liters !== null &&
+            ` · El repartidor registró ${myMember!.driver_delivered_liters.toLocaleString('es-MX')} L`}
+          . Al confirmar se libera tu pago a la pipa.
+        </p>
+        {myMember!.driver_photo_url && (
+          <img
+            src={myMember!.driver_photo_url}
+            alt="Evidencia de entrega subida por el repartidor"
+            className="max-h-40 rounded-xl border border-line object-cover"
+          />
+        )}
+        <div className="flex flex-col gap-2 sm:flex-row">
+          <button
+            type="button"
+            disabled={confirmingDelivery}
+            onClick={() => void handleConfirmDelivery(true)}
+            className="inline-flex flex-1 items-center justify-center gap-2 rounded-xl bg-aceptado px-5 py-4 text-base font-extrabold text-white shadow-2xs hover:bg-aceptado/90 disabled:opacity-50"
+          >
+            <CheckCircle2 className="h-5 w-5" aria-hidden />
+            Recibí bien ({myMember!.liters.toLocaleString('es-MX')} L)
+          </button>
+          <button
+            type="button"
+            aria-expanded={showIssueForm}
+            onClick={() => setShowIssueForm((v) => !v)}
+            className="inline-flex items-center justify-center gap-2 rounded-xl border border-error/30 bg-surface-raised px-4 py-4 text-sm font-bold text-error hover:bg-error/10"
+          >
+            <AlertTriangle className="h-4 w-4" aria-hidden />
+            Reportar problema
+          </button>
+        </div>
+        {showIssueForm && (
+          <div className="space-y-2.5 rounded-xl border border-error/30 bg-error/10 p-3.5 text-xs">
+            <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+              <div>
+                <label htmlFor="issue-litros" className="block font-semibold text-ink-muted">
+                  Litros realmente recibidos
+                </label>
+                <input
+                  id="issue-litros"
+                  type="number"
+                  min={0}
+                  max={myMember!.liters}
+                  value={receivedLiters}
+                  onChange={(e) => setReceivedLitersInput(Number(e.target.value) || 0)}
+                  className="mt-1 w-full rounded-lg border border-line-strong bg-surface-raised px-2.5 py-1.5 font-bold"
+                />
+              </div>
+              <div>
+                <label htmlFor="issue-nota" className="block font-semibold text-ink-muted">
+                  Nota del problema
+                </label>
+                <input
+                  id="issue-nota"
+                  type="text"
+                  value={issueNote}
+                  onChange={(e) => setIssueNote(e.target.value)}
+                  placeholder="Ej. Faltaron 500 L en mi cisterna..."
+                  className="mt-1 w-full rounded-lg border border-line-strong bg-surface-raised px-2.5 py-1.5"
+                />
+              </div>
+            </div>
+            <button
+              type="button"
+              disabled={confirmingDelivery}
+              onClick={() => void handleConfirmDelivery(false)}
+              className="rounded-lg bg-error px-4 py-2 font-bold text-white hover:bg-error/90 disabled:opacity-50"
+            >
+              Enviar reporte de problema
+            </button>
+          </div>
+        )}
+      </NowCard>
+    )
+  } else if (deliveryOpen && myMember && !pendingConfirm) {
+    now = (
+      <NowCard
+        tone="ok"
+        icon={<Hourglass className="h-6 w-6" aria-hidden />}
+        title={myMember.buyer_confirmed === false ? 'Tu reporte está en revisión' : 'Ya confirmaste tu entrega'}
+      >
+        <p>Esperamos a que el resto de los hogares confirme para cerrar el pedido.</p>
+        {myMember.buyer_issue_note && (
+          <p className="rounded-xl bg-error/10 p-3 text-xs text-error">
+            <strong>Tu reporte:</strong> {myMember.buyer_received_liters?.toLocaleString('es-MX')} L recibidos — “
+            {myMember.buyer_issue_note}”
+          </p>
+        )}
+      </NowCard>
+    )
+  } else if (deliveryOpen) {
+    now = (
+      <NowCard
+        tone="info"
+        icon={<Truck className="h-6 w-6" aria-hidden />}
+        title={phase === 'programada' ? 'Tu pipa está programada' : 'Tu pedido está pagado'}
+      >
+        <p>Sigue el recorrido de la pipa en el mapa. Cuando llegue podrás confirmar la entrega.</p>
+      </NowCard>
+    )
+  } else if (biddingOpen) {
+    now = (
+      <BidsPanel
+        order={order}
+        isOrganizer={isOrganizer}
+        onChosen={(o) => {
+          setOrder(o)
+          showToast('ok', 'Elegiste tu pipa. Ahora acepten y paguen su parte.')
+        }}
+      />
+    )
+  } else if (order.offer) {
+    // Oferta lista / fondeando: el siguiente paso depende de qué falta
+    if (myMember && !iAccepted) {
+      now = (
+        <NowCard tone="action" icon={<FileText className="h-6 w-6" aria-hidden />} title="Revisa el contrato y acepta tu parte">
+          <p>
+            {order.offer.provider.name} · total ${mxn(order.offer.total_mxn)} MXN. Tu parte:{' '}
+            <strong className="text-ink">${mxn(myMember.amount_mxn)}</strong> por {myMember.liters.toLocaleString('es-MX')} L.
+          </p>
+          <button type="button" disabled={accepting} onClick={() => setContractDialog('accept')} className={PRIMARY_BTN}>
+            <CheckCircle2 className="h-4 w-4" aria-hidden />
+            Aceptar mi parte
+          </button>
+        </NowCard>
+      )
+    } else if (!order.offer.provider_accepted) {
+      now = (
+        <NowCard tone="info" icon={<Hourglass className="h-6 w-6" aria-hidden />} title={`Esperando a ${order.offer.provider.name}`}>
+          <p>La pipa tiene que aceptar el pedido antes de que se pueda pagar. No se cobra nada todavía.</p>
+        </NowCard>
+      )
+    } else if (myMember && !allMembersAccepted) {
+      now = (
+        <NowCard tone="info" icon={<Users className="h-6 w-6" aria-hidden />} title="Esperando a los demás hogares">
+          <p>Aceptaste la versión v{order.offer.version}. Todos deben aceptar antes de pagar.</p>
+        </NowCard>
+      )
+    } else if (myMember && (canPayNow || iPaid)) {
+      now = (
+        <NowCard
+          tone={iPaid ? 'ok' : 'action'}
+          icon={<Wallet className="h-6 w-6" aria-hidden />}
+          title={iPaid ? 'Pagaste tu parte' : 'Paga tu parte con CoDi'}
+        >
+          {iPaid && (
+            <p>
+              Tu parte está en resguardo. La pipa sale cuando el grupo complete el total ({fundingPercent} % pagado).
+            </p>
+          )}
+          <CodiPayCard
+            orderId={order.id}
+            paid={iPaid}
+            amountMxn={myMember.amount_mxn}
+            onPaid={(updated) => {
+              setOrder(updated)
+              showToast('ok', 'Pago CoDi recibido. Tu parte quedó en resguardo.')
+              void refresh()
+            }}
+          />
+        </NowCard>
+      )
+    }
+  } else if (order.mode !== 'bid') {
+    // Sin oferta todavía (borrador, esperando búsqueda o sin oferta válida)
+    now = (
+      <NowCard
+        tone={order.status === 'no_offer' ? 'warn' : isOrganizer ? 'action' : 'info'}
+        icon={order.status === 'no_offer' ? <ShieldAlert className="h-6 w-6" aria-hidden /> : <Search className="h-6 w-6" aria-hidden />}
+        title={
+          order.status === 'no_offer'
+            ? 'Nadie aceptó tus condiciones'
+            : isOrganizer
+              ? 'Busquemos una pipa para tu pedido'
+              : 'Esperando a que se busque pipa'
+        }
+      >
+        {order.status === 'no_offer' && <p>No se cobró nada. Puedes subir tu máximo o volver a buscar.</p>}
+        {isOrganizer && order.mode !== 'direct' && (
+          <button type="button" disabled={negotiating} onClick={() => void handleNegotiate()} className={PRIMARY_BTN}>
+            <Search className="h-4 w-4" aria-hidden />
+            {negotiating ? 'Negociando...' : 'Buscar pipa'}
+          </button>
+        )}
+      </NowCard>
+    )
+  }
+
+  const raiseBudget =
+    isOrganizer && waitedLong && !contractSigned ? (
+      <section aria-live="polite" className="rounded-2xl border border-ambar-500/50 bg-ambar-50 p-4 text-ink">
+        <div className="flex items-start gap-2">
+          <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-ambar-500" aria-hidden />
+          <div className="space-y-2 text-xs">
+            {order.mode === 'direct' ? (
+              <p className="font-semibold">
+                La pipa lleva más de 2 minutos sin aceptar tu pedido. Puede que esté ocupada: prueba con otra pipa en el
+                mapa.
+              </p>
+            ) : (
+              <>
+                <p className="font-semibold">
+                  Nadie ha tomado tu pedido en más de 2 minutos. Puede que tengas que subir tu máximo: con $
+                  {order.max_budget.toLocaleString('es-MX')} MXN ninguna pipa acepta.
+                </p>
+                <div className="flex flex-wrap items-center gap-2">
+                  <label className="flex items-center gap-1 font-semibold">
+                    Nuevo máximo $
+                    <input
+                      type="number"
+                      min={order.max_budget + 1}
+                      step={10}
+                      value={newBudget ?? suggestedBudget}
+                      onChange={(e) => setNewBudget(Number(e.target.value) || null)}
+                      className="w-24 rounded-lg border border-line bg-surface-raised px-2 py-1 text-xs"
+                    />
+                  </label>
+                  <button
+                    type="button"
+                    disabled={raising || negotiating}
+                    onClick={() => void handleRaiseBudget()}
+                    className="rounded-xl bg-turquesa-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-turquesa-700 disabled:opacity-50"
+                  >
+                    {raising || negotiating ? 'Buscando...' : 'Subir y volver a buscar'}
+                  </button>
+                </div>
+              </>
+            )}
+          </div>
+        </div>
+      </section>
+    ) : null
+
+  const showTracking = !isCancelled && paidStatus && !finished && ['programada', 'en_camino', 'llego'].includes(phase ?? '')
 
   return (
-    <div className="flex flex-col gap-4 lg:h-full">
+    <div className="space-y-4">
       {toast && (
         <div
+          role="status"
           className={`rounded-xl border px-4 py-3 text-xs font-bold ${
             toast.tone === 'ok'
               ? 'border-aceptado/30 bg-aceptado/10 text-aceptado'
@@ -287,496 +620,307 @@ export function OrderDetailPage() {
         </div>
       )}
 
-      {/* Cabecera del pedido */}
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <div className="flex items-center gap-2">
-            <h1 className="titulo-xl text-ink">{order.zone || order.address}</h1>
-            <StatusBadge
-              tone={
-                order.status === 'funded' || order.status === 'completed'
-                  ? 'emerald'
-                  : order.status === 'no_offer' || order.status === 'disputed'
-                    ? 'rose'
-                    : 'sky'
-              }
-            >
-              {biddingOpen ? 'Recibiendo ofertas' : STATUS_LABEL[order.status]}
-            </StatusBadge>
-            {contractSigned && (
-              <StatusBadge tone="emerald">Contrato firmado · {order.contract_folio}</StatusBadge>
-            )}
-          </div>
-          <p className="mt-1 text-xs text-ink-muted">
-            Organiza: <strong>{order.organizer_name}</strong> · {order.schedule} ·{' '}
-            {isBid ? 'Tu oferta' : 'Máximo total'}:{' '}
-            <strong>${order.max_budget.toLocaleString('es-MX')} MXN</strong>
-          </p>
-        </div>
-
+      {/* Cabecera */}
+      <header className="space-y-2">
+        <Link to="/mis-pedidos" className="inline-flex items-center gap-1 text-xs font-semibold text-turquesa-700 hover:underline">
+          <ArrowLeft className="h-3.5 w-3.5" aria-hidden />
+          Mis pedidos
+        </Link>
         <div className="flex flex-wrap items-center gap-2">
-          {contractSigned && (
-            <button
-              type="button"
-              onClick={() => setContractDialog('view')}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-line bg-surface-raised px-3 py-2 text-xs font-bold text-ink hover:bg-surface-sunken"
-            >
-              <FileText className="h-4 w-4" aria-hidden />
-              Ver contrato
-            </button>
-          )}
-          {isOrganizer && !isCancelled && !['completed', 'disputed'].includes(order.status) && (
-            <button
-              type="button"
-              onClick={() => setCancelOpen(true)}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-error/30 bg-surface-raised px-3 py-2 text-xs font-bold text-error hover:bg-error/10"
-            >
-              <Ban className="h-4 w-4" aria-hidden />
-              Cancelar pedido
-            </button>
-          )}
-        {isOrganizer &&
-          !contractSigned &&
-          order.mode !== 'direct' &&
-          order.mode !== 'bid' &&
-          ['draft', 'confirmed', 'no_offer', 'offer_ready'].includes(order.status) && (
-          <button
-            type="button"
-            disabled={negotiating}
-            onClick={() => void handleNegotiate()}
-            className="inline-flex items-center gap-1.5 rounded-xl bg-turquesa-600 px-4 py-2.5 text-xs font-bold text-white shadow-2xs hover:bg-turquesa-700 active:bg-turquesa-800 disabled:opacity-50"
+          <h1 className="titulo-xl text-ink">{order.zone || order.address || `Pedido ${order.id}`}</h1>
+          <StatusBadge
+            tone={
+              order.status === 'funded' || order.status === 'completed'
+                ? 'emerald'
+                : order.status === 'no_offer' || order.status === 'disputed'
+                  ? 'rose'
+                  : 'sky'
+            }
           >
-            <Search className="h-4 w-4" />
-            {negotiating
-              ? 'Negociando...'
-              : order.offer
-                ? 'Volver a buscar pipa'
-                : 'Buscar pipa'}
-          </button>
+            {biddingOpen ? 'Recibiendo ofertas' : STATUS_LABEL[order.status]}
+          </StatusBadge>
+          {contractSigned && <StatusBadge tone="emerald">Contrato · {order.contract_folio}</StatusBadge>}
+        </div>
+        <p className="text-xs text-ink-muted">
+          {order.liters.toLocaleString('es-MX')} L · {order.schedule} · {isBid ? 'Tu oferta' : 'Máximo total'}:{' '}
+          <strong>${order.max_budget.toLocaleString('es-MX')} MXN</strong> · Organiza: {order.organizer_name}
+        </p>
+        {order.address && (
+          <p className="flex items-start gap-1.5 text-xs text-ink-muted">
+            <MapPin className="mt-0.5 h-3.5 w-3.5 shrink-0 text-azul-cielo-400" aria-hidden />
+            <span>{order.address}</span>
+          </p>
         )}
+      </header>
+
+      {/* Avance */}
+      {!isCancelled && (
+        <div className="rounded-2xl border border-line bg-surface-raised px-3 py-3 shadow-2xs">
+          <OrderTimeline steps={steps} />
         </div>
-      </div>
+      )}
 
-      <div
-        className={`grid gap-4 lg:min-h-0 lg:flex-1 ${order.offer || order.can_report || order.my_report ? 'lg:grid-cols-2' : ''}`}
-      >
-      <div className="space-y-3 lg:min-h-0 lg:overflow-y-auto lg:pr-1">
-      {/* Tarjeta Invita a tus vecinos (con contrato o cancelado ya nadie puede unirse) */}
-      {!contractSigned && !isCancelled && (
-      <section className="rounded-2xl border border-turquesa-400/40 bg-turquesa-100/70 p-4">
-        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-          <div className="flex items-start gap-2.5">
-            <Link2 className="mt-0.5 h-5 w-5 shrink-0 text-turquesa-700" />
-            <div>
-              <h2 className="titulo-md text-ink">Invita a tus vecinos</h2>
-              <p className="text-xs text-ink-muted lg:hidden">
-                Comparte este link para que reserven sus propios litros y el reparto se calcule solo:
+      <div className="grid gap-4 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)] lg:items-start">
+        {/* Columna principal: qué pasa ahora y qué sigue */}
+        <div className="space-y-4">
+          {now}
+          {showTracking && <TrackingCard live={live} />}
+          {raiseBudget}
+
+          {order.offer && (order.can_rate || order.my_rating) && (
+            <RatingCard
+              orderId={order.id}
+              providerName={order.offer.provider.name}
+              myRating={order.my_rating}
+              canRate={Boolean(order.can_rate)}
+              onRated={refresh}
+            />
+          )}
+
+          {/* Confirmar entrega antes de que llegue la pipa (no es lo normal: va plegado) */}
+          {deliveryOpen && pendingConfirm && !arrived && (
+            <Collapsible title="Ya recibí mi agua" icon={<PackageCheck className="h-4 w-4" aria-hidden />}>
+              <p className="text-xs text-ink-muted">
+                Si la pipa ya descargó aunque el mapa no lo muestre, confirma aquí tus {myMember!.liters.toLocaleString('es-MX')} L.
               </p>
-              <p className="mt-1 truncate rounded-lg bg-surface-raised px-2.5 py-1 font-mono text-xs text-turquesa-800 ring-1 ring-turquesa-400/40">
-                {inviteUrl}
-              </p>
-            </div>
-          </div>
-          <div className="flex shrink-0 flex-wrap gap-2">
-            <a
-              href={whatsappUrl}
-              target="_blank"
-              rel="noreferrer"
-              className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#25D366] px-4 py-2 text-xs font-bold text-white hover:brightness-95"
-            >
-              <svg viewBox="0 0 24 24" className="h-4 w-4" fill="currentColor" aria-hidden>
-                <path d="M12 2a10 10 0 0 0-8.6 15.1L2 22l5-1.3A10 10 0 1 0 12 2Zm0 18.2a8.2 8.2 0 0 1-4.2-1.2l-.3-.2-3 .8.8-2.9-.2-.3A8.2 8.2 0 1 1 12 20.2Zm4.5-6.1c-.2-.1-1.5-.7-1.7-.8s-.4-.1-.6.1-.7.8-.8 1-.3.2-.5.1a6.7 6.7 0 0 1-3.3-2.9c-.2-.4.2-.4.7-1.3a.4.4 0 0 0 0-.4l-.8-1.8c-.2-.5-.4-.4-.6-.4h-.5a1 1 0 0 0-.7.3 3 3 0 0 0-.9 2.2 5.2 5.2 0 0 0 1.1 2.7 11.8 11.8 0 0 0 4.5 4c1.7.7 2.3.8 3.2.6a2.7 2.7 0 0 0 1.8-1.2 2.2 2.2 0 0 0 .1-1.2c0-.1-.2-.2-.5-.3Z" />
-              </svg>
-              Enviar por WhatsApp
-            </a>
-            <button
-              type="button"
-              onClick={() => void handleCopyInvite()}
-              className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-turquesa-600 px-4 py-2 text-xs font-bold text-white hover:bg-turquesa-700 active:bg-turquesa-800"
-            >
-              {copied ? <Check className="h-4 w-4" /> : <Copy className="h-4 w-4" />}
-              {copied ? 'Copiado' : 'Copiar link'}
-            </button>
-          </div>
-        </div>
-      </section>
-      )}
-
-      {isCancelled && <CancellationCard order={order} me={myMember} />}
-
-      {/* Tabla de reparto */}
-      <TablaReparto
-        members={order.members}
-        currentUserId={user?.id}
-        currentUserRole={user?.role}
-        totalMxn={order.offer?.total_mxn ?? 0}
-        totalLiters={order.liters}
-      />
-
-      {/* Ofertas de pipas en vivo (Propón tu precio) */}
-      {biddingOpen && (
-        <BidsPanel
-          order={order}
-          isOrganizer={isOrganizer}
-          onChosen={(o) => {
-            setOrder(o)
-            showToast('ok', 'Elegiste tu pipa. Ahora acepten y paguen su parte.')
-          }}
-        />
-      )}
-
-      {/* Mis litros */}
-      {myMember && (
-        <MyLitersCard
-          key={`${order.id}-${myMember.liters}`}
-          order={order}
-          member={myMember}
-          onSaved={(o) => {
-            setOrder(o)
-            showToast('ok', 'Actualizamos tus litros.')
-          }}
-        />
-      )}
-
-      {/* Nadie lo toma en 2 min: sugerir subir el máximo */}
-      {isOrganizer && waitedLong && !contractSigned && (
-        <section
-          aria-live="polite"
-          className="rounded-2xl border border-ambar-500/50 bg-ambar-50 p-4 text-ink"
-        >
-          <div className="flex items-start gap-2">
-            <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-ambar-500" aria-hidden />
-            <div className="space-y-2 text-xs">
-              {order.mode === 'direct' ? (
-                <p className="font-semibold">
-                  La pipa lleva más de 2 minutos sin aceptar tu pedido. Puede que esté ocupada:
-                  prueba con otra pipa en el mapa.
-                </p>
-              ) : (
-                <>
-                  <p className="font-semibold">
-                    Nadie ha tomado tu pedido en más de 2 minutos. Puede que tengas que subir tu
-                    máximo: con ${order.max_budget.toLocaleString('es-MX')} MXN ninguna pipa
-                    acepta.
-                  </p>
-                  <div className="flex flex-wrap items-center gap-2">
-                    <label className="flex items-center gap-1 font-semibold">
-                      Nuevo máximo $
-                      <input
-                        type="number"
-                        min={order.max_budget + 1}
-                        step={10}
-                        value={newBudget ?? suggestedBudget}
-                        onChange={(e) => setNewBudget(Number(e.target.value) || null)}
-                        className="w-24 rounded-lg border border-line bg-surface-raised px-2 py-1 text-xs"
-                      />
-                    </label>
-                    <button
-                      type="button"
-                      disabled={raising || negotiating}
-                      onClick={() => void handleRaiseBudget()}
-                      className="rounded-xl bg-turquesa-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-turquesa-700 disabled:opacity-50"
-                    >
-                      {raising || negotiating ? 'Buscando...' : 'Subir y volver a buscar'}
-                    </button>
-                  </div>
-                </>
-              )}
-            </div>
-          </div>
-        </section>
-      )}
-
-      {/* Log de negociación del agente + Estado no_offer */}
-      {order.negotiation_log.length > 0 && (
-        <section className="rounded-2xl border border-line bg-surface-raised p-4 shadow-2xs">
-          <div className="mb-3 flex items-center gap-2">
-            <Bot className="h-4 w-4 text-turquesa-600" />
-            <h2 className="titulo-md text-ink">Negociación del agente</h2>
-            {order.negotiation_log.length > 2 && (
               <button
                 type="button"
-                onClick={() => setShowFullLog((v) => !v)}
-                className="ml-auto text-xs font-semibold text-turquesa-700 hover:underline"
+                disabled={confirmingDelivery}
+                onClick={() => void handleConfirmDelivery(true)}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-aceptado px-4 py-2.5 text-xs font-bold text-white hover:bg-aceptado/90 disabled:opacity-50"
               >
-                {showFullLog ? 'Ver menos' : `Ver las ${order.negotiation_log.length} entradas`}
+                <CheckCircle2 className="h-4 w-4" aria-hidden />
+                Recibí bien ({myMember!.liters.toLocaleString('es-MX')} L)
               </button>
-            )}
-          </div>
-          <div className="space-y-1.5">
-            {(showFullLog ? order.negotiation_log : order.negotiation_log.slice(-2)).map((entry) => (
+            </Collapsible>
+          )}
+
+          <ReportCard order={order} onReported={refresh} />
+        </div>
+
+        {/* Columna lateral: grupo, dinero y detalles plegables */}
+        <div className="space-y-3">
+          {/* Invitar vecinos (con contrato o cancelado ya nadie puede unirse) */}
+          {!contractSigned && !isCancelled && (
+            <section className="rounded-2xl border border-turquesa-400/40 bg-turquesa-100/70 p-4">
+              <div className="flex items-start gap-2.5">
+                <Link2 className="mt-0.5 h-5 w-5 shrink-0 text-turquesa-700" aria-hidden />
+                <div className="min-w-0 flex-1">
+                  <h2 className="titulo-md text-ink">Invita a tus vecinos</h2>
+                  <p className="text-xs text-ink-muted">
+                    Comparte el link para que reserven sus litros y el reparto se calcule solo.
+                  </p>
+                  <p className="mt-1.5 truncate rounded-lg bg-surface-raised px-2.5 py-1 font-mono text-xs text-turquesa-800 ring-1 ring-turquesa-400/40">
+                    {inviteUrl}
+                  </p>
+                </div>
+              </div>
+              <div className="mt-3 flex flex-wrap gap-2">
+                <a
+                  href={whatsappUrl}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-[#25D366] px-4 py-2.5 text-xs font-bold text-white hover:brightness-95"
+                >
+                  <svg viewBox="0 0 24 24" className="h-4 w-4" fill="currentColor" aria-hidden>
+                    <path d="M12 2a10 10 0 0 0-8.6 15.1L2 22l5-1.3A10 10 0 1 0 12 2Zm0 18.2a8.2 8.2 0 0 1-4.2-1.2l-.3-.2-3 .8.8-2.9-.2-.3A8.2 8.2 0 1 1 12 20.2Zm4.5-6.1c-.2-.1-1.5-.7-1.7-.8s-.4-.1-.6.1-.7.8-.8 1-.3.2-.5.1a6.7 6.7 0 0 1-3.3-2.9c-.2-.4.2-.4.7-1.3a.4.4 0 0 0 0-.4l-.8-1.8c-.2-.5-.4-.4-.6-.4h-.5a1 1 0 0 0-.7.3 3 3 0 0 0-.9 2.2 5.2 5.2 0 0 0 1.1 2.7 11.8 11.8 0 0 0 4.5 4c1.7.7 2.3.8 3.2.6a2.7 2.7 0 0 0 1.8-1.2 2.2 2.2 0 0 0 .1-1.2c0-.1-.2-.2-.5-.3Z" />
+                  </svg>
+                  WhatsApp
+                </a>
+                <button
+                  type="button"
+                  onClick={() => void handleCopyInvite()}
+                  className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-turquesa-600 px-4 py-2.5 text-xs font-bold text-white hover:bg-turquesa-700 active:bg-turquesa-800"
+                >
+                  {copied ? <Check className="h-4 w-4" aria-hidden /> : <Copy className="h-4 w-4" aria-hidden />}
+                  {copied ? 'Copiado' : 'Copiar link'}
+                </button>
+              </div>
+            </section>
+          )}
+
+          {/* Mis litros */}
+          {myMember && (
+            <MyLitersCard
+              key={`${order.id}-${myMember.liters}`}
+              order={order}
+              member={myMember}
+              onSaved={(o) => {
+                setOrder(o)
+                showToast('ok', 'Actualizamos tus litros.')
+              }}
+            />
+          )}
+
+          {/* Barra de fondeo del grupo */}
+          {order.offer && (
+            <section className="rounded-2xl border border-line bg-surface-raised p-4 shadow-2xs" aria-label="Fondeo del grupo">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h2 className="titulo-md text-ink">Pago del grupo</h2>
+                <span className="text-xs font-bold text-ink-muted">
+                  ${order.funding.confirmed.toLocaleString('es-MX')} / ${order.funding.total.toLocaleString('es-MX')} MXN (
+                  {fundingPercent}%)
+                </span>
+              </div>
               <div
-                key={entry.id}
-                className="rounded-xl border border-line bg-surface px-3 py-1.5 text-xs text-ink"
+                role="progressbar"
+                aria-valuemin={0}
+                aria-valuemax={100}
+                aria-valuenow={fundingPercent}
+                aria-label="Avance del pago del grupo"
+                className="mt-2 h-3 w-full overflow-hidden rounded-full bg-surface-sunken"
               >
-                <p>{entry.message}</p>
-                <span className="mt-1 block nota text-ink-subtle">{entry.timestamp}</span>
+                <div
+                  className={`h-full rounded-full transition-all duration-300 ${fundingPercent >= 100 ? 'bg-aceptado' : 'bg-azul-cielo-400'}`}
+                  style={{ width: `${fundingPercent}%` }}
+                />
               </div>
-            ))}
-          </div>
-
-          {order.status === 'no_offer' && (
-            <div className="mt-3 flex items-start gap-2 rounded-xl border border-error/30 bg-error/10 p-3 text-xs font-semibold text-error">
-              <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0 text-error" />
-              <span>Nadie aceptó tus condiciones, no se cobró nada.</span>
-            </div>
-          )}
-        </section>
-      )}
-
-      </div>
-      <div className="space-y-3 lg:min-h-0 lg:overflow-y-auto lg:pr-1">
-      {/* Seguimiento tipo DiDi (programada / en camino / llegó) */}
-      {order.mode === 'direct' && <TrackingCard orderId={order.id} />}
-
-      {/* Reportar un problema con la pipa (después de pagar) */}
-      <ReportCard order={order} onReported={refresh} />
-
-      {/* Calificación al terminar */}
-      {order.offer && (order.can_rate || order.my_rating) && (
-        <RatingCard
-          orderId={order.id}
-          providerName={order.offer.provider.name}
-          myRating={order.my_rating}
-          canRate={Boolean(order.can_rate)}
-          onRated={refresh}
-        />
-      )}
-
-      {/* OfertaCard + Aceptar mi parte + Pagar mi parte + Barra de fondeo */}
-      {order.offer && (
-        <section className="space-y-4">
-          <OfertaCard
-            offer={order.offer}
-            myShareMxn={myMember?.amount_mxn ?? null}
-            myLiters={myMember?.liters ?? null}
-          />
-
-          <div className="rounded-2xl border border-line bg-surface-raised p-4 shadow-2xs">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <h2 className="titulo-md text-ink">Aceptación y fondeo del grupo</h2>
-              <span className="text-xs font-bold text-ink-muted">
-                ${order.funding.confirmed.toLocaleString('es-MX')} / $
-                {order.funding.total.toLocaleString('es-MX')} MXN ({fundingPercent}%)
-              </span>
-            </div>
-
-            <div className="mt-2 h-3 w-full overflow-hidden rounded-full bg-surface-sunken">
-              <div
-                className={`h-full rounded-full transition-all duration-300 ${
-                  fundingPercent >= 100 ? 'bg-aceptado' : 'bg-azul-cielo-400'
-                }`}
-                style={{ width: `${fundingPercent}%` }}
-              />
-            </div>
-            <p className="mt-1.5 text-xs text-ink-subtle">
-              {fundingPercent >= 100
-                ? 'Fondeado al 100%: el proveedor ya puede salir a entregar.'
-                : 'La pipa sale cuando el grupo complete el fondeo.'}
-            </p>
-
-            {myMember && (
-              <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-line pt-4">
-                <button
-                  type="button"
-                  disabled={
-                    accepting ||
-                    (myMember.accepted && myMember.accepted_version === order.offer.version)
-                  }
-                  onClick={() => setContractDialog('accept')}
-                  className="inline-flex items-center gap-1.5 rounded-xl bg-aceptado px-4 py-2.5 text-xs font-bold text-white hover:bg-aceptado/90 disabled:opacity-50"
-                >
-                  <CheckCircle2 className="h-4 w-4" />
-                  {myMember.accepted && myMember.accepted_version === order.offer.version
-                    ? `Aceptaste versión v${order.offer.version}`
-                    : 'Aceptar mi parte'}
-                </button>
-
-                {(canPayNow || myMember.payment_status === 'confirmed') && (
-                  <CodiPayCard
-                    orderId={order.id}
-                    paid={myMember.payment_status === 'confirmed'}
-                    amountMxn={myMember.amount_mxn}
-                    onPaid={(updated) => {
-                      setOrder(updated)
-                      showToast('ok', 'Pago CoDi recibido. Tu parte quedó en resguardo.')
-                      void refresh()
-                    }}
-                  />
-                )}
-
-                {contractSigned && (
-                  <span className="text-xs text-ink-muted">
-                    Precio y litros bloqueados por el contrato firmado: ya no se pueden cambiar.
-                  </span>
-                )}
-                {!order.offer.provider_accepted && (
-                  <span className="text-xs text-pendiente">
-                    Falta que el proveedor acepte en /proveedor para habilitar el pago.
-                  </span>
-                )}
-                {order.offer.provider_accepted && !allMembersAccepted && (
-                  <span className="text-xs text-pendiente">
-                    Todos los hogares deben aceptar la versión v{order.offer.version} antes de pagar.
-                  </span>
-                )}
-              </div>
-            )}
-          </div>
-        </section>
-      )}
-
-      {/* Paso 4: Confirmar entrega o reportar problema para mi hogar */}
-      {myMember && !isCancelled && (order.status === 'funded' || order.status === 'delivering' || order.status === 'completed' || order.status === 'disputed') && (
-        <section className="rounded-2xl border border-line bg-surface-raised p-4 shadow-2xs">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div>
-              <h2 className="titulo-md text-ink">
-                Entrega en mi hogar · {myMember.name}
-              </h2>
-              <p className="text-xs text-ink-subtle">
-                Acordados: {myMember.liters.toLocaleString('es-MX')} L
-                {myMember.driver_delivered_liters !== null &&
-                  ` · Repartidor registró: ${myMember.driver_delivered_liters.toLocaleString('es-MX')} L`}
+              <p className="mt-1.5 text-xs text-ink-subtle">
+                {fundingPercent >= 100
+                  ? 'Pagado al 100%: la pipa ya puede salir a entregar.'
+                  : 'La pipa sale cuando el grupo complete el pago.'}
               </p>
-            </div>
-            {myMember.buyer_confirmed === true && (
-              <StatusBadge tone="emerald">Recibí bien</StatusBadge>
-            )}
-            {myMember.buyer_confirmed === false && (
-              <StatusBadge tone="rose">Problema reportado</StatusBadge>
-            )}
-          </div>
-
-          {myMember.driver_photo_url && (
-            <div className="mt-3">
-              <p className="nota font-semibold text-ink-subtle">
-                Evidencia subida por repartidor:
-              </p>
-              <img
-                src={myMember.driver_photo_url}
-                alt="Evidencia de entrega"
-                className="mt-1.5 max-h-48 rounded-xl border border-line object-cover"
-              />
-            </div>
+              {contractSigned && (
+                <p className="mt-1 text-xs text-ink-muted">
+                  Precio y litros bloqueados por el contrato firmado: ya no se pueden cambiar.
+                </p>
+              )}
+            </section>
           )}
 
-          {myMember.buyer_confirmed === null && (
-            <div className="mt-4 space-y-3">
-              <div className="flex flex-wrap gap-2">
-                <button
-                  type="button"
-                  disabled={confirmingDelivery}
-                  onClick={() => void handleConfirmDelivery(true)}
-                  className="inline-flex items-center gap-1.5 rounded-xl bg-aceptado px-4 py-2.5 text-xs font-bold text-white hover:bg-aceptado/90 disabled:opacity-50"
-                >
-                  <CheckCircle2 className="h-4 w-4" />
-                  Recibí bien ({myMember.liters.toLocaleString('es-MX')} L)
-                </button>
+          {/* Detalles plegables */}
+          <Collapsible
+            title="Reparto entre hogares"
+            icon={<Users className="h-4 w-4" aria-hidden />}
+            summary={`${order.members.length} hogar(es)`}
+            flush
+          >
+            <TablaReparto
+              members={order.members}
+              currentUserId={user?.id}
+              currentUserRole={user?.role}
+              totalMxn={order.offer?.total_mxn ?? 0}
+              totalLiters={order.liters}
+            />
+          </Collapsible>
 
-                <button
-                  type="button"
-                  onClick={() => setShowIssueForm((v) => !v)}
-                  className="inline-flex items-center gap-1.5 rounded-xl border border-error/30 bg-surface-raised px-4 py-2.5 text-xs font-bold text-error hover:bg-error/10"
-                >
-                  <AlertTriangle className="h-4 w-4" />
-                  Reportar problema
-                </button>
-              </div>
+          {order.offer && (
+            <Collapsible
+              title="Pipa, precio e impuestos"
+              icon={<Truck className="h-4 w-4" aria-hidden />}
+              summary={`$${mxn(order.offer.total_mxn)}`}
+              flush
+            >
+              <OfertaCard
+                offer={order.offer}
+                myShareMxn={myMember?.amount_mxn ?? null}
+                myLiters={myMember?.liters ?? null}
+              />
+            </Collapsible>
+          )}
 
-              {showIssueForm && (
-                <div className="space-y-2.5 rounded-xl border border-error/30 bg-error/10 p-3.5 text-xs">
-                  <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
-                    <div>
-                      <label className="block font-semibold text-ink-muted">
-                        Litros realmente recibidos
-                      </label>
-                      <input
-                        type="number"
-                        min={0}
-                        max={myMember.liters}
-                        value={receivedLiters}
-                        onChange={(e) => setReceivedLitersInput(Number(e.target.value) || 0)}
-                        className="mt-1 w-full rounded-lg border border-line-strong bg-surface-raised px-2.5 py-1.5 font-bold"
-                      />
-                    </div>
-                    <div>
-                      <label className="block font-semibold text-ink-muted">
-                        Nota del problema
-                      </label>
-                      <input
-                        type="text"
-                        value={issueNote}
-                        onChange={(e) => setIssueNote(e.target.value)}
-                        placeholder="Ej. Faltaron 500 L en mi cisterna..."
-                        className="mt-1 w-full rounded-lg border border-line-strong bg-surface-raised px-2.5 py-1.5"
-                      />
-                    </div>
+          {order.negotiation_log.length > 0 && (
+            <Collapsible
+              title="Negociación del agente"
+              icon={<Bot className="h-4 w-4" aria-hidden />}
+              summary={`${order.negotiation_log.length} entradas`}
+            >
+              <div className="space-y-1.5">
+                {(showFullLog ? order.negotiation_log : order.negotiation_log.slice(-2)).map((entry) => (
+                  <div key={entry.id} className="rounded-xl border border-line bg-surface px-3 py-1.5 text-xs text-ink">
+                    <p>{entry.message}</p>
+                    <span className="mt-1 block nota text-ink-subtle">{entry.timestamp}</span>
                   </div>
+                ))}
+              </div>
+              {order.negotiation_log.length > 2 && (
+                <button
+                  type="button"
+                  onClick={() => setShowFullLog((v) => !v)}
+                  className="text-xs font-semibold text-turquesa-700 hover:underline"
+                >
+                  {showFullLog ? 'Ver menos' : `Ver las ${order.negotiation_log.length} entradas`}
+                </button>
+              )}
+              {order.status === 'no_offer' && (
+                <div className="flex items-start gap-2 rounded-xl border border-error/30 bg-error/10 p-3 text-xs font-semibold text-error">
+                  <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0 text-error" aria-hidden />
+                  <span>Nadie aceptó tus condiciones, no se cobró nada.</span>
+                </div>
+              )}
+              {isOrganizer &&
+                !contractSigned &&
+                order.mode !== 'direct' &&
+                order.mode !== 'bid' &&
+                order.offer &&
+                ['offer_ready', 'no_offer'].includes(order.status) && (
                   <button
                     type="button"
-                    disabled={confirmingDelivery}
-                    onClick={() => void handleConfirmDelivery(false)}
-                    className="rounded-lg bg-error px-4 py-2 font-bold text-white hover:bg-error/90"
+                    disabled={negotiating}
+                    onClick={() => void handleNegotiate()}
+                    className="inline-flex items-center gap-1.5 rounded-xl border border-turquesa-600 px-3 py-2 text-xs font-bold text-turquesa-700 hover:bg-turquesa-100 disabled:opacity-50"
                   >
-                    Enviar reporte de problema
+                    <Search className="h-4 w-4" aria-hidden />
+                    {negotiating ? 'Negociando...' : 'Volver a buscar pipa'}
                   </button>
+                )}
+            </Collapsible>
+          )}
+
+          {settlement && (settlement.paid > 0 || settlement.refunded > 0) && (
+            <Collapsible
+              title="Liquidación de mi parte"
+              icon={<Receipt className="h-4 w-4" aria-hidden />}
+              summary={settlement.status_label}
+            >
+              <p className="text-xs text-ink-subtle">{settlement.member_name}</p>
+              <div className="grid grid-cols-2 gap-3">
+                <div className="rounded-xl bg-surface p-3">
+                  <p className="nota text-ink-subtle">Pagado</p>
+                  <p className="mt-0.5 cifra-md text-ink">${settlement.paid.toLocaleString('es-MX')}</p>
                 </div>
+                <div className="rounded-xl bg-aceptado/10 p-3">
+                  <p className="nota text-aceptado">Liberado</p>
+                  <p className="mt-0.5 cifra-md text-aceptado">${settlement.released.toLocaleString('es-MX')}</p>
+                </div>
+                <div className="rounded-xl bg-ambar-50 p-3">
+                  <p className="nota text-pendiente">Retenido</p>
+                  <p className="mt-0.5 cifra-md text-ink">${settlement.held.toLocaleString('es-MX')}</p>
+                </div>
+                <div className="rounded-xl bg-azul-cielo-100 p-3">
+                  <p className="nota text-en-entrega">Devuelto</p>
+                  <p className="mt-0.5 cifra-md text-ink">${settlement.refunded.toLocaleString('es-MX')}</p>
+                </div>
+              </div>
+            </Collapsible>
+          )}
+
+          {/* Contrato y cancelación */}
+          {(contractSigned || (isOrganizer && !isCancelled && !finished)) && (
+            <div className="flex flex-wrap gap-2">
+              {contractSigned && (
+                <button
+                  type="button"
+                  onClick={() => setContractDialog('view')}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-line bg-surface-raised px-3 py-2 text-xs font-bold text-ink hover:bg-surface-sunken"
+                >
+                  <FileText className="h-4 w-4" aria-hidden />
+                  Ver contrato
+                </button>
+              )}
+              {isOrganizer && !isCancelled && !finished && (
+                <button
+                  type="button"
+                  onClick={() => setCancelOpen(true)}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-error/30 bg-surface-raised px-3 py-2 text-xs font-bold text-error hover:bg-error/10"
+                >
+                  <Ban className="h-4 w-4" aria-hidden />
+                  Cancelar pedido
+                </button>
               )}
             </div>
           )}
-
-          {myMember.buyer_issue_note && (
-            <p className="mt-3 rounded-xl bg-error/10 p-3 text-xs text-error">
-              <strong>Tu reporte:</strong> {myMember.buyer_received_liters?.toLocaleString('es-MX')}{' '}
-              L recibidos — “{myMember.buyer_issue_note}”
-            </p>
-          )}
-        </section>
-      )}
-
-      {/* Paso 4: Liquidación de mi parte */}
-      {settlement && (settlement.paid > 0 || settlement.refunded > 0) && (
-        <section className="rounded-2xl border border-line bg-surface-raised p-4 shadow-2xs">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex items-center gap-2">
-              <Receipt className="h-4 w-4 text-turquesa-600" />
-              <h2 className="titulo-md text-ink">
-                Liquidación de mi parte ({settlement.member_name})
-              </h2>
-            </div>
-            <StatusBadge tone="sky">{settlement.status_label}</StatusBadge>
-          </div>
-
-          <div className="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-4">
-            <div className="rounded-xl bg-surface p-3">
-              <p className="nota text-ink-subtle">Pagado</p>
-              <p className="mt-0.5 cifra-lg text-ink">
-                ${settlement.paid.toLocaleString('es-MX')}
-              </p>
-            </div>
-            <div className="rounded-xl bg-aceptado/10 p-3">
-              <p className="nota text-aceptado">Liberado</p>
-              <p className="mt-0.5 cifra-lg text-aceptado">
-                ${settlement.released.toLocaleString('es-MX')}
-              </p>
-            </div>
-            <div className="rounded-xl bg-ambar-50 p-3">
-              <p className="nota text-pendiente">Retenido</p>
-              <p className="mt-0.5 cifra-lg text-ink">
-                ${settlement.held.toLocaleString('es-MX')}
-              </p>
-            </div>
-            <div className="rounded-xl bg-azul-cielo-100 p-3">
-              <p className="nota text-en-entrega">Devuelto</p>
-              <p className="mt-0.5 cifra-lg text-ink">
-                ${settlement.refunded.toLocaleString('es-MX')}
-              </p>
-            </div>
-          </div>
-        </section>
-      )}
-      </div>
+        </div>
       </div>
 
       <ContractDialog

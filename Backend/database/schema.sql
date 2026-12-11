@@ -306,3 +306,54 @@ UPDATE households SET client_at = role_locked_at
  WHERE client_at IS NULL AND provider_at IS NULL AND role_locked_at IS NOT NULL AND role <> 'proveedor';
 UPDATE households SET provider_at = role_locked_at
  WHERE provider_at IS NULL AND client_at IS NULL AND role_locked_at IS NOT NULL AND role = 'proveedor';
+
+-- ---------------------------------------------------------------------
+-- API v5 (API_V5.md): sin sanción antes del pago y liquidación semanal pagable. Idempotente.
+-- settlements: corte semanal (lun-dom, hora de CDMX) de la pipa con la plataforma: comisión 6 % + IVA
+-- y amonestaciones. status: pendiente | reportada (la pipa dice que pagó) | pagada (soporte lo verificó)
+-- | condonada. Con una 'pendiente' vencida (due_at) la pipa queda suspendida por adeudo.
+-- ---------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS settlements (
+  id SERIAL PRIMARY KEY,
+  provider_id INTEGER NOT NULL REFERENCES providers(id) ON DELETE CASCADE,
+  period_start DATE NOT NULL,
+  period_end DATE NOT NULL,
+  commission NUMERIC(12,2) NOT NULL DEFAULT 0,
+  commission_iva NUMERIC(12,2) NOT NULL DEFAULT 0,
+  penalties NUMERIC(12,2) NOT NULL DEFAULT 0,
+  total NUMERIC(12,2) NOT NULL DEFAULT 0,
+  status TEXT NOT NULL DEFAULT 'pendiente'
+         CHECK (status IN ('pendiente','reportada','pagada','condonada')),
+  due_at TIMESTAMPTZ NOT NULL,
+  reported_at TIMESTAMPTZ,
+  reference TEXT,
+  paid_at TIMESTAMPTZ,
+  verified_by TEXT,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  UNIQUE (provider_id, period_start)
+);
+CREATE INDEX IF NOT EXISTS idx_settlements_provider ON settlements (provider_id);
+CREATE INDEX IF NOT EXISTS idx_settlements_open ON settlements (status, due_at);
+ALTER TABLE cancellations ADD COLUMN IF NOT EXISTS settlement_id INTEGER REFERENCES settlements(id) ON DELETE SET NULL;
+-- after_payment: la cancelación ocurrió con el pedido pagado completo (solo esas cuentan para el
+-- bloqueo del cliente y llevan amonestación/strike).
+ALTER TABLE cancellations ADD COLUMN IF NOT EXISTS after_payment BOOLEAN NOT NULL DEFAULT false;
+-- providers.settlements_closed_until: lunes (CDMX) hasta el que ya se cerraron las semanas.
+ALTER TABLE providers ADD COLUMN IF NOT EXISTS settlements_closed_until TIMESTAMPTZ;
+CREATE INDEX IF NOT EXISTS idx_cancellations_settlement ON cancellations (settlement_id);
+
+-- Limpieza de datos de la política anterior (seguro de repetir):
+-- 1) after_payment = true para lo que sí ocurrió con el pedido pagado: la amonestación del cliente
+--    descontada del reembolso, las de la pipa con dinero y las de retraso.
+UPDATE cancellations SET after_payment = true
+ WHERE NOT after_payment AND penalty > 0
+   AND ((by_party = 'client' AND penalty_status = 'aplicada')
+        OR (by_party = 'provider' AND phase IN ('firmado','en_camino','retraso'))
+        OR phase = 'retraso');
+-- 2) Amonestaciones del cliente que nunca se descontaron: ya no se cobran.
+UPDATE cancellations SET penalty_status = 'condonada'
+ WHERE by_party = 'client' AND penalty_status = 'pendiente';
+-- 3) Cancelaciones con contrato firmado pero sin pago completo (de cualquier lado): el monto se
+--    conserva para el historial, pero quedan condonadas y fuera del bloqueo (after_payment = false).
+UPDATE cancellations SET penalty_status = 'condonada'
+ WHERE penalty_status = 'pendiente' AND NOT after_payment AND phase IN ('firmado','en_camino');

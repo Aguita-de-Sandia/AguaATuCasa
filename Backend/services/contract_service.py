@@ -3,15 +3,17 @@
 Nace cuando todos aceptan la misma versión (status 'accepted'): se guarda una foto en
 orders.contract. Desde entonces el precio, los litros, la pipa y el reparto no cambian.
 
-No hay cuenta concentradora: el dinero solo se "cobra" si ya se movió. La pipa solo sale con el
-pedido pagado completo (status 'funded'). Por eso:
-- contrato firmado pero sin pago completo (status 'accepted'): sin amonestación en dinero. El cliente
-  cuenta una cancelación hacia el bloqueo (2 en 30 días -> 7 días); la pipa recibe un strike. Quien ya
-  pagó recibe el 100 % (lo reembolsa la pipa);
+No hay cuenta concentradora: el dinero solo se "cobra" si ya se movió. El viaje solo se confirma
+(la pipa solo sale) con el pedido pagado completo (status 'funded'). Por eso:
+- contrato firmado pero sin pago completo (status 'accepted'), cancele quien cancele: nadie se movió.
+  $0, SIN strike para la pipa y NO cuenta para el bloqueo del cliente. Quien ya pagó recibe el 100 %
+  (lo reembolsa la pipa);
 - pagado completo, cancela el cliente: la amonestación se descuenta del reembolso (proporcional a lo
-  que pagó cada hogar) y la pipa se la queda; queda 'aplicada' al instante, nunca como deuda;
-- pagado completo, cancela la pipa: reembolsa el 100 % y su amonestación se suma a su corte semanal
-  con la plataforma (earnings.penalties, línea "Amonestaciones"), más un strike.
+  que pagó cada hogar) y la pipa se la queda; queda 'aplicada' al instante, nunca como deuda. Cuenta
+  para el bloqueo (2 en 30 días -> 7 días);
+- pagado completo, cancela la pipa: reembolsa el 100 % y su amonestación se suma a su liquidación
+  semanal con la plataforma (settlement_service, línea "Amonestaciones"), más un strike.
+Solo las cancelaciones con after_payment = true cuentan para el bloqueo y llevan amonestación/strike.
 """
 
 import json
@@ -27,7 +29,6 @@ LATE_S = 60 * 60                   # la pipa se considera tarde 60 min después 
 BLOCK_WINDOW_DAYS = 30
 BLOCK_CANCELS = 2
 BLOCK_DAYS = 7
-OVERDUE_DAYS = 7                   # amonestación de la pipa sin pagar en su corte tras 7 días
 
 CLIENT_SIGNED = (Decimal("0.10"), Decimal("50"))      # (porcentaje del total, mínimo)
 CLIENT_TRANSIT_MIN_PCT = Decimal("0.25")              # mínimo del 25 % del total
@@ -82,6 +83,7 @@ def default_policy(provider, total) -> dict:
                           "min_penalty": num(min(total, money(total * CLIENT_TRANSIT_MIN_PCT)))},
             "retraso": {"penalty": 0},
         },
+        "before_payment": {"penalty": 0, "strike": False, "counts_toward_block": False, "refund_pct": 100},
         "provider": {
             "firmado": {"pct": int(PROVIDER_SIGNED[0] * 100), "min": num(PROVIDER_SIGNED[1]),
                         "penalty": num(_cap(total, *PROVIDER_SIGNED)), "refund_pct": 100, "strike": True},
@@ -230,14 +232,11 @@ def plan(conn, order, party: str, now: float) -> dict:
                                    f"se te reembolsa lo pagado ({_fmt(paid_total)}) y la amonestación "
                                    f"de {_fmt(pp)} se carga a la pipa."}
         if not funded:
-            n = used + 1
-            why = ("Sin costo: aún no están todos los pagos, así que la pipa no ha salido. "
-                   f"Cuenta como cancelación {min(n, BLOCK_CANCELS)} de {BLOCK_CANCELS} en 30 días"
-                   + (f"; con {BLOCK_CANCELS} no podrás crear pedidos por {BLOCK_DAYS} días." if n < BLOCK_CANCELS
-                      else f": no podrás crear pedidos por {BLOCK_DAYS} días.") )
+            why = ("Sin costo y sin sanción: el viaje se confirma hasta que el pedido está pagado completo, "
+                   "así que la pipa no se ha movido. No cuenta para el bloqueo.")
             if paid_total:
                 why += f" Quien ya pagó recibe el 100 % ({_fmt(paid_total)}); lo reembolsa la pipa."
-            return {**out, "refund": paid_total, "counts": True, "cancel_count": n,
+            return {**out, "refund": paid_total, "counts": False, "cancel_count": 0,
                     "collected_via": "none", "explanation": why}
         if phase == "firmado":
             pen = _cap(total, *CLIENT_SIGNED)
@@ -259,10 +258,11 @@ def plan(conn, order, party: str, now: float) -> dict:
 
     # party == "provider"
     if not funded:
-        return {**out, "refund": paid_total, "strike": True, "collected_via": "none",
-                "explanation": ("Si cancelas con el contrato firmado y el pedido aún sin pago completo no hay "
-                                "amonestación en dinero, pero sumas un strike en tu reputación. "
-                                f"Debes reembolsar el 100 % de lo ya pagado ({_fmt(paid_total)}).")}
+        why = ("Sin costo y sin sanción: el viaje se confirma hasta que el pedido está pagado completo, "
+               "así que nadie se ha movido. No sumas strike ni amonestación.")
+        if paid_total:
+            why += f" Debes reembolsar el 100 % de lo ya pagado ({_fmt(paid_total)})."
+        return {**out, "refund": paid_total, "strike": False, "collected_via": "none", "explanation": why}
     pct, minimum = PROVIDER_SIGNED if phase == "firmado" else PROVIDER_TRANSIT
     pen = _cap(total, pct, minimum)
     pct_txt = f"{int(pct * 100)} %"
@@ -271,7 +271,7 @@ def plan(conn, order, party: str, now: float) -> dict:
             "explanation": (f"Si cancelas con el pedido pagado ({'pipa en camino' if phase == 'en_camino' else 'aún sin salir'}) "
                             f"debes reembolsar el 100 % ({_fmt(paid_total)}), sumas un strike y recibes una "
                             f"amonestación de {_fmt(pen)} ({pct_txt} del total, mínimo {_fmt(minimum)}). "
-                            "La amonestación se suma a tu corte semanal con la plataforma, en la línea "
+                            "La amonestación se suma a tu liquidación semanal con la plataforma, en la línea "
                             "\"Amonestaciones\".")}
 
 
@@ -313,19 +313,21 @@ def terms(conn, order) -> list:
         "2. Cada hogar paga únicamente su parte del total, según los litros que pidió.",
         f"3. Forma de pago: por CoDi, a la cuenta (CLABE) de {pipa}. La plataforma no recibe ni "
         "retiene tu dinero.",
-        "4. Si cancela el cliente antes de que el pedido esté pagado completo (la pipa aún no sale): "
-        f"sin costo, pero cuenta como cancelación; con {BLOCK_CANCELS} en 30 días no podrá crear pedidos por "
-        f"{BLOCK_DAYS} días. Quien ya pagó recibe el 100 %. Con el pedido pagado y la pipa sin salir, la "
-        f"amonestación es de {cp['firmado']['pct']} % del total (mínimo {_fmt(cp['firmado']['min'])}); con la "
-        "pipa en camino, el cargo de traslado (cargo fijo más la distancia), con un mínimo de "
-        f"{cp['en_camino']['min_pct']} % del total. La amonestación se descuenta del reembolso y la pipa se "
-        "queda con ella por su tiempo y traslado; nunca se cobra aparte ni excede lo pagado.",
-        "5. Si cancela la pipa antes de que el pedido esté pagado completo: sin costo en dinero, strike en "
-        "su reputación y reembolso del 100 % de lo pagado. Con el pedido pagado: reembolsa el 100 %, suma "
-        f"un strike y recibe una amonestación de {pp['firmado']['pct']} % del total (mínimo "
-        f"{_fmt(pp['firmado']['min'])}) si aún no sale, o de {pp['en_camino']['pct']} % (mínimo "
-        f"{_fmt(pp['en_camino']['min'])}) si va en camino. Esa amonestación se suma a su corte semanal con "
-        "la plataforma y se queda con ella para financiar el soporte y la verificación de reportes.",
+        "4. Antes de que el pedido esté pagado completo el viaje no está confirmado: si cancela cualquiera de "
+        "las partes con el contrato firmado, es sin costo y sin sanción para nadie (la pipa no recibe "
+        "strike y al cliente no le cuenta para el bloqueo). Quien ya pagó recibe el 100 %. Con el pedido "
+        f"pagado y la pipa sin salir, la amonestación del cliente es de {cp['firmado']['pct']} % del total "
+        f"(mínimo {_fmt(cp['firmado']['min'])}); con la pipa en camino, el cargo de traslado (cargo fijo más la "
+        f"distancia), con un mínimo de {cp['en_camino']['min_pct']} % del total. Se descuenta del reembolso y "
+        "la pipa se queda con ella por su tiempo y traslado; nunca se cobra aparte ni excede lo pagado. "
+        f"Estas cancelaciones cuentan para el bloqueo: con {BLOCK_CANCELS} en 30 días no podrá crear pedidos por "
+        f"{BLOCK_DAYS} días.",
+        "5. Si cancela la pipa con el pedido ya pagado: reembolsa el 100 %, suma un strike y recibe una "
+        f"amonestación de {pp['firmado']['pct']} % del total (mínimo {_fmt(pp['firmado']['min'])}) si aún no "
+        f"sale, o de {pp['en_camino']['pct']} % (mínimo {_fmt(pp['en_camino']['min'])}) si va en camino. Esa "
+        "amonestación se suma a su liquidación semanal con la plataforma, que se queda con ella para "
+        "financiar el soporte y la verificación de reportes. Antes del pago completo, cancelar no tiene "
+        "costo ni strike.",
         "6. Retraso: si la pipa no llega 60 minutos después de la hora pactada" +
         (f" ({when})" if when else "") + " o de su tiempo estimado de llegada, puedes cancelar "
         "gratis, recibes el 100 % y la amonestación se carga a la pipa.",
@@ -333,7 +335,7 @@ def terms(conn, order) -> list:
         "la pipa directamente a cada hogar; quedan registrados como pendientes hasta que la pipa los "
         "marque como hechos.",
         "8. Las amonestaciones no se cobran por CoDi desde la plataforma: la del cliente se descuenta de "
-        "su reembolso (proporcional a lo que pagó cada hogar) y la de la pipa se suma a su corte semanal.",
+        "su reembolso (proporcional a lo que pagó cada hogar) y la de la pipa se suma a su liquidación semanal.",
         f"9. Quejas y reportes: una vez entregado el pedido ya no se cancela; reporta cualquier problema "
         f"desde el pedido o escribe a soporte: {SUPPORT_EMAIL}.",
     ]
@@ -373,7 +375,8 @@ def cancellation_json(row) -> dict | None:
         "phase": row["phase"], "penalty": num(row["penalty"]), "refund_total": num(row["refund_total"]),
         "reason": row["reason"], "penalty_status": row["penalty_status"],
         "collected_via": _collected_via(row),
-        "counts_toward_block": row["by_party"] == "client" and row["phase"] in ("firmado", "en_camino"),
+        "counts_toward_block": bool(row["by_party"] == "client" and row["after_payment"]
+                                    and row["phase"] in ("firmado", "en_camino")),
         "created_at": row["created_at"].isoformat() if row["created_at"] else None,
     }
 
@@ -387,12 +390,13 @@ def order_cancellation(conn, order_id: int):
 
 
 def record_cancellation(conn, order, by, now, *, household_id=None, provider_id=None, phase, penalty, refund_total,
-            reason, status):
+            reason, status, after_payment=False):
     return conn.execute(
         """INSERT INTO cancellations (order_id, by_party, household_id, provider_id, phase, penalty,
-                                      refund_total, reason, penalty_status, created_at)
-           VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, to_timestamp(%s)) RETURNING *""",
-        (order["id"], by, household_id, provider_id, phase, penalty, refund_total, reason, status, now),
+                                      refund_total, reason, penalty_status, after_payment, created_at)
+           VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, to_timestamp(%s)) RETURNING *""",
+        (order["id"], by, household_id, provider_id, phase, penalty, refund_total, reason, status,
+         after_payment, now),
     ).fetchone()
 
 
@@ -439,17 +443,17 @@ def client_cancel(conn, order, household_id: int, reason, now: float) -> dict:
     conn.execute("UPDATE orders SET status = 'cancelled', updated_at = now() WHERE id = %s", (order["id"],))
     phase = "retraso" if pl["late"] else pl["phase"]
     row = record_cancellation(conn, order, "client", now, household_id=household_id, phase=phase, penalty=penalty,
-                  refund_total=refund_total, reason=reason, status=status)
+                  refund_total=refund_total, reason=reason, status=status, after_payment=bool(pl["funded"]))
     if pl["late"] and pl["provider_penalty"] > 0:
         record_cancellation(conn, order, "provider", now, provider_id=order["provider_id"], phase="retraso",
                 penalty=pl["provider_penalty"], refund_total=Decimal("0"),
-                reason="Retraso de la pipa", status="pendiente")
+                reason="Retraso de la pipa", status="pendiente", after_payment=True)
     return row
 
 
 def provider_cancel(conn, order, provider_id: int, reason, now: float) -> dict:
-    """La pipa cancela con contrato firmado: reembolso total y strike. Con el pedido pagado
-    completo, además una amonestación que va a su corte semanal."""
+    """La pipa cancela con contrato firmado: reembolso total. Solo con el pedido pagado completo hay
+    strike y una amonestación que va a su liquidación semanal."""
     from services import reputation_service
     pl = plan(conn, order, "provider", now)
     if not pl["allowed"]:
@@ -458,9 +462,11 @@ def provider_cancel(conn, order, provider_id: int, reason, now: float) -> dict:
     conn.execute("UPDATE orders SET status = 'cancelled', updated_at = now() WHERE id = %s", (order["id"],))
     status = "pendiente" if pl["penalty"] > 0 else "condonada"
     row = record_cancellation(conn, order, "provider", now, provider_id=provider_id, phase=pl["phase"],
-                  penalty=pl["penalty"], refund_total=pl["refund"], reason=reason, status=status)
-    reputation_service.add_strike(
-        conn, provider_id, f"Cancelaste el pedido #{order['id']} con contrato firmado", now)
+                  penalty=pl["penalty"], refund_total=pl["refund"], reason=reason, status=status,
+                  after_payment=bool(pl["funded"]))
+    if pl["strike"]:       # solo con el pedido pagado completo: antes del pago nadie se movió
+        reputation_service.add_strike(
+            conn, provider_id, f"Cancelaste el pedido #{order['id']} con el pedido ya pagado", now)
     return row
 
 
@@ -478,11 +484,12 @@ def mark_refund_done(conn, order, member_id: int) -> None:
 
 # ---------------------------------------------------------------- bloqueo y resumen
 def _counted_rows(conn, household_id: int, now: float) -> list:
-    """Cancelaciones del cliente que cuentan para el bloqueo: con contrato firmado (fase 'firmado' o
-    'en_camino'), tengan o no amonestación en dinero. Las gratis por retraso de la pipa no cuentan."""
+    """Cancelaciones del cliente que cuentan para el bloqueo: solo con el pedido ya pagado completo
+    (fase 'firmado' o 'en_camino' y after_payment). Antes del pago y las gratis por retraso no cuentan."""
     return conn.execute(
         """SELECT created_at FROM cancellations
             WHERE by_party = 'client' AND household_id = %s AND phase IN ('firmado', 'en_camino')
+              AND after_payment
               AND created_at > to_timestamp(%s) ORDER BY created_at DESC""",
         (household_id, now - BLOCK_WINDOW_DAYS * 86400),
     ).fetchall()
@@ -507,7 +514,7 @@ def require_not_blocked(conn, household_id: int) -> None:
     until = client_block(conn, household_id, fleet.now())
     if until is not None:
         raise ApiError(403, "client_blocked",
-                       "Cancelaste dos pedidos con contrato firmado en 30 días: no puedes crear pedidos "
+                       "Cancelaste dos pedidos ya pagados en 30 días: no puedes crear pedidos "
                        f"hasta el {until.astimezone(fleet.MX_TZ):%d/%m/%Y %H:%M}.",
                        {"details": {"blocked_until": until.isoformat()}})
 
@@ -517,35 +524,23 @@ def penalties_summary(conn, household: dict, provider, now: float, side=None) ->
     if side is None:
         side = "proveedor" if household["role"] == "proveedor" else "cliente"
     if side == "proveedor" and provider is not None:
-        row = conn.execute(
-            """SELECT COUNT(*) AS n, COALESCE(SUM(penalty), 0) AS s FROM cancellations
-                WHERE by_party = 'provider' AND provider_id = %s AND penalty > 0
-                  AND penalty_status = 'pendiente'""",
-            (provider["id"],),
-        ).fetchone()
-        old = conn.execute(
-            """SELECT COUNT(*) AS n, COALESCE(SUM(penalty), 0) AS s FROM cancellations
-                WHERE by_party = 'provider' AND provider_id = %s AND penalty > 0
-                  AND penalty_status = 'pendiente' AND created_at < to_timestamp(%s)""",
-            (provider["id"], now - OVERDUE_DAYS * 86400),
-        ).fetchone()
-        blocked = None
-        overdue = {"overdue_count": old["n"], "overdue_total": num(money(old["s"]))}
-    else:
-        row = conn.execute(
-            """SELECT COUNT(*) AS n, COALESCE(SUM(penalty), 0) AS s FROM cancellations
-                WHERE by_party = 'client' AND household_id = %s AND penalty > 0
-                  AND penalty_status = 'pendiente'""",
-            (household["id"],),
-        ).fetchone()
-        blocked = client_block(conn, household["id"], now)
-        overdue = {"overdue_count": 0, "overdue_total": 0}
+        from services import settlement_service   # import perezoso: evita un ciclo con fleet_service
+        return {**settlement_service.summary(conn, provider["id"], now), "blocked_until": None}
+    row = conn.execute(
+        """SELECT COUNT(*) AS n, COALESCE(SUM(penalty), 0) AS s FROM cancellations
+            WHERE by_party = 'client' AND household_id = %s AND penalty > 0
+              AND penalty_status = 'pendiente'""",
+        (household["id"],),
+    ).fetchone()
+    blocked = client_block(conn, household["id"], now)
     return {"pending_count": row["n"], "pending_total": num(money(row["s"])),
-            "blocked_until": blocked.isoformat() if blocked else None, **overdue}
+            "blocked_until": blocked.isoformat() if blocked else None,
+            "overdue_count": 0, "overdue_total": 0, "suspended": False, "next_due_at": None}
 
 
 def provider_penalties(conn, provider_id: int, start, end) -> Decimal:
-    """Amonestaciones pendientes de la pipa dentro del periodo [start, end]."""
+    """Amonestaciones pendientes de la pipa dentro del periodo [start, end] (las del periodo en curso;
+    las de semanas cerradas ya viven en su liquidación)."""
     row = conn.execute(
         """SELECT COALESCE(SUM(penalty), 0) AS s FROM cancellations
             WHERE by_party = 'provider' AND provider_id = %s AND penalty_status = 'pendiente'

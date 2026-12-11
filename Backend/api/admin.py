@@ -8,7 +8,8 @@ from flask import Blueprint, jsonify, request
 from core import config
 from core.db import get_conn
 from core.errors import ApiError
-from services import report_service
+from services import fleet_logic as fleet
+from services import report_service, settlement_service
 
 bp = Blueprint("admin", __name__)
 
@@ -41,3 +42,26 @@ def resolve_report(report_id):
     body = body if isinstance(body, dict) else {}
     with get_conn() as conn:
         return jsonify(report_service.resolve(conn, report_id, body.get("status"), body.get("note")))
+
+
+@bp.get("/api/admin/settlements")
+@require_admin
+def list_settlements():
+    with get_conn() as conn:
+        return jsonify({"settlements": settlement_service.list_all(conn, request.args.get("status"))})
+
+
+@bp.post("/api/admin/settlements/<int:settlement_id>/verify")
+@require_admin
+def verify_settlement(settlement_id):
+    body = request.get_json(silent=True)
+    body = body if isinstance(body, dict) else {}
+    with get_conn() as conn:
+        return jsonify(settlement_service.verify(conn, settlement_id, body.get("paid"), fleet.now()))
+
+
+@bp.post("/api/admin/settlements/<int:settlement_id>/waive")
+@require_admin
+def waive_settlement(settlement_id):
+    with get_conn() as conn:
+        return jsonify(settlement_service.waive(conn, settlement_id, fleet.now()))

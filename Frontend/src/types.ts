@@ -30,9 +30,13 @@ export interface Penalties {
   pending_count: number
   pending_total: number
   blocked_until: string | null
-  /** Pipero: amonestaciones sin pagar en su corte por más de 7 días. */
+  /** Pipero: liquidaciones pendientes vencidas (sin pagar pasado su plazo). */
   overdue_count?: number
   overdue_total?: number
+  /** Pipero: suspendida por adeudo (liquidación pendiente vencida). */
+  suspended?: boolean
+  /** Pipero: próximo vencimiento de una liquidación pendiente. */
+  next_due_at?: string | null
 }
 
 /** GET /api/me (API_V3 §1). */
@@ -283,6 +287,8 @@ export interface OpenRequestsResponse {
   server_time: number
   me: { lat: number; lng: number }
   requests: OpenRequest[]
+  /** Pipa suspendida por adeudo: no recibe solicitudes. */
+  suspended?: boolean
 }
 
 // ------------------------------------------------------------ pipas en el mapa
@@ -449,6 +455,13 @@ export interface QuotesResponse {
 
 export type TrackingPhase = 'esperando_fondeo' | 'programada' | 'en_camino' | 'llego' | 'entregada'
 
+export interface TrackingStep {
+  key: 'pagado' | 'en_camino' | 'llego' | 'entregado'
+  label: string
+  done: boolean
+  state: 'done' | 'current' | 'todo'
+}
+
 export interface Tracking {
   order_id: number | string
   status: string
@@ -462,6 +475,13 @@ export interface Tracking {
     tier: Tier
   } | null
   destination: { lat: number; lng: number; address?: string | null }
+  /** Desde dónde salió la pipa (null hasta que se despacha). */
+  origin?: { lat: number; lng: number } | null
+  /** Largo del viaje y lo que falta (km, en línea recta). */
+  distance_km?: number | null
+  remaining_km?: number | null
+  steps?: TrackingStep[]
+  contract_signed?: boolean
   truck: { lat: number; lng: number } | null
   route: LatLngTuple[]
   dispatched_at: string | null

@@ -14,10 +14,10 @@ export interface LiveTracking {
 }
 
 /**
- * Consulta /api/orders/:id/tracking cada 3 s y, entre respuestas, interpola la
+ * Consulta /api/orders/:id/tracking cada `pollMs` (3 s por defecto) y, entre respuestas, interpola la
  * posición sobre `tracking.route` con el reloj local.
  */
-export function useTracking(orderId: string | undefined, enabled = true): LiveTracking {
+export function useTracking(orderId: string | undefined, enabled = true, pollMs = 3000): LiveTracking {
   const { request } = useApi()
   const [snap, setSnap] = useState<{ data: Tracking; at: number } | null>(null)
   const now = useServerNow(5)
@@ -36,12 +36,12 @@ export function useTracking(orderId: string | undefined, enabled = true): LiveTr
       }
     }
     void load()
-    const id = window.setInterval(() => void load(), 3000)
+    const id = window.setInterval(() => void load(), pollMs)
     return () => {
       cancelled = true
       window.clearInterval(id)
     }
-  }, [orderId, enabled, request])
+  }, [orderId, enabled, pollMs, request])
 
   if (!snap) return { tracking: null, truck: null, progress: 0, remainingS: null }
   const t = snap.data

@@ -4,6 +4,7 @@ from decimal import Decimal, InvalidOperation
 
 from flask import Blueprint, g, jsonify, request
 
+from api.fleet import _coord
 from core.auth import require_client, require_user
 from core.db import get_conn
 from core.errors import ApiError
@@ -90,6 +91,13 @@ def create_order():
         raise ApiError(400, "missing_liters", "No pude saber cuántos litros necesitas",
                        {"missing": parsed.get("missing") or ["liters"], "parsed": parsed})
     max_budget = _pos_money(parsed["max_budget"], "max_budget") if parsed.get("max_budget") else None
+    # Punto de entrega confirmado en el mapa (opcional; lat y lng van juntos).
+    lat = lng = None
+    if body.get("lat") is not None or body.get("lng") is not None:
+        lat = _coord(body.get("lat"), "lat", -90, 90)
+        lng = _coord(body.get("lng"), "lng", -180, 180)
+    address = body.get("address")
+    address = address.strip()[:200] if isinstance(address, str) and address.strip() else None
 
     with get_conn() as conn:
         contract_service.require_not_blocked(conn, g.household["id"])
@@ -99,11 +107,11 @@ def create_order():
             code = new_invite_code()
             row = conn.execute(
                 """INSERT INTO orders (organizer_id, raw_text, liters_total, zone, time_window,
-                                       max_budget, status, invite_code)
-                   VALUES (%s, %s, %s, %s, %s, %s, 'draft', %s)
+                                       max_budget, status, invite_code, lat, lng, address)
+                   VALUES (%s, %s, %s, %s, %s, %s, 'draft', %s, %s, %s, %s)
                    ON CONFLICT (invite_code) DO NOTHING RETURNING id""",
                 (g.household["id"], text.strip(), liters, parsed.get("zone"),
-                 parsed.get("time_window"), max_budget, code),
+                 parsed.get("time_window"), max_budget, code, lat, lng, address),
             ).fetchone()
             if row:
                 order_id = row["id"]
@@ -327,6 +335,7 @@ def invite_preview(code):
     with get_conn() as conn:
         r = conn.execute(
             """SELECT o.id, o.zone, o.time_window, o.liters_total, o.status,
+                      o.lat, o.lng, o.address,
                       h.name AS organizer_name,
                       (SELECT COUNT(*) FROM order_members WHERE order_id = o.id) AS members_count
                  FROM orders o JOIN households h ON h.id = o.organizer_id
@@ -343,6 +352,9 @@ def invite_preview(code):
         "members_count": r["members_count"],
         "organizer_name": r["organizer_name"],
         "status": r["status"],
+        "lat": r["lat"],
+        "lng": r["lng"],
+        "address": r["address"],
     })
 
 

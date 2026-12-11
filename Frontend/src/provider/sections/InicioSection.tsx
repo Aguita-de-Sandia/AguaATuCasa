@@ -13,6 +13,7 @@ import type { ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 import { mxn } from '../../api/provider'
 import { ProviderTierBadge } from '../../components/provider/ProviderTierBadge'
+import { SettlementBanner } from '../../components/provider/SettlementBanner'
 import { useBankAccount } from '../../hooks/useBankAccount'
 import { useProviderEarnings } from '../../hooks/useProviderEarnings'
 import { useProviderMe } from '../../hooks/useProviderMe'
@@ -64,6 +65,7 @@ export function InicioSection() {
     return c?.signed && (c.phase === 'firmado' || c.phase === 'en_camino')
   })
   const penalty = me?.penalties?.pending_total ?? earnings.data?.penalties ?? 0
+  const suspended = me?.penalties?.suspended === true
   const overdue = me?.penalties?.overdue_count ?? 0
   const penaltyCount = me?.penalties?.pending_count ?? 0
   const interviewDone = me?.provider ? me.provider.interview_done !== false : null
@@ -77,6 +79,7 @@ export function InicioSection() {
 
   return (
     <SectionFrame title="Inicio" subtitle="Resumen de tu pipa hoy">
+      <SettlementBanner penalties={me?.penalties} />
       {interviewDone === false && (
         <Link
           to="/proveedor/entrevista"
@@ -126,16 +129,16 @@ export function InicioSection() {
         </Kpi>
         <Kpi
           icon={AlertTriangle}
-          label="Amonestaciones"
+          label="Liquidación semanal"
           to="/proveedor/cuenta"
-          tone={penalty > 0 ? 'text-error' : 'text-ink-muted'}
+          tone={suspended || penalty > 0 ? 'text-error' : 'text-ink-muted'}
         >
-          <p className={`cifra-lg ${penalty > 0 ? 'text-error' : 'text-ink'}`}>{mxn(penalty)}</p>
+          <p className={`cifra-lg ${suspended || penalty > 0 ? 'text-error' : 'text-ink'}`}>{mxn(penalty)}</p>
           <p className="nota text-ink-subtle">
-            {overdue > 0
-              ? 'Vencidas: págalas en tu corte para recibir solicitudes'
+            {suspended || overdue > 0
+              ? 'Vencida: págala para volver a recibir solicitudes'
               : penaltyCount > 0
-                ? `${penaltyCount} en tu corte semanal`
+                ? `${penaltyCount} por pagar (comisión y amonestaciones)`
                 : 'Sin pendientes'}
           </p>
         </Kpi>

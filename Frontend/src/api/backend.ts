@@ -387,7 +387,7 @@ export async function backendApi<T>(
   let m: RegExpMatchArray | null
 
   if (method === 'POST' && path === '/api/orders') {
-    const r = await raw<{ order: BOrder }>(ctx, 'POST', '/api/orders', clean({ text: body.text, liters: body.liters }))
+    const r = await raw<{ order: BOrder }>(ctx, 'POST', '/api/orders', clean({ text: body.text, liters: body.liters, lat: body.lat, lng: body.lng, address: body.address }))
     return asOrder(r.order)
   }
 
@@ -459,6 +459,9 @@ export async function backendApi<T>(
       total?: number | null
       offer_total?: number | null
       max_budget?: number | null
+      lat?: number | null
+      lng?: number | null
+      address?: string | null
     }>(ctx, 'GET', path)
     const preview: Order = {
       id: String(p.order_id),
@@ -476,6 +479,9 @@ export async function backendApi<T>(
       negotiation_log: [],
       funding: { confirmed: 0, requested: 0, total: 0 },
       created_at: new Date().toISOString(),
+      lat: p.lat ?? null,
+      lng: p.lng ?? null,
+      address: p.address ?? null,
     }
     return preview as T
   }

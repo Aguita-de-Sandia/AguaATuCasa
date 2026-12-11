@@ -19,7 +19,7 @@ Se suma a `API_V2.md`, que sigue vigente. Este documento es el contrato comparti
 - **`GET /api/me`** agrega estos campos:
   - `role_locked: bool`
   - `side: 'cliente' | 'proveedor' | null`. Es `null` mientras no haya rol fijado.
-  - `penalties: { pending_count, pending_total, blocked_until: string | null, overdue_count, overdue_total }`
+  - `penalties: { pending_count, pending_total, blocked_until: string | null, overdue_count, overdue_total, suspended, next_due_at }` (para la pipa, basado en liquidaciones: ver API_V5.md)
 - **Cumplimiento en el backend:**
   - Nuevo decorador `require_client`: la cuenta debe tener rol fijado del lado cliente. Si no, responde 403 `role_mismatch`, "Esta cuenta es de pipero; los pedidos se hacen desde una cuenta de cliente."
   - Endpoints que lo usan: crear pedido (`POST /api/orders`, `/api/orders/direct`, `/api/orders/bid`), unirse (`/api/orders/join`), `/api/quotes`, `/api/fleet/quotes`, negociar, aceptar, pagar o cobrar CoDi como miembro, calificar y reportar.
@@ -57,9 +57,9 @@ No hay cuenta concentradora: el cliente paga directo a la pipa por CoDi y la pip
 | Momento | Cancela el cliente (organizador) | Cancela la pipa |
 |---|---|---|
 | Sin contrato (draft, offered o no_offer) | Gratis | Gratis: rechaza o no acepta |
-| **A.** Firmado, pedido **sin pago completo** (`accepted`; la pipa no ha salido) | **$0**. Cuenta como cancelación para el bloqueo (2 en 30 días → 7 días sin crear pedidos). Quien ya pagó recibe el 100 %, que reembolsa la pipa. | **$0** en dinero, **strike** y reembolso del 100 % de lo ya pagado. |
-| **B.** Pagado completo, la pipa aún no sale (`dispatched_at` null) | Amonestación del **10 %**, mínimo **$50**, nunca más de lo pagado. Se **descuenta del reembolso** y la pipa se la queda. | Reembolsa el **100 %**, **strike** y amonestación del **20 %**, mínimo **$150**, a su corte semanal. |
-| **B.** Pagado completo, pipa en camino | Cargo de traslado (`fixed_fee` más distancia), mínimo 25 % del total, nunca más de lo pagado. Se descuenta del reembolso y la pipa se lo queda. | Reembolsa el 100 %, strike y amonestación del **30 %**, mínimo **$250**, a su corte semanal. |
+| **A. Antes de pagar.** Firmado, pedido **sin pago completo** (`accepted`; el viaje aún no está confirmado) | **Sin costo y sin sanción para nadie.** $0, **no** cuenta para el bloqueo. Quien ya pagó recibe el 100 %, que reembolsa la pipa. | **$0**, **sin strike** y reembolso del 100 % de lo ya pagado. |
+| **B.** Pagado completo, la pipa aún no sale (`dispatched_at` null) | Amonestación del **10 %**, mínimo **$50**, nunca más de lo pagado. Se **descuenta del reembolso** y la pipa se la queda. | Reembolsa el **100 %**, **strike** y amonestación del **20 %**, mínimo **$150**, a su liquidación semanal. |
+| **B.** Pagado completo, pipa en camino | Cargo de traslado (`fixed_fee` más distancia), mínimo 25 % del total, nunca más de lo pagado. Se descuenta del reembolso y la pipa se lo queda. | Reembolsa el 100 %, strike y amonestación del **30 %**, mínimo **$250**, a su liquidación semanal. |
 | Entregado o liquidado | No se puede cancelar. Para quejas se usa un reporte. | No se puede cancelar. |
 | Retraso: la pipa no llegó 60 min después de la hora pactada o de su ETA | **Gratis** (100 % de reembolso), no cuenta para el bloqueo. La amonestación se carga a la **pipa** (30 %, mín. $250). | — |
 
@@ -67,11 +67,11 @@ Reglas de cobro:
 
 - Nunca se cobra una amonestación por pey/CoDi desde la plataforma; no se hacen llamadas reales.
   - **Cliente, pedido pagado:** el monto se descuenta del reembolso y se reparte entre los hogares **en proporción a lo que pagó cada uno**. La pipa se queda con ese monto por su tiempo y traslado. `penalty_status = 'aplicada'` desde el primer momento ("cobrada al descontarla del reembolso").
-  - **Cliente, pedido sin pago completo:** `penalty = 0`, `penalty_status = 'condonada'`. Solo cuenta para el bloqueo (cancelaciones con `phase` `firmado` o `en_camino`; las de retraso y las sin contrato no cuentan).
-  - **Pipa, pedido pagado:** reembolsa el 100 % y la amonestación (`penalty_status = 'pendiente'`) se suma a su **corte semanal** con la plataforma (el mismo QR CoDi de la comisión). Aparece en `/api/provider/earnings` como `penalties` (línea "Amonestaciones") y se resta del neto. El dinero se queda en la plataforma y financia el soporte y la verificación de reportes.
-  - **Pipa, sin pago completo o sin contrato:** `penalty = 0`; con contrato sí suma strike (`reputation_service.add_strike`).
-- Amonestación de la pipa sin pagar más de 7 días: se expone en `GET /api/me` → `penalties.overdue_count` y `overdue_total` (y el dashboard del pipero lo muestra). **No** se bloquean aún las solicitudes nuevas (requeriría tocar `fleet_service`); queda pendiente.
-- Bloqueo del cliente: con 2 cancelaciones con contrato firmado (aunque sin costo) en 30 días, el cliente no puede crear pedidos por **7 días**. `POST` de pedidos responde **403 `client_blocked`** con `details: {blocked_until}`.
+  - **Cliente, pedido sin pago completo:** `penalty = 0`, `penalty_status = 'condonada'`, `after_payment = false`. **No** cuenta para el bloqueo: solo cuentan las cancelaciones con el pedido ya pagado (`after_payment = true` y `phase` `firmado` o `en_camino`; las de retraso, las sin pago y las sin contrato no cuentan).
+  - **Pipa, pedido pagado:** reembolsa el 100 % y la amonestación (`penalty_status = 'pendiente'`) se suma a su **liquidación semanal** con la plataforma (ver API_V5.md): al cerrar la semana queda ligada a su `settlements` y se paga con ella. Aparece en `/api/provider/earnings` como `penalties` (línea "Amonestaciones") mientras la semana está en curso y se resta del neto. El dinero se queda en la plataforma y financia el soporte y la verificación de reportes.
+  - **Pipa, sin pago completo o sin contrato:** `penalty = 0` y **sin strike**. Solo con el pedido pagado suma strike (`reputation_service.add_strike`).
+- Liquidación de la pipa vencida sin pagar: suspende a la pipa por adeudo (cotizaciones, solicitudes, ofertas y aceptaciones nuevas). Ver API_V5.md.
+- Bloqueo del cliente: con 2 cancelaciones con el pedido ya pagado en 30 días, el cliente no puede crear pedidos por **7 días**. `POST` de pedidos responde **403 `client_blocked`** con `details: {blocked_until}`.
 - **Reembolsos:**
   - Como no hay cuenta concentradora, el reembolso lo hace la pipa.
   - Se registra cada obligación de reembolso: los miembros con pago confirmado quedan con `refund_due` (monto, ya sin la amonestación) y `refund_status` en `'pendiente'` o `'hecho'`.

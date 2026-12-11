@@ -1,9 +1,9 @@
 import { useEffect, useState } from 'react'
 import { useApi } from '../api'
-import type { MeResponse } from '../types'
+import type { MeResponse, Penalties } from '../types'
 
 export interface ProviderMe extends MeResponse {
-  penalties?: { pending_count: number; pending_total: number; blocked_until: string | null; overdue_count?: number; overdue_total?: number }
+  penalties?: Penalties
 }
 
 /** /api/me del pipero (entrevista hecha, amonestaciones pendientes). */
