@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react'
-import { BrowserRouter, Navigate, Route, Routes, useLocation } from 'react-router-dom'
+import { HashRouter, Navigate, Route, Routes, useLocation } from 'react-router-dom'
 import { Layout } from './components/Layout'
 import { AppAuthProvider } from './context/AuthContext'
 import { getHomePathForRole, rememberNext, takeNext, useAppAuth } from './context/authState'
@@ -48,7 +48,7 @@ function RoleHomeRedirect() {
 export default function App() {
   return (
     <AppAuthProvider>
-      <BrowserRouter>
+      <HashRouter>
         <Routes>
           <Route path="/login" element={<LoginPage />} />
           <Route path="/onboarding" element={<OnboardingPage />} />
@@ -73,7 +73,7 @@ export default function App() {
 
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
-      </BrowserRouter>
+      </HashRouter>
     </AppAuthProvider>
   )
 }

@@ -1,24 +1,13 @@
-import { SignIn, SignUp } from '@clerk/react'
+import { useClerk } from '@clerk/react'
 import { Logo } from '../components/Logo'
 import { useState } from 'react'
 import { Navigate, useLocation } from 'react-router-dom'
 import { getHomePathForRole, takeNext, useAppAuth } from '../context/authState'
 
-// Clerk dentro de nuestra tarjeta: sin segunda tarjeta, sin título ni pie
-// (las pestañas ya dicen "Iniciar sesión" / "Crear cuenta").
-const EMBEDDED_CLERK = {
-  elements: {
-    rootBox: { width: '100%' },
-    cardBox: { width: '100%', maxWidth: 'none', boxShadow: 'none', border: 0, borderRadius: 0 },
-    card: { boxShadow: 'none', border: 0, padding: '0.25rem 0 0', gap: '1rem', background: 'transparent' },
-    header: { display: 'none' },
-    footer: { display: 'none' },
-  },
-}
-
 export function LoginPage() {
   const { isLoaded, isSignedIn, user } = useAppAuth()
   const location = useLocation()
+  const clerk = useClerk()
   // Clerk manda aquí con ?modo=registro (p. ej. Google sin cuenta o al pedir el usuario)
   const [tab, setTab] = useState<'signin' | 'signup'>(() =>
     new URLSearchParams(location.search).get('modo') === 'registro' ? 'signup' : 'signin',
@@ -72,24 +61,27 @@ export function LoginPage() {
                   Crear cuenta
                 </button>
               </div>
-              <div className="flex justify-center">
-                {tab === 'signin' ? (
-                  <SignIn
-                    routing="hash"
-                    signUpUrl="/login?modo=registro"
-                    forceRedirectUrl="/"
-                    signUpForceRedirectUrl="/"
-                    appearance={EMBEDDED_CLERK}
-                  />
-                ) : (
-                  <SignUp
-                    routing="hash"
-                    signInUrl="/login"
-                    forceRedirectUrl="/"
-                    signInForceRedirectUrl="/"
-                    appearance={EMBEDDED_CLERK}
-                  />
-                )}
+              <div className="space-y-3 pt-1">
+                <p className="text-sm text-ink-muted">
+                  {tab === 'signin'
+                    ? 'Entra con Google o con tu correo. Te llevamos a la página segura de inicio de sesión y regresas aquí.'
+                    : 'Crea tu cuenta con Google o con tu correo en menos de un minuto.'}
+                </p>
+                <button
+                  type="button"
+                  disabled={!clerk.loaded}
+                  onClick={() => {
+                    const back = `${window.location.origin}/#/`
+                    if (tab === 'signin') {
+                      void clerk.redirectToSignIn({ signInForceRedirectUrl: back, signUpForceRedirectUrl: back })
+                    } else {
+                      void clerk.redirectToSignUp({ signUpForceRedirectUrl: back, signInForceRedirectUrl: back })
+                    }
+                  }}
+                  className="w-full rounded-xl bg-turquesa-600 py-3 text-sm font-bold text-white hover:bg-turquesa-700 disabled:opacity-60"
+                >
+                  {tab === 'signin' ? 'Iniciar sesión' : 'Crear cuenta'}
+                </button>
               </div>
             </div>
         </div>

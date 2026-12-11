@@ -145,7 +145,7 @@ export function OrderDetailPage() {
 
   async function handleCopyInvite() {
     if (!order) return
-    const url = `${window.location.origin}/unirse/${order.invite_code}`
+    const url = `${window.location.origin}/#/unirse/${order.invite_code}`
     try {
       await navigator.clipboard.writeText(url)
     } catch {
@@ -240,7 +240,7 @@ export function OrderDetailPage() {
     )
   }
 
-  const inviteUrl = `${window.location.origin}/unirse/${order.invite_code}`
+  const inviteUrl = `${window.location.origin}/#/unirse/${order.invite_code}`
   const whatsappUrl = `https://wa.me/?text=${encodeURIComponent(
     `¡Vamos a juntarnos para una pipa de agua en ${order.zone}! ` +
       `Únete al pedido en Agua en tu Casa, aparta tus litros y paga solo tu parte: ${inviteUrl}`,

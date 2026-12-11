@@ -143,11 +143,9 @@ export function AppAuthProvider({ children }: { children: ReactNode }) {
   return (
     <ClerkProvider
       publishableKey={CLERK_PUBLISHABLE_KEY}
-      afterSignOutUrl="/login"
+      afterSignOutUrl="/#/login"
       // Sin estas URLs Clerk termina el registro (Google, usuario faltante) en su
       // Account Portal, que en desarrollo regresa a localhost en vez de a Render.
-      signInUrl="/login"
-      signUpUrl="/login?modo=registro"
       signInFallbackRedirectUrl="/"
       signUpFallbackRedirectUrl="/"
       localization={esMX}
