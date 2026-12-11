@@ -147,6 +147,8 @@ ALTER TABLE orders ADD COLUMN IF NOT EXISTS scheduled_at    TIMESTAMPTZ;
 ALTER TABLE orders ADD COLUMN IF NOT EXISTS dispatched_at   TIMESTAMPTZ;
 ALTER TABLE orders ADD COLUMN IF NOT EXISTS dispatched_from JSONB;
 ALTER TABLE orders ADD COLUMN IF NOT EXISTS mode            TEXT DEFAULT 'negotiated';
+-- Oferta propia: cuándo se fijó la oferta vigente (las pipas demo pujan contando desde aquí).
+ALTER TABLE orders ADD COLUMN IF NOT EXISTS offer_at        TIMESTAMPTZ;
 
 -- ratings: una calificación por hogar y pedido (1 a 5 estrellas).
 CREATE TABLE IF NOT EXISTS ratings (

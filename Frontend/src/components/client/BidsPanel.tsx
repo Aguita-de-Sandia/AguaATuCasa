@@ -1,6 +1,6 @@
-import { Check, Clock, Gavel, Route } from 'lucide-react'
+import { Bot, Check, Clock, Gavel, Route, TrendingUp } from 'lucide-react'
 import { useState } from 'react'
-import { chooseBid, useApi } from '../../api'
+import { ApiError, chooseBid, raiseOffer, useApi } from '../../api'
 import { useBids } from '../../hooks/useBids'
 import { mxn } from '../../lib/format'
 import type { Order } from '../../types'
@@ -23,6 +23,35 @@ export function BidsPanel({
   const [actionError, setActionError] = useState<string | null>(null)
 
   const bids = (data?.bids ?? []).filter((b) => b.status === 'open')
+  const advice = data?.advice ?? null
+  const [newOffer, setNewOffer] = useState('')
+  const [raising, setRaising] = useState(false)
+  const [raiseMsg, setRaiseMsg] = useState<string | null>(null)
+
+  async function raise(value: number) {
+    if (!(value > 0)) return
+    setRaising(true)
+    setActionError(null)
+    setRaiseMsg(null)
+    try {
+      await raiseOffer(request, order.id, Math.round(value * 100) / 100)
+      setNewOffer('')
+      setRaiseMsg(`Listo: mandamos tu nueva oferta de $${mxn(value)} a las pipas.`)
+    } catch (err) {
+      if (err instanceof ApiError && err.code === 'offer_too_low') {
+        const min = Number(err.details?.min_suggested)
+        setActionError(
+          Number.isFinite(min) && min > 0
+            ? `Esa oferta es muy baja. Ofrece al menos $${mxn(min)}.`
+            : err.message,
+        )
+      } else {
+        setActionError(err instanceof Error ? err.message : 'No se pudo cambiar tu oferta.')
+      }
+    } finally {
+      setRaising(false)
+    }
+  }
 
   async function choose(bidId: number) {
     setChoosing(bidId)
@@ -115,6 +144,67 @@ export function BidsPanel({
             </li>
           ))}
         </ul>
+        {advice && !advice.ready && (
+          <p className="mt-3 nota text-ink-subtle">
+            Si en {Math.ceil(advice.wait_s / 60)} min ninguna pipa acepta tu precio, el agente te dirá
+            cuánto ofrecer y cómo pagar menos.
+          </p>
+        )}
+
+        {advice && advice.ready && (
+          <div className="mt-3 rounded-2xl border border-amber-300/60 bg-amber-50 p-3 text-ink">
+            <p className="flex items-center gap-1.5 text-sm font-extrabold">
+              <Bot className="h-4 w-4 text-turquesa-700" aria-hidden />
+              Consejo del agente
+            </p>
+            <p className="mt-1 text-sm">{advice.message}</p>
+            {advice.tips.length > 0 && (
+              <ul className="mt-2 list-disc space-y-1 pl-5 text-xs text-ink-muted">
+                {advice.tips.map((t) => (
+                  <li key={t}>{t}</li>
+                ))}
+              </ul>
+            )}
+            {isOrganizer && (
+              <div className="mt-3 space-y-2">
+                <button
+                  type="button"
+                  disabled={raising}
+                  onClick={() => void raise(advice.suggested_offer)}
+                  className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl bg-turquesa-600 px-4 py-2.5 text-sm font-bold text-white hover:bg-turquesa-700 disabled:opacity-50"
+                >
+                  <TrendingUp className="h-4 w-4" aria-hidden />
+                  {raising ? 'Enviando...' : `Ofrecer $${mxn(advice.suggested_offer)}`}
+                </button>
+                <div className="flex gap-2">
+                  <label htmlFor="nueva-oferta" className="sr-only">
+                    Otra cantidad
+                  </label>
+                  <input
+                    id="nueva-oferta"
+                    type="number"
+                    min={1}
+                    inputMode="decimal"
+                    value={newOffer}
+                    onChange={(e) => setNewOffer(e.target.value)}
+                    placeholder="Otra cantidad"
+                    className="min-w-0 flex-1 rounded-xl border border-line-strong bg-surface-raised px-3 py-2 text-sm"
+                  />
+                  <button
+                    type="button"
+                    disabled={raising || !(Number(newOffer) > 0)}
+                    onClick={() => void raise(Number(newOffer))}
+                    className="rounded-xl border border-turquesa-600 px-3 py-2 text-sm font-bold text-turquesa-700 disabled:opacity-50"
+                  >
+                    Ofrecer
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
+        )}
+
+        {raiseMsg && <p className="mt-2 text-xs font-semibold text-emerald-700">{raiseMsg}</p>}
         {actionError && <p className="mt-2 text-xs font-semibold text-error">{actionError}</p>}
       </div>
     </section>

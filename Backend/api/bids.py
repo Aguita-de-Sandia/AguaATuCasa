@@ -65,6 +65,19 @@ def get_bids(order_id):
     return jsonify(out)
 
 
+@bp.post("/api/orders/<int:order_id>/offer")
+@require_user
+def raise_offer(order_id):
+    offer = _offer_total(_body().get("offer_total"))
+    with get_conn() as conn:
+        order = lock_order(conn, order_id)
+        if order["organizer_id"] != g.household["id"]:
+            raise ApiError(403, "not_organizer", "Solo el organizador puede cambiar la oferta")
+        bid_service.raise_offer(conn, order, offer, fleet.now())
+        out = serialize_order(conn, order_id, g.household["id"])
+    return jsonify(out)
+
+
 @bp.post("/api/orders/<int:order_id>/bids/<int:bid_id>/choose")
 @require_user
 def choose_bid(order_id, bid_id):

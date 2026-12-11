@@ -46,6 +46,14 @@ export function createBidOrder(
   return request<Order>('/api/orders/bid', { method: 'POST', body: input })
 }
 
+/** Solo el organizador: sube (o ajusta) su oferta; las pipas vuelven a responder. */
+export function raiseOffer(request: Request, orderId: string, offerTotal: number) {
+  return request<Order>(`/api/orders/${orderId}/offer`, {
+    method: 'POST',
+    body: { offer_total: offerTotal },
+  })
+}
+
 export function getBids(request: Request, orderId: string) {
   return request<BidsResponse>(`/api/orders/${orderId}/bids`)
 }

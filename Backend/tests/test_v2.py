@@ -780,3 +780,31 @@ def test_provider_brief_in_order_offer(client, clock):
     assert o["offer"]["taxes"]["total"] == o["offer"]["total"]
     assert o["offer"]["taxes"]["water"] + o["offer"]["taxes"]["service"] == pytest.approx(o["offer"]["total"], abs=0.01)
     assert o["offer"]["weather_label"] is None          # el servicio de clima no respondió
+
+
+def test_bid_advice_after_three_minutes_and_raise_offer(client, clock):
+    quotes = {q["name"]: q["total"] for q in _quotes(client)["quotes"]}
+    oid = _bid(client, offer=round(min(quotes.values()) * 0.6))["id"]
+    clock.t += 60
+    b = client.get(f"/api/orders/{oid}/bids", headers=LUPITA).get_json()
+    assert b["bids"] and all(x["kind"] == "counter" for x in b["bids"])
+    assert b["advice"] == {"ready": False, "wait_s": 120}
+    clock.t += 125
+    b = client.get(f"/api/orders/{oid}/bids", headers=LUPITA).get_json()
+    adv = b["advice"]
+    assert adv["ready"] and adv["suggested_offer"] > b["offer_total"]
+    assert adv["lowest_counter"] == min(x["total"] for x in b["bids"])
+    assert adv["tips"] and "Nadie aceptó" in adv["message"]
+    # solo el organizador sube la oferta; muy baja -> 400
+    assert client.post(f"/api/orders/{oid}/offer", json={"offer_total": adv["suggested_offer"]},
+                       headers=BETO).status_code in (403, 404)
+    assert client.post(f"/api/orders/{oid}/offer", json={"offer_total": 1},
+                       headers=LUPITA).get_json()["error"]["code"] == "offer_too_low"
+    r = client.post(f"/api/orders/{oid}/offer", json={"offer_total": adv["suggested_offer"]}, headers=LUPITA)
+    assert r.status_code == 200 and r.get_json()["max_budget"] == adv["suggested_offer"]
+    # las pipas demo vuelven a pujar con el precio nuevo y el reloj del consejo se reinicia
+    b = client.get(f"/api/orders/{oid}/bids", headers=LUPITA).get_json()
+    assert b["bids"] == [] and b["elapsed_s"] == 0
+    clock.t += 60
+    b = client.get(f"/api/orders/{oid}/bids", headers=LUPITA).get_json()
+    assert any(x["kind"] == "accept" for x in b["bids"]) and b["advice"] is None

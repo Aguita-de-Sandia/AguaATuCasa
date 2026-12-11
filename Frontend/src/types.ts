@@ -256,11 +256,27 @@ export interface Bid {
   created_at: string
 }
 
+export type BidAdvice =
+  | { ready: false; wait_s: number }
+  | {
+      ready: true
+      wait_s: number
+      suggested_offer: number
+      lowest_counter: number | null
+      message: string
+      tips: string[]
+    }
+
 export interface BidsResponse {
   offer_total: number
   status: string
   suggested: { low: number; median: number }
   bids: Bid[]
+  offer_at?: string
+  elapsed_s?: number
+  advice_after_s?: number
+  /** null cuando ya hay una pipa que aceptó tu precio (o el pedido ya no está abierto). */
+  advice?: BidAdvice | null
 }
 
 export type ReportCategory =

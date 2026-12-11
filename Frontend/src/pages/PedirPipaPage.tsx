@@ -233,8 +233,8 @@ export function PedirPipaPage() {
   const medianTotal = median(quotes.map((q) => q.total))
   const offerValue = Number(offerInput) || 0
 
-  async function handleOffer() {
-    if (!(offerValue > 0)) {
+  async function handleOffer(amount: number = offerValue, scheduledAt?: string) {
+    if (!(amount > 0)) {
       setOfferError('Escribe cuánto quieres pagar por el total.')
       return
     }
@@ -247,7 +247,8 @@ export function PedirPipaPage() {
         lat: pos[0],
         lng: pos[1],
         address: address.trim() || `Ubicación marcada (${pos[0].toFixed(4)}, ${pos[1].toFixed(4)})`,
-        offer_total: Math.round(offerValue * 100) / 100,
+        offer_total: Math.round(amount * 100) / 100,
+        scheduled_at: scheduledAt,
       })
       navigate(`/pedido/${order.id}`)
     } catch (err) {
@@ -305,6 +306,16 @@ export function PedirPipaPage() {
       const d = new Date(days[dayIdx])
       d.setHours(h, m, 0, 0)
       scheduledAt = toIsoLocal(d)
+    }
+    // El cliente escribió menos de lo que cobra la pipa: se manda como oferta (estilo DiDi)
+    // a esta pipa y a las cercanas; aceptan o contraofertan y él elige.
+    const myPrice = Number(maxBudget)
+    if (myPrice > 0 && myPrice < liveChosen.total) {
+      setSubmitting(true)
+      setSubmitError(null)
+      await handleOffer(myPrice, scheduledAt || undefined)
+      setSubmitting(false)
+      return
     }
     setSubmitting(true)
     setSubmitError(null)
@@ -785,7 +796,7 @@ export function PedirPipaPage() {
 
                 <div>
                   <label htmlFor="pedir-tope" className="etiqueta text-ink-muted">
-                    Presupuesto máximo (opcional)
+                    ¿Cuánto quieres pagar? (opcional)
                   </label>
                   <input
                     id="pedir-tope"
@@ -793,9 +804,29 @@ export function PedirPipaPage() {
                     min={0}
                     value={maxBudget}
                     onChange={(e) => setMaxBudget(e.target.value)}
-                    placeholder={`Por defecto $${mxn(liveChosen.total)}`}
+                    placeholder={`Precio de la pipa: $${mxn(liveChosen.total)}`}
                     className="mt-1 w-full rounded-xl border border-line-strong bg-surface-raised px-3 py-2"
                   />
+                  {Number(maxBudget) > 0 && Number(maxBudget) < liveChosen.total && (
+                    <p className="mt-1.5 nota text-turquesa-700">
+                      Mandaremos tu oferta de ${mxn(Number(maxBudget))} a {liveChosen.name} y a otras
+                      pipas cercanas. Pueden aceptarla o proponerte otro precio, y tú eliges.
+                    </p>
+                  )}
+                  {offerError && (
+                    <p className="mt-1.5 text-xs font-semibold text-error">
+                      {offerError}
+                      {minSuggested !== null && (
+                        <button
+                          type="button"
+                          onClick={() => setMaxBudget(String(minSuggested))}
+                          className="ml-1 underline"
+                        >
+                          Usar ${mxn(minSuggested)}
+                        </button>
+                      )}
+                    </p>
+                  )}
                 </div>
 
                 {submitError && (
@@ -811,7 +842,13 @@ export function PedirPipaPage() {
                   className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl bg-turquesa-600 px-4 py-3 text-sm font-bold text-white hover:bg-turquesa-700 active:bg-turquesa-800 disabled:opacity-50"
                 >
                   <Navigation className="h-4 w-4" aria-hidden />
-                  {submitting ? 'Creando pedido...' : `Pedir pipa · $${mxn(liveChosen.total)}`}
+                  {Number(maxBudget) > 0 && Number(maxBudget) < liveChosen.total
+                    ? submitting || offering
+                      ? 'Enviando oferta...'
+                      : `Ofertar $${mxn(Number(maxBudget))}`
+                    : submitting
+                      ? 'Creando pedido...'
+                      : `Pedir pipa · $${mxn(liveChosen.total)}`}
                 </button>
                 <p className="nota text-ink-subtle">
                   No se cobra nada ahora: invitas a tus vecinos y el pago se hace hasta que el grupo

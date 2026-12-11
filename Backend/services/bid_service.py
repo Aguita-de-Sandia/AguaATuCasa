@@ -20,6 +20,7 @@ SIM_RANGE_KM = 25.0
 SIM_BASE_S, SIM_STEP_S = 3, 4     # la pipa i puja a los 3 + 4*i segundos
 SIM_ACCEPT_RATIO = Decimal("0.92")
 SIM_COUNTER_RATIO = Decimal("0.97")
+ADVICE_AFTER_S = 180              # si en 3 min nadie acepta tu precio, el agente te aconseja
 
 
 def order_point(order):
@@ -53,13 +54,13 @@ def create_bid_order(conn, household_id, liters, lat, lng, address, offer_total,
         row = conn.execute(
             f"""INSERT INTO orders (organizer_id, raw_text, liters_total, time_window, max_budget,
                                     status, version, invite_code, lat, lng, address, scheduled_at,
-                                    mode, created_at, updated_at)
+                                    mode, created_at, updated_at, offer_at)
                 VALUES (%s, %s, %s, %s, %s, 'draft', 0, %s, %s, %s, %s, {sched_sql}, 'bid',
-                        to_timestamp(%s), to_timestamp(%s))
+                        to_timestamp(%s), to_timestamp(%s), to_timestamp(%s))
                 ON CONFLICT (invite_code) DO NOTHING RETURNING id""",
             (household_id, f"Oferta propia: {liters:,} L por ${offer_total:,.2f}", liters,
              _window_text(sched_ts), offer_total, new_invite_code(), lat, lng, address, sched_ts,
-             t, t),
+             t, t, t),
         ).fetchone()
         if row:
             order_id = row["id"]
@@ -101,10 +102,16 @@ def _simulated_candidates(conn, order, t):
     return out[:SIM_MAX_BIDS]
 
 
+def offer_base(order) -> float:
+    """Desde cuándo corre la oferta vigente (al subirla, las pipas demo vuelven a pujar)."""
+    ts = order.get("offer_at") or order["created_at"]
+    return ts.timestamp()
+
+
 def ensure_simulated(conn, order, t) -> None:
     if order["status"] != "draft" or order["max_budget"] is None:
         return
-    created = order["created_at"].timestamp()
+    created = offer_base(order)
     elapsed = t - created
     if elapsed < SIM_BASE_S:
         return
@@ -149,8 +156,105 @@ def list_bids(conn, order, t) -> dict:
     totals = [q["total"] for q in build_quotes(conn, order["liters_total"], lat, lng, t)]
     suggested = {"low": min(totals), "median": num(money(statistics.median(totals)))} if totals \
         else {"low": None, "median": None}
-    return {"offer_total": num(order["max_budget"]), "status": order["status"],
-            "suggested": suggested, "bids": bids}
+    out = {"offer_total": num(order["max_budget"]), "status": order["status"],
+           "suggested": suggested, "bids": bids}
+    out.update(_advice(conn, order, bids, t))
+    return out
+
+
+# ---------------------------------------------------------------- consejo del agente
+def _round10_up(x: Decimal) -> Decimal:
+    return max(Decimal("10"), (x / 10).to_integral_value(rounding="ROUND_CEILING") * 10)
+
+
+def _advice(conn, order, bids, t) -> dict:
+    """Si en 3 minutos ninguna pipa aceptó el precio del cliente, el agente le dice cuánto
+    ofrecer para que lo acepten y cómo pagar menos sin subir la oferta."""
+    base = offer_base(order)
+    elapsed = max(0, int(t - base))
+    meta = {"offer_at": datetime.fromtimestamp(base, fleet.MX_TZ).isoformat(),
+            "elapsed_s": elapsed, "advice_after_s": ADVICE_AFTER_S}
+    open_bids = [b for b in bids if b["status"] == "open"]
+    accepted = any(b["kind"] == "accept" for b in open_bids)
+    if order["status"] != "draft" or accepted:
+        return {**meta, "advice": None}
+    if elapsed < ADVICE_AFTER_S:
+        return {**meta, "advice": {"ready": False, "wait_s": ADVICE_AFTER_S - elapsed}}
+
+    offer = Decimal(str(order["max_budget"]))
+    liters = order["liters_total"]
+    lat, lng = order_point(order)
+    weather = weather_service.get_weather(lat, lng)
+    quotes = build_quotes(conn, liters, lat, lng, t, weather=weather)
+    counters = sorted(Decimal(str(b["total"])) for b in open_bids if b["kind"] == "counter")
+    lowest = counters[0] if counters else None
+    if lowest is not None:
+        target = _round10_up(lowest * Decimal("0.95"))
+    elif quotes:
+        target = _round10_up(min(Decimal(str(q["total"])) for q in quotes) * SIM_ACCEPT_RATIO)
+    else:
+        target = _round10_up(offer * Decimal("1.15"))
+    target = max(target, _round10_up(offer + 10))
+
+    tips = []
+    if lowest is not None:
+        cheap = next(b for b in open_bids if Decimal(str(b["total"])) == lowest)
+        tips.append(f"La contraoferta más baja es de {cheap['provider']['name']} por ${lowest:,.2f}: "
+                    f"puedes elegirla ya.")
+    # Juntarse con un vecino: el traslado y el cargo fijo se reparten.
+    duo = build_quotes(conn, liters * 2, lat, lng, t, weather=weather)
+    if duo and quotes:
+        alone = min(Decimal(str(q["total"])) for q in quotes)
+        each = money(min(Decimal(str(q["total"])) for q in duo) / 2)
+        if each < alone:
+            tips.append(f"Si un vecino pide otros {liters:,} L contigo, cada quien pagaría cerca de "
+                        f"${each:,.2f} en vez de ${alone:,.2f}: compártele el link del pedido.")
+    if weather.get("pct", 0) > 0:
+        tips.append(f"Hoy el clima sube los precios ({weather['label']}). Si puedes esperar, "
+                    f"programarla para un día más fresco o lluvioso sale más barato.")
+    smaller = int(liters * 0.8 // 500 * 500)
+    if 0 < smaller < liters:
+        sq = build_quotes(conn, smaller, lat, lng, t, weather=weather)
+        if sq:
+            tips.append(f"Con {smaller:,} L en lugar de {liters:,} L la pipa más barata cobra "
+                        f"${min(Decimal(str(q['total'])) for q in sq):,.2f}.")
+    if any(q.get("is_new") for q in quotes):
+        tips.append("Las pipas marcadas como \"Nuevo\" suelen aceptar precios más bajos para ganar "
+                    "sus primeras calificaciones.")
+    msg = (f"Nadie aceptó ${offer:,.2f} en 3 minutos. Si ofreces ${target:,.2f} es muy probable "
+           f"que una pipa lo acepte.")
+    return {**meta, "advice": {"ready": True, "wait_s": 0, "suggested_offer": num(target),
+                               "lowest_counter": num(lowest) if lowest is not None else None,
+                               "message": msg, "tips": tips[:4]}}
+
+
+# ---------------------------------------------------------------- subir la oferta
+def raise_offer(conn, order, offer, t) -> None:
+    if order["mode"] != "bid":
+        raise ApiError(409, "not_a_bid_order", "Esta orden no es de oferta propia")
+    if order["status"] != "draft":
+        raise ApiError(409, "order_not_editable", "Ya elegiste una pipa: la oferta no se puede cambiar")
+    lat, lng = order_point(order)
+    quotes = build_quotes(conn, order["liters_total"], lat, lng, t)
+    if quotes:
+        cheapest = min(Decimal(str(q["total"])) for q in quotes)
+        floor = money(cheapest * MIN_RATIO)
+        if offer < floor:
+            raise ApiError(400, "offer_too_low",
+                           f"Tu oferta es muy baja: ofrece al menos ${floor:,.2f}.",
+                           {"details": {"min_suggested": num(floor), "cheapest": num(cheapest)}})
+    conn.execute(
+        "UPDATE orders SET max_budget = %s, offer_at = to_timestamp(%s), updated_at = now() WHERE id = %s",
+        (offer, t, order["id"]),
+    )
+    # Las pipas demo vuelven a pujar con el precio nuevo; las reales conservan su puja.
+    sims = [r["id"] for r in conn.execute(
+        "SELECT p.* FROM bids b JOIN providers p ON p.id = b.provider_id "
+        "WHERE b.order_id = %s AND b.status = 'open'", (order["id"],)).fetchall() if is_simulated(r)]
+    if sims:
+        conn.execute("DELETE FROM bids WHERE order_id = %s AND status = 'open' AND provider_id = ANY(%s)",
+                     (order["id"], sims))
+
 
 
 def open_count(conn, order_id) -> int:
