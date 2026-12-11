@@ -294,3 +294,15 @@ CREATE TABLE IF NOT EXISTS cancellations (
 CREATE INDEX IF NOT EXISTS idx_cancellations_order ON cancellations (order_id);
 CREATE INDEX IF NOT EXISTS idx_cancellations_household ON cancellations (household_id);
 CREATE INDEX IF NOT EXISTS idx_cancellations_provider ON cancellations (provider_id);
+
+-- ---------------------------------------------------------------------
+-- API v4 (API_V4.md): una cuenta puede tener lado cliente y lado pipero.
+-- client_at / provider_at: cuándo se registró en cada lado. role guarda el
+-- subrol de cliente (solicitante/vecino) o 'proveedor' si solo es pipero.
+-- ---------------------------------------------------------------------
+ALTER TABLE households ADD COLUMN IF NOT EXISTS client_at TIMESTAMPTZ;
+ALTER TABLE households ADD COLUMN IF NOT EXISTS provider_at TIMESTAMPTZ;
+UPDATE households SET client_at = role_locked_at
+ WHERE client_at IS NULL AND provider_at IS NULL AND role_locked_at IS NOT NULL AND role <> 'proveedor';
+UPDATE households SET provider_at = role_locked_at
+ WHERE provider_at IS NULL AND client_at IS NULL AND role_locked_at IS NOT NULL AND role = 'proveedor';

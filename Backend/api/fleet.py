@@ -92,6 +92,12 @@ def get_fleet():
 # ---------------------------------------------------------------- cotizaciones
 
 
+def _own_provider_id(conn):
+    """Pipa de la misma cuenta (perfil doble): el cliente no puede contratarla."""
+    row = conn.execute("SELECT id FROM providers WHERE clerk_user_id = %s", (g.user_id,)).fetchone()
+    return row["id"] if row else None
+
+
 @bp.get("/api/quotes")
 @bp.get("/api/fleet/quotes")
 @require_client
@@ -103,6 +109,8 @@ def get_quotes():
     weather = weather_service.get_weather(lat, lng)
     with get_conn() as conn:
         quotes = build_quotes(conn, liters, lat, lng, t, weather=weather)
+        own = _own_provider_id(conn)
+    quotes = [q for q in quotes if q["provider_id"] != own]
     return jsonify({"server_time": t, "liters": liters, "origin": {"lat": lat, "lng": lng},
                     "weather": weather, "quotes": quotes})
 
@@ -143,6 +151,8 @@ def create_direct():
 
     with get_conn() as conn:
         contract_service.require_not_blocked(conn, g.household["id"])
+        if _own_provider_id(conn) == provider_id:
+            raise ApiError(403, "own_provider", "No puedes pedirle agua a tu propia pipa")
         quotes = build_quotes(conn, liters, lat, lng, t, only_provider=provider_id)
         if not quotes:
             exists = conn.execute(

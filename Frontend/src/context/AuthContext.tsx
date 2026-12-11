@@ -5,12 +5,8 @@ import { api } from '../api/client'
 import { API_URL_MISSING } from '../api/config'
 import { ConfigError } from '../components/ConfigError'
 import type { MeResponse, Side, UserProfile } from '../types'
-import {
-  AuthContext,
-  CLERK_PUBLISHABLE_KEY,
-  setIntent,
-  type AuthContextValue,
-} from './authState'
+import { getActiveSide, setActiveSide } from './activeSide'
+import { AuthContext, CLERK_PUBLISHABLE_KEY, type AuthContextValue } from './authState'
 
 // Clerk con la marca de Agua en tu Casa y compacto (cabe en pantalla sin scroll).
 const CLERK_APPEARANCE = {
@@ -84,8 +80,21 @@ function ClerkAuthBridge({ children }: { children: ReactNode }) {
     setMeState(await loadMe(uid))
   }, [uid, loadMe])
 
+  const current = meState && meState.uid === uid ? meState : null
+  const me = current?.data ?? null
+  const sides = useMemo<Side[]>(() => {
+    if (!me?.role_locked) return []
+    if (me.sides?.length) return me.sides
+    return me.side ? [me.side] : []
+  }, [me])
+
   const chooseSide = useCallback(
     async (side: Side) => {
+      if (sides.includes(side)) {
+        setActiveSide(side)
+        await refreshMe()
+        return
+      }
       const name =
         clerkUser?.fullName ||
         clerkUser?.firstName ||
@@ -97,31 +106,34 @@ function ClerkAuthBridge({ children }: { children: ReactNode }) {
       await api('/api/me/role', {
         method: 'POST',
         token,
-        body: { role: side === 'proveedor' ? 'proveedor' : 'solicitante', name },
+        body: {
+          role: side === 'proveedor' ? 'proveedor' : 'solicitante',
+          name,
+          // Ya tenía el otro perfil: se agrega este (mismo correo, modos separados).
+          ...(sides.length ? { add_side: true } : {}),
+        },
       })
+      setActiveSide(side)
       await refreshMe()
     },
-    [clerkUser, getToken, refreshMe],
+    [clerkUser, getToken, refreshMe, sides],
   )
 
   const signOut = useCallback(async () => {
     setMeState(null)
+    setActiveSide(null)
     await clerk.signOut()
   }, [clerk])
 
-  const signUpAsPipero = useCallback(async () => {
-    setIntent('proveedor')
-    setMeState(null)
-    const back = `${window.location.origin}/#/`
-    // Con callback, Clerk no redirige solo: se abre el registro de inmediato.
-    await clerk.signOut(() => {
-      void clerk.redirectToSignUp({ signUpForceRedirectUrl: back, signInForceRedirectUrl: back })
-    })
-  }, [clerk])
+  // Modo de esta pestaña: el guardado si sigue siendo válido; si solo hay un perfil, ese.
+  // Con los dos perfiles y sin modo elegido, side = null y el onboarding pregunta cuál.
+  const stored = getActiveSide()
+  const side: Side | null =
+    stored && sides.includes(stored) ? stored : sides.length === 1 ? sides[0] : null
 
-  const current = meState && meState.uid === uid ? meState : null
-  const me = current?.data ?? null
-  const side: Side | null = me?.role_locked ? me.side : null
+  useEffect(() => {
+    if (side && getActiveSide() !== side) setActiveSide(side)
+  }, [side])
 
   const value = useMemo<AuthContextValue>(() => {
     const profile: UserProfile | null =
@@ -148,11 +160,11 @@ function ClerkAuthBridge({ children }: { children: ReactNode }) {
       user: profile,
       hasCompletedOnboarding: Boolean(isSignedIn && side),
       side,
+      sides,
       me,
       meError: current?.error ?? null,
       refreshMe,
       chooseSide,
-      signUpAsPipero,
       getToken,
       signOut,
     }
@@ -166,8 +178,8 @@ function ClerkAuthBridge({ children }: { children: ReactNode }) {
     me,
     refreshMe,
     side,
+    sides,
     signOut,
-    signUpAsPipero,
   ])
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>

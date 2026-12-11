@@ -440,9 +440,11 @@ def require_not_blocked(conn, household_id: int) -> None:
                        {"details": {"blocked_until": until.isoformat()}})
 
 
-def penalties_summary(conn, household: dict, provider, now: float) -> dict:
-    """Bloque `penalties` de GET /api/me."""
-    if household["role"] == "proveedor" and provider is not None:
+def penalties_summary(conn, household: dict, provider, now: float, side=None) -> dict:
+    """Bloque `penalties` de GET /api/me (del lado activo)."""
+    if side is None:
+        side = "proveedor" if household["role"] == "proveedor" else "cliente"
+    if side == "proveedor" and provider is not None:
         row = conn.execute(
             """SELECT COUNT(*) AS n, COALESCE(SUM(penalty), 0) AS s FROM cancellations
                 WHERE by_party = 'provider' AND provider_id = %s AND penalty > 0

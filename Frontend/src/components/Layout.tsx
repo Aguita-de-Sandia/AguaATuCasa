@@ -1,10 +1,9 @@
 import { Show, UserButton } from '@clerk/react'
-import { MapPin, PlusCircle, Truck, Users } from 'lucide-react'
-import { useState } from 'react'
+import { MapPin, PlusCircle, Users } from 'lucide-react'
 import { Link, NavLink, Outlet, useLocation } from 'react-router-dom'
 import { useAppAuth } from '../context/authState'
-import { Dialog } from './Dialog'
 import { Logo } from './Logo'
+import { SideSwitcher } from './SideSwitcher'
 
 const NAV_ITEMS = [
   { to: '/pedir', label: 'Pedir pipa', icon: MapPin },
@@ -14,10 +13,8 @@ const NAV_ITEMS = [
 
 /** Layout del CLIENTE. El pipero tiene su propio shell en src/provider. */
 export function Layout() {
-  const { user, signUpAsPipero } = useAppAuth()
+  const { user } = useAppAuth()
   const { pathname } = useLocation()
-  const [piperoOpen, setPiperoOpen] = useState(false)
-  const [working, setWorking] = useState(false)
   // Pantallas de mapa: ocupan toda la ventana, sin scroll ni márgenes.
   const fullBleed = pathname.startsWith('/pedir')
 
@@ -86,14 +83,7 @@ export function Layout() {
               })}
             </nav>
 
-            <button
-              type="button"
-              onClick={() => setPiperoOpen(true)}
-              className="inline-flex items-center gap-1 text-xs font-medium text-ink-subtle underline-offset-2 hover:text-turquesa-700 hover:underline"
-            >
-              <Truck className="h-3.5 w-3.5" aria-hidden />
-              ¿Tienes una pipa? Regístrate como pipero
-            </button>
+            <SideSwitcher />
           </div>
         </div>
       </header>
@@ -108,35 +98,6 @@ export function Layout() {
         <Outlet />
       </main>
 
-      <Dialog open={piperoOpen} onClose={() => setPiperoOpen(false)} title="Regístrate como pipero">
-        <p className="text-sm text-ink-muted">
-          Tu cuenta actual es de <strong>cliente</strong> y no se puede cambiar. Para usar la app con
-          tu pipa necesitas <strong>otra cuenta con otro correo</strong>.
-        </p>
-        <p className="text-sm text-ink-muted">
-          Cerraremos tu sesión y abriremos el registro de pipero.
-        </p>
-        <div className="flex flex-wrap justify-end gap-2 pt-1">
-          <button
-            type="button"
-            onClick={() => setPiperoOpen(false)}
-            className="rounded-xl border border-line px-4 py-2 text-xs font-bold text-ink-muted hover:bg-surface"
-          >
-            Cancelar
-          </button>
-          <button
-            type="button"
-            disabled={working}
-            onClick={() => {
-              setWorking(true)
-              void signUpAsPipero().finally(() => setWorking(false))
-            }}
-            className="rounded-xl bg-turquesa-600 px-4 py-2 text-xs font-bold text-white hover:bg-turquesa-700 disabled:opacity-50"
-          >
-            {working ? 'Abriendo...' : 'Cerrar sesión y registrarme'}
-          </button>
-        </div>
-      </Dialog>
     </div>
   )
 }

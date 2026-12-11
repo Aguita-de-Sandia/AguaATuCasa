@@ -35,6 +35,8 @@ export interface Penalties {
 /** GET /api/me (API_V3 §1). */
 export interface MeResponse {
   role_locked: boolean
+  /** Perfiles registrados de la cuenta (uno o los dos). */
+  sides?: Side[]
   side: Side | null
   penalties?: Penalties | null
 }

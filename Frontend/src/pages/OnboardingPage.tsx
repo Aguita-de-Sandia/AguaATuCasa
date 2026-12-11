@@ -1,4 +1,4 @@
-import { CheckCircle2, Lock, Truck, UserCheck } from 'lucide-react'
+import { CheckCircle2, Info, Truck, UserCheck } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { Navigate } from 'react-router-dom'
 import { Logo } from '../components/Logo'
@@ -21,7 +21,9 @@ const ROLES: Array<{ side: Side; title: string; subtitle: string; icon: typeof U
 ]
 
 export function OnboardingPage() {
-  const { isLoaded, isSignedIn, side, chooseSide } = useAppAuth()
+  const { isLoaded, isSignedIn, side, sides, chooseSide } = useAppAuth()
+  // Cuenta con los dos perfiles y esta pestaña sin modo: solo se elige con cuál entrar.
+  const picking = sides.length > 1
   const [selected, setSelected] = useState<Side>(() => getIntent() ?? 'cliente')
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -69,7 +71,9 @@ export function OnboardingPage() {
             <Logo size={36} />
             <span className="titulo-lg text-ink">Agua en tu Casa</span>
           </div>
-          <h1 className="mt-2 titulo-xl text-ink">¿Cómo vas a usar Agua en tu Casa?</h1>
+          <h1 className="mt-2 titulo-xl text-ink">
+            {picking ? '¿Con qué perfil entras en esta pestaña?' : '¿Cómo vas a usar Agua en tu Casa?'}
+          </h1>
         </div>
 
         <fieldset>
@@ -107,11 +111,21 @@ export function OnboardingPage() {
           </div>
         </fieldset>
 
-        <div className="flex items-start gap-2 rounded-xl border border-ambar-500/50 bg-ambar-50 p-3 text-xs text-ink">
-          <Lock className="mt-0.5 h-4 w-4 shrink-0 text-ambar-500" aria-hidden />
+        <div className="flex items-start gap-2 rounded-xl border border-line bg-surface-raised p-3 text-xs text-ink">
+          <Info className="mt-0.5 h-4 w-4 shrink-0 text-turquesa-600" aria-hidden />
           <p>
-            <strong>Esta elección es permanente para esta cuenta.</strong> Si también tienes una pipa
-            (o también necesitas agua), crea otra cuenta con otro correo.
+            {picking ? (
+              <>
+                Tu cuenta tiene perfil de cliente y de pipero. <strong>Cada pestaña trabaja en un solo
+                modo</strong>; puedes abrir el otro en otra pestaña desde la cabecera.
+              </>
+            ) : (
+              <>
+                Empiezas con un perfil. Si después también necesitas el otro, agrégalo con{' '}
+                <strong>este mismo correo</strong> desde la cabecera: cada modo va por separado y tu
+                pipa nunca atiende los pedidos de tu propio hogar.
+              </>
+            )}
           </p>
         </div>
 
@@ -128,7 +142,7 @@ export function OnboardingPage() {
             onClick={() => void handleSave()}
             className="rounded-xl bg-turquesa-600 px-8 py-3 text-sm font-bold text-white hover:bg-turquesa-700 active:bg-turquesa-800 disabled:opacity-50"
           >
-            {saving ? 'Guardando...' : `Continuar como ${selected === 'proveedor' ? 'pipero' : 'cliente'}`}
+            {saving ? 'Guardando...' : `${picking ? 'Entrar' : 'Continuar'} como ${selected === 'proveedor' ? 'pipero' : 'cliente'}`}
           </button>
         </div>
       </div>

@@ -10,17 +10,20 @@ export interface AuthContextValue {
   user: UserProfile | null
   hasCompletedOnboarding: boolean
   getToken: () => Promise<string | null>
-  /** Lado de la cuenta (fijo desde el onboarding) o null si aún no lo elige. */
+  /** Modo activo de esta pestaña, o null si aún no elige (o tiene dos perfiles y no escoge). */
   side: Side | null
+  /** Perfiles registrados de la cuenta: [], ['cliente'], ['proveedor'] o los dos. */
+  sides: Side[]
   /** Datos de GET /api/me (penalizaciones, bloqueo). */
   me: MeResponse | null
   /** Error al cargar /api/me (no se debe confundir con "sin onboarding"). */
   meError: string | null
   refreshMe: () => Promise<void>
-  /** Elige el lado UNA vez (POST /api/me/role). Lanza ApiError (409 role_locked). */
+  /**
+   * Entra en un modo en esta pestaña. Si la cuenta aún no tiene ese perfil lo
+   * registra (POST /api/me/role, con add_side si ya tenía el otro).
+   */
   chooseSide: (side: Side) => Promise<void>
-  /** Cierra sesión y abre el registro de pipero (otra cuenta, otro correo). */
-  signUpAsPipero: () => Promise<void>
   signOut: () => Promise<void>
 }
 

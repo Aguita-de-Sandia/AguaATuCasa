@@ -3,6 +3,7 @@ import { Bot, House, Inbox, Tags, Truck, UserRound, type LucideIcon } from 'luci
 import type { ReactNode } from 'react'
 import { NavLink, Route, Routes } from 'react-router-dom'
 import { Logo } from '../components/Logo'
+import { SideSwitcher } from '../components/SideSwitcher'
 import { ProviderDeliveryPage } from '../pages/ProviderDeliveryPage'
 import { ProviderInterviewPage } from '../pages/ProviderInterviewPage'
 import { AgenteSection } from './sections/AgenteSection'
@@ -30,7 +31,10 @@ export function ProviderApp() {
           <Logo size={28} />
           <span className="titulo-md text-ink">Agua en tu Casa · Pipero</span>
         </div>
-        <UserButton />
+        <div className="flex items-center gap-2">
+          <SideSwitcher compact />
+          <UserButton />
+        </div>
       </header>
 
       <nav

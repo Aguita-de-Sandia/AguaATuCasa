@@ -71,7 +71,13 @@ def open_requests():
     with get_conn() as conn:
         p = conn.execute("SELECT * FROM providers WHERE id = %s", (g.provider["id"],)).fetchone()
         view = provider_view(p, active_trips(conn).get(p["id"]), t)
-        rows = conn.execute(OPEN_SQL + " ORDER BY o.updated_at DESC LIMIT 50").fetchall()
+        # Perfil doble: la pipa no ve los pedidos de su propio hogar (no se atiende a sí misma).
+        rows = conn.execute(
+            OPEN_SQL + """ AND NOT EXISTS (SELECT 1 FROM order_members m
+                                            WHERE m.order_id = o.id AND m.household_id = %s)
+                           ORDER BY o.updated_at DESC LIMIT 50""",
+            (g.household["id"],),
+        ).fetchall()
         items = [_item(conn, o, p, view) for o in rows]
     items = [i for i in items if i["distance_km"] <= MAX_KM]
     items.sort(key=lambda i: i["distance_km"])
@@ -91,6 +97,9 @@ def offer(order_id):
                 or (order["status"] == "draft" and order["liters_total"] > 0
                     and order["max_budget"] is not None)):
             raise ApiError(409, "request_taken", "Esta solicitud ya la tomó otra pipa o se canceló")
+        if conn.execute("SELECT 1 FROM order_members WHERE order_id = %s AND household_id = %s",
+                        (order_id, g.household["id"])).fetchone():
+            raise ApiError(403, "own_order", "No puedes ofertar en un pedido de tu propio hogar")
         p = conn.execute("SELECT * FROM providers WHERE id = %s", (g.provider["id"],)).fetchone()
         if order["mode"] == "bid":
             # Oferta propia: la pipa puja (accept / counter) y el cliente elige; no toma la orden.

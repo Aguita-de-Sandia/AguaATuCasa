@@ -2,6 +2,7 @@
 
 import os
 
+from core.auth import active_side, has_client_side, has_provider_side, registered_sides
 from core.db import get_conn
 from core.errors import ApiError
 from core.utils import num
@@ -41,18 +42,20 @@ def provider_json(p) -> dict:
 def get_me(household: dict, user_id: str) -> dict:
     with get_conn() as conn:
         prov = conn.execute("SELECT * FROM providers WHERE clerk_user_id = %s", (user_id,)).fetchone()
-        penalties = contract_service.penalties_summary(conn, household, prov, fleet.now())
-    locked = household.get("role_locked_at") is not None
+        side = active_side(household)
+        penalties = contract_service.penalties_summary(conn, household, prov, fleet.now(), side)
+    sides = registered_sides(household)
     return {
         "id": household["id"],
         "name": household["name"],
         "role": household["role"],
-        "role_locked": locked,
-        "side": side_of(household["role"]) if locked else None,
+        "role_locked": bool(sides),
+        "sides": sides,
+        "side": side,
         "penalties": penalties,
         "address": household["address"],
         "wallet_address": household["wallet_address"],
-        "interface": "proveedor" if household["role"] == "proveedor" else "cliente",
+        "interface": side,
         "provider": provider_json(prov) if prov else None,
     }
 
@@ -64,21 +67,33 @@ def set_role(household: dict, user_id: str, body: dict) -> dict:
     name = body.get("name") or household["name"]
     address = body.get("address") or household["address"]
     wallet = body.get("wallet_address") or household["wallet_address"]
+    want = side_of(role)
     with get_conn() as conn:
         cur = conn.execute("SELECT * FROM households WHERE id = %s FOR UPDATE", (household["id"],)).fetchone()
-        if cur["role_locked_at"] is not None:
-            have, want = side_of(cur["role"]), side_of(role)
-            if have != want:
-                raise ApiError(
-                    409, "role_locked",
-                    f"Esta cuenta ya está registrada como {_side_label(have)}. Para usar Agua en tu Casa "
-                    f"como {_side_label(want)} crea otra cuenta con otro correo.",
-                )
+        sides = registered_sides(cur)
+        if sides and want not in sides and not body.get("add_side"):
+            have = sides[0]
+            raise ApiError(
+                409, "role_locked",
+                f"Esta cuenta ya está registrada como {_side_label(have)}. Para usarla también como "
+                f"{_side_label(want)} confirma que quieres agregar ese perfil (add_side: true).",
+            )
+        had_client, had_provider = has_client_side(cur), has_provider_side(cur)
+        if want == "cliente":
+            new_role = role
+        else:
+            new_role = cur["role"] if had_client else "proveedor"
         h = conn.execute(
             """UPDATE households SET role = %s, name = %s, address = %s, wallet_address = %s,
-                      role_locked_at = COALESCE(role_locked_at, now())
+                      role_locked_at = COALESCE(role_locked_at, now()),
+                      client_at = CASE WHEN %s THEN COALESCE(client_at, role_locked_at, now())
+                                       ELSE client_at END,
+                      provider_at = CASE WHEN %s THEN COALESCE(provider_at, role_locked_at, now())
+                                         ELSE provider_at END
                 WHERE id = %s RETURNING *""",
-            (role, name, address, wallet, household["id"]),
+            (new_role, name, address, wallet,
+             want == "cliente" or had_client, want == "proveedor" or had_provider,
+             household["id"]),
         ).fetchone()
         provider = None
         if role == "proveedor":
@@ -142,7 +157,7 @@ def set_role(household: dict, user_id: str, body: dict) -> dict:
                     (f"Pipa de {name}", provider["id"]),
                 ).fetchone()
     out = {"id": h["id"], "role": h["role"], "name": h["name"], "address": h["address"],
-           "role_locked": True, "side": side_of(h["role"])}
+           "role_locked": True, "sides": registered_sides(h), "side": want}
     if provider:
         out["provider"] = provider_json(provider)
     return out

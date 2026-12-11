@@ -59,7 +59,7 @@ def build_context(conn, p, household: dict, now: float | None = None) -> dict:
         "price_per_1000", "price_per_km", "fixed_fee", "min_total", "weather_auto")}, now=t)
     earn = tax_service.earnings(conn, p, "week", t)
     rep = reputation_service.summary(conn, p, t)
-    pen = contract_service.penalties_summary(conn, household, p, t)
+    pen = contract_service.penalties_summary(conn, household, p, t, "proveedor")
 
     # solicitudes abiertas cerca (mismo criterio que GET /api/provider/requests)
     view = provider_view(p, active_trips(conn).get(p["id"]), t)

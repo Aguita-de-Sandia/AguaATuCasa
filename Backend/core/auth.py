@@ -6,12 +6,13 @@ contra el JWKS de Clerk (CLERK_JWKS_URL), toma `sub` y busca o crea el
     g.user_id   -> sub de Clerk (o el X-User-Id del fallback)
     g.household -> fila de households (dict)
 
-@require_provider  además exige que el usuario sea dueño de una pipa
-(providers.clerk_user_id = sub), que su cuenta sea del lado pipero
-(households.role = 'proveedor') y deja g.provider.
+Perfiles dobles (API_V4.md): una misma cuenta puede registrarse como cliente
+y como pipero, pero cada petición actúa con UN solo lado. El front lo manda en
+`X-Agua-Side: cliente|proveedor` (fijo por pestaña). Sin el header se usa el
+único lado registrado; si tiene los dos, hay que elegir (409 side_required).
 
-@require_client  exige una cuenta con rol fijado del lado cliente (API_V3.md §1):
-role_locked_at no nulo y role distinto de 'proveedor'.
+@require_provider  exige el lado pipero activo y una pipa ligada; deja g.provider.
+@require_client    exige el lado cliente activo.
 
 Fallback para la demo: si ALLOW_DEV_AUTH=1, se acepta el header
 `X-User-Id: demo_lupita` sin token. Nunca activarlo en producción real.
@@ -88,6 +89,63 @@ def _get_or_create_household(user_id: str) -> dict:
         ).fetchone()
 
 
+SIDES = ("cliente", "proveedor")
+
+
+def has_client_side(h: dict) -> bool:
+    if h.get("client_at") is not None:
+        return True
+    return h.get("role_locked_at") is not None and h.get("role") != "proveedor"
+
+
+def has_provider_side(h: dict) -> bool:
+    if h.get("provider_at") is not None:
+        return True
+    return h.get("role_locked_at") is not None and h.get("role") == "proveedor"
+
+
+def registered_sides(h: dict) -> list:
+    out = []
+    if has_client_side(h):
+        out.append("cliente")
+    if has_provider_side(h):
+        out.append("proveedor")
+    return out
+
+
+def requested_side():
+    v = request.headers.get("X-Agua-Side", "").strip().lower()
+    return v if v in SIDES else None
+
+
+def active_side(h: dict):
+    """Lado con el que actúa esta petición, o None si no se puede decidir."""
+    sides = registered_sides(h)
+    want = requested_side()
+    if want:
+        return want if want in sides else None
+    return sides[0] if len(sides) == 1 else None
+
+
+def _need_side(h: dict, side: str) -> None:
+    sides = registered_sides(h)
+    label = "pipero" if side == "proveedor" else "cliente"
+    if not sides:
+        raise ApiError(403, "role_mismatch",
+                       "Primero elige si eres cliente o pipero para usar Agua en tu Casa.")
+    if side not in sides:
+        raise ApiError(403, "role_mismatch",
+                       f"Tu cuenta no está registrada como {label}. Regístrate también como {label} "
+                       "desde tu perfil.")
+    want = requested_side()
+    if want is None and len(sides) > 1:
+        raise ApiError(409, "side_required", "Elige si entras como cliente o como pipero.")
+    if want is not None and want != side:
+        other = "pipero" if want == "proveedor" else "cliente"
+        raise ApiError(403, "role_mismatch",
+                       f"Estás en modo {other}. Cambia a modo {label} para hacer esto.")
+
+
 def require_user(fn):
     @wraps(fn)
     def wrapper(*args, **kwargs):
@@ -106,10 +164,11 @@ def require_provider(fn):
             prov = conn.execute(
                 "SELECT * FROM providers WHERE clerk_user_id = %s", (g.user_id,)
             ).fetchone()
+        if not has_provider_side(g.household):
+            raise ApiError(403, "not_a_provider", "Tu cuenta no está registrada como pipero")
         if not prov:
             raise ApiError(403, "not_a_provider", "Tu cuenta no está ligada a una pipa")
-        if g.household["role"] != "proveedor":
-            raise ApiError(403, "not_a_provider", "Tu cuenta no está registrada como pipero")
+        _need_side(g.household, "proveedor")
         g.provider = prov
         return fn(*args, **kwargs)
 
@@ -120,13 +179,7 @@ def require_client(fn):
     @wraps(fn)
     @require_user
     def wrapper(*args, **kwargs):
-        h = g.household
-        if h["role"] == "proveedor":
-            raise ApiError(403, "role_mismatch",
-                           "Esta cuenta es de pipero; los pedidos se hacen desde una cuenta de cliente.")
-        if h.get("role_locked_at") is None:
-            raise ApiError(403, "role_mismatch",
-                           "Primero elige si eres cliente o pipero para usar Agua en tu Casa.")
+        _need_side(g.household, "cliente")
         return fn(*args, **kwargs)
 
     return wrapper

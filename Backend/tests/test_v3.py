@@ -102,14 +102,13 @@ def test_role_is_locked_on_first_choice(client):
     # el mismo lado se permite (datos), y vecino cuenta como cliente
     r = client.post("/api/me/role", json={"role": "vecino", "name": "Ana B", "address": "Calle 1"}, headers=h)
     assert r.status_code == 200 and r.get_json()["name"] == "Ana B"
-    # el otro lado: 409
+    # el otro lado sin confirmar: 409
     r = client.post("/api/me/role", json={"role": "proveedor", "name": "Ana"}, headers=h)
     assert r.status_code == 409
     j = r.get_json()
     assert j["error"] == "role_locked"
-    assert j["message"] == ("Esta cuenta ya está registrada como cliente. Para usar Agua en tu Casa como "
-                            "pipero crea otra cuenta con otro correo.")
-    assert client.get("/api/me", headers=h).get_json()["role"] == "vecino"   # no cambió
+    assert "registrada como cliente" in j["message"] and "add_side" in j["message"]
+    assert client.get("/api/me", headers=h).get_json()["sides"] == ["cliente"]   # no cambió
 
 
 def test_provider_role_is_locked_too(client):
@@ -139,8 +138,7 @@ def test_require_client_and_require_provider(client, clock):
     # una cuenta de pipero tampoco
     r = client.post("/api/orders", json=body, headers=BETO)
     assert r.status_code == 403 and r.get_json()["error"] == "role_mismatch"
-    assert r.get_json()["message"] == ("Esta cuenta es de pipero; los pedidos se hacen desde una cuenta "
-                                       "de cliente.")
+    assert "no está registrada como cliente" in r.get_json()["message"]
     q = f"lat={IZTA[0]}&lng={IZTA[1]}&liters=2500"
     for path in (f"/api/quotes?{q}", f"/api/fleet/quotes?{q}"):
         assert client.get(path, headers=BETO).status_code == 403
@@ -180,6 +178,47 @@ def test_require_client_and_require_provider(client, clock):
     r = client.get("/api/provider/tariff", headers=as_user("fresh_mix"))
     assert r.status_code == 403 and r.get_json()["error"] == "not_a_provider"
     assert client.get("/api/provider/tariff", headers=BETO).status_code == 200
+
+
+# ------------------------------------------------------------------ v4 perfil doble
+def test_dual_profile_one_side_per_request(client, clock):
+    h = as_user("fresh_dual")
+    assert client.post("/api/me/role", json={"role": "solicitante", "name": "Dani"}, headers=h).status_code == 200
+    r = client.post("/api/me/role", json={"role": "proveedor", "name": "Dani", "add_side": True,
+                                         "provider": {"name": "Pipa Dani", "zone": "Iztapalapa"}}, headers=h)
+    assert r.status_code == 200 and r.get_json()["sides"] == ["cliente", "proveedor"]
+    me = client.get("/api/me", headers=h).get_json()
+    assert me["sides"] == ["cliente", "proveedor"] and me["side"] is None and me["role"] == "solicitante"
+    cli = {**h, "X-Agua-Side": "cliente"}
+    pro = {**h, "X-Agua-Side": "proveedor"}
+    assert client.get("/api/me", headers=cli).get_json()["side"] == "cliente"
+    assert client.get("/api/me", headers=pro).get_json()["side"] == "proveedor"
+
+    # sin header no se adivina; con el lado equivocado tampoco
+    assert client.get("/api/provider/tariff", headers=h).get_json()["error"] == "side_required"
+    r = client.get("/api/provider/tariff", headers=cli)
+    assert r.status_code == 403 and "modo pipero" in r.get_json()["message"]
+    assert client.get("/api/provider/tariff", headers=pro).status_code == 200
+    q = f"lat={IZTA[0]}&lng={IZTA[1]}&liters=2500"
+    assert client.get(f"/api/quotes?{q}", headers=pro).status_code == 403
+
+    # el cliente no ve ni contrata su propia pipa
+    own = client.get("/api/me", headers=pro).get_json()["provider"]["id"]
+    quotes = client.get(f"/api/quotes?{q}", headers=cli).get_json()["quotes"]
+    assert own not in [x["provider_id"] for x in quotes]
+    r = client.post("/api/orders/direct", json={"provider_id": own, "liters": 1000, "lat": IZTA[0],
+                                                "lng": IZTA[1]}, headers=cli)
+    assert r.status_code == 403 and r.get_json()["error"] == "own_provider"
+
+    # su pipa no ve ni oferta en el pedido de su propio hogar
+    r = client.post("/api/orders/bid", json={"liters": 1000, "lat": IZTA[0], "lng": IZTA[1],
+                                             "offer_total": 300}, headers=cli)
+    assert r.status_code in (200, 201), r.get_json()
+    oid = r.get_json()["id"]
+    reqs = client.get("/api/provider/requests", headers=pro).get_json()["requests"]
+    assert oid not in [x["id"] for x in reqs]
+    r = client.post(f"/api/provider/requests/{oid}/offer", json={}, headers=pro)
+    assert r.status_code == 403 and r.get_json()["error"] == "own_order"
 
 
 # ------------------------------------------------------------------ §2 contrato

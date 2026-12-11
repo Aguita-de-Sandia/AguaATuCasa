@@ -1,3 +1,4 @@
+import { getActiveSide } from '../context/activeSide'
 /**
  * Adaptador entre las páginas del front (tipos de src/types.ts) y la API Flask
  * real (Backend/, contrato de José).
@@ -133,6 +134,9 @@ interface Ctx {
 function authHeaders(ctx: Ctx): Record<string, string> {
   const h: Record<string, string> = { 'Content-Type': 'application/json' }
   if (ctx.token) h.Authorization = `Bearer ${ctx.token}`
+  // Modo de esta pestaña (perfil doble): el backend solo deja actuar con ese lado.
+  const side = getActiveSide()
+  if (side) h['X-Agua-Side'] = side
   return h
 }
 
