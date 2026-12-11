@@ -54,6 +54,8 @@ def db_url():
     os.environ["ALLOW_SIMULATED_PAYMENTS"] = "1"
     # Valores falsos: así las pruebas nunca dependen de (ni usan) las llaves reales del .env.
     os.environ["PEY_API_KEY"] = "test-key-not-real"
+    # El tope demo (default 0.01) se apaga en las pruebas; test_demo_cap.py lo activa a mano.
+    os.environ["DEMO_CHARGE_CAP"] = "0"
     os.environ["PEY_WEBHOOK_SECRET"] = WEBHOOK_SECRET
     yield url
     if _server is not None:

@@ -1,6 +1,6 @@
 """Cobro CoDi del miembro (capa HTTP). La lógica vive en services/codi_service.py."""
 
-from flask import Blueprint, g, jsonify
+from flask import Blueprint, g, jsonify, request
 
 from core.auth import require_client, require_user
 from services import codi_service
@@ -24,3 +24,13 @@ def create_charge(order_id):
 def get_charge(order_id):
     """Último cargo de mi parte (o null). Concilia con pey si pasaron más de 5 s."""
     return jsonify(codi_service.get_charge(g.household["id"], order_id))
+
+
+@bp.post("/api/orders/<int:order_id>/codi/push")
+@require_client
+def create_push(order_id):
+    """Cobro por notificación CoDi al celular. Body {"phone": "10 dígitos"}. 201 nuevo, 200 si se reusó."""
+    data = request.get_json(silent=True)
+    data = data if isinstance(data, dict) else {}
+    body, status = codi_service.create_push_charge(g.household["id"], order_id, data.get("phone"))
+    return jsonify(body), status

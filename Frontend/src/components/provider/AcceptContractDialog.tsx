@@ -1,6 +1,7 @@
 import { useEffect, useId, useState } from 'react'
 import { useApi } from '../../api'
 import { acceptOrder, getContract, mxn, type ContractInfo, type ProviderOrderRow } from '../../api/provider'
+import { providerErrorMessage } from '../../provider/errors'
 import { CancelPolicyTable } from '../CancelPolicyTable'
 import { ModalDialog } from './ModalDialog'
 
@@ -47,7 +48,7 @@ export function AcceptContractDialog({ order, onClose, onAccepted, onError }: Pr
       onAccepted(order)
       onClose()
     } catch (err) {
-      onError(err instanceof Error ? err.message : 'No se pudo aceptar el pedido.', order)
+      onError(providerErrorMessage(err, 'No se pudo aceptar el pedido.'), order)
       onClose()
     } finally {
       setBusy(false)

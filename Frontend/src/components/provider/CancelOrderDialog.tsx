@@ -1,4 +1,5 @@
 import { TriangleAlert } from 'lucide-react'
+import { providerErrorMessage } from '../../provider/errors'
 import { useEffect, useId, useState } from 'react'
 import { useApi } from '../../api'
 import {
@@ -54,7 +55,7 @@ export function CancelOrderDialog({ order, onClose, onCancelled, onError }: Prop
       onCancelled(order, r.cancellation?.penalty ?? quote.penalty)
       onClose()
     } catch (err) {
-      onError(err instanceof Error ? err.message : 'No se pudo cancelar el pedido.')
+      onError(providerErrorMessage(err, 'No se pudo cancelar el pedido.'))
       onClose()
     } finally {
       setBusy(false)

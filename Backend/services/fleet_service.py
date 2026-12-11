@@ -108,6 +108,26 @@ def effective_tier(p, t) -> str:
     return fleet.tier_for(p["rating_avg"], p["rating_count"])
 
 
+def parse_water_filter(v):
+    """Valor opcional de ?water_type= / body. None si no viene; 400 si es inválido."""
+    if v is None or (isinstance(v, str) and not v.strip()):
+        return None
+    w = fleet.norm_water(v)
+    if w is None:
+        raise ApiError(400, "invalid_water_type", "water_type debe ser 'potable' o 'tratada'")
+    return w
+
+
+def require_water_match(order_water, p) -> None:
+    """409 water_type_mismatch si la pipa vende otro tipo de agua que el pedido."""
+    if not fleet.water_ok(order_water, p):
+        raise ApiError(409, "water_type_mismatch",
+                       f"{p['name']} vende {fleet.WATER_LABELS[fleet.effective_water(p)].lower()} y tu pedido "
+                       f"es de {fleet.WATER_LABELS[order_water].lower()}.",
+                       {"details": {"order_water_type": order_water,
+                                    "provider_water_type": fleet.effective_water(p)}})
+
+
 def provider_brief(p, t=None) -> dict:
     """ProviderBrief (API_V2.md §2)."""
     t = fleet.now() if t is None else t
@@ -116,6 +136,7 @@ def provider_brief(p, t=None) -> dict:
         "id": p["id"], "name": p["name"], "driver": p["driver_name"], "plate": p["plate"],
         "rating": num(p["rating_avg"]) or 0, "rating_count": count,
         "tier": effective_tier(p, t), "is_new": count == 0, "penalized": is_penalized(p, t),
+        "water_type": fleet.effective_water(p),
     }
 
 
@@ -151,7 +172,7 @@ def quote_for(p, view, liters, lat, lng, weather=None) -> dict:
     return {
         "provider_id": p["id"], "name": p["name"], "driver": p["driver_name"], "plate": p["plate"],
         "rating": num(p["rating_avg"]) or 0, "rating_count": count,
-        "capacity_l": p["capacity_l"],
+        "capacity_l": p["capacity_l"], "water_type": fleet.effective_water(p),
         "tier": view["tier"], "is_new": count == 0, "penalized": view.get("penalized", False),
         "lat": round(view["lat"], 6), "lng": round(view["lng"], 6),
         "distance_km": round(dist, 2), "eta_min": fleet.eta_min(dist),
@@ -193,7 +214,7 @@ def dispatch_due(conn, t) -> None:
         dispatch_order(conn, o, t)
 
 
-def build_quotes(conn, liters, lat, lng, t, only_provider=None, weather=None) -> list:
+def build_quotes(conn, liters, lat, lng, t, only_provider=None, weather=None, water_type=None) -> list:
     if weather is None:
         weather = weather_service.get_weather(lat, lng)
     providers = conn.execute(
@@ -204,6 +225,8 @@ def build_quotes(conn, liters, lat, lng, t, only_provider=None, weather=None) ->
     out = []
     for p in providers:
         if only_provider is not None and p["id"] != only_provider:
+            continue
+        if not fleet.water_ok(water_type, p):
             continue
         if is_excluded(p, t) or p["id"] in suspended:
             continue
@@ -217,7 +240,7 @@ def build_quotes(conn, liters, lat, lng, t, only_provider=None, weather=None) ->
     return out
 
 
-def build_too_small(conn, liters, lat, lng, t, weather=None) -> list:
+def build_too_small(conn, liters, lat, lng, t, weather=None, water_type=None) -> list:
     """Pipas activas, no excluidas y en horario a las que no les caben `liters`, con lo que
     cobrarían por llenar exactamente su capacidad. No afecta a build_quotes."""
     if weather is None:
@@ -230,7 +253,7 @@ def build_too_small(conn, liters, lat, lng, t, weather=None) -> list:
     suspended = settlement_service.suspended_ids(conn, t)
     out = []
     for p in providers:
-        if is_excluded(p, t) or p["id"] in suspended:
+        if is_excluded(p, t) or p["id"] in suspended or not fleet.water_ok(water_type, p):
             continue
         v = provider_view(p, trips.get(p["id"]), t)
         if v["status"] == "fuera_de_horario":
@@ -238,6 +261,7 @@ def build_too_small(conn, liters, lat, lng, t, weather=None) -> list:
         q = quote_for(p, v, p["capacity_l"], lat, lng, weather)
         out.append({
             "provider_id": p["id"], "name": p["name"], "capacity_l": p["capacity_l"],
+            "water_type": q["water_type"],
             "tier": q["tier"], "rating": q["rating"], "rating_count": q["rating_count"],
             "eta_min": q["eta_min"], "quote_for_capacity": q["total"],
         })

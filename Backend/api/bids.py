@@ -11,6 +11,7 @@ from core.errors import ApiError
 from core.utils import money
 from repositories.orders_repo import get_my_member, get_order, lock_order
 from services import bid_service, contract_service
+from services.fleet_service import parse_water_filter
 from services import fleet_logic as fleet
 from services.order_view import serialize_order
 
@@ -37,6 +38,7 @@ def create_bid():
     lat = _coord(body.get("lat"), "lat", -90, 90)
     lng = _coord(body.get("lng"), "lng", -180, 180)
     offer = _offer_total(body.get("offer_total"))
+    water = parse_water_filter(body.get("water_type"))
     address = body.get("address")
     address = address.strip()[:200] if isinstance(address, str) and address.strip() else None
     t = fleet.now()
@@ -48,7 +50,7 @@ def create_bid():
     with get_conn() as conn:
         contract_service.require_not_blocked(conn, g.household["id"])
         order_id = bid_service.create_bid_order(conn, g.household["id"], liters, lat, lng, address,
-                                                offer, sched_ts, t)
+                                                offer, sched_ts, t, water)
         out = serialize_order(conn, order_id, g.household["id"])
     return jsonify(out), 201
 

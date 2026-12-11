@@ -24,7 +24,7 @@ from repositories.orders_repo import lock_order, touch
 from services import bid_service, contract_service, settlement_service
 from services import fleet_logic as fleet
 from services.fleet_service import (active_trips, capacity_error, maybe_dispatch, provider_view,
-                                    quote_for)
+                                    quote_for, require_water_match)
 from services.order_view import serialize_order
 
 bp = Blueprint("requests", __name__)
@@ -60,6 +60,7 @@ def _item(conn, o, p, view):
         "fits_budget": budget is None or q["total"] <= budget,
         "fits_capacity": o["liters_total"] <= p["capacity_l"],
         "mode": o["mode"] or "negotiated",
+        "water_type": o["water_type"],
         "client_offer": budget if o["mode"] == "bid" else None,
         "my_bid": bid_service.my_bid(conn, o["id"], p["id"]) if o["mode"] == "bid" else None,
     }
@@ -83,7 +84,7 @@ def open_requests():
                            ORDER BY o.updated_at DESC LIMIT 50""",
             (g.household["id"],),
         ).fetchall()
-        items = [_item(conn, o, p, view) for o in rows]
+        items = [_item(conn, o, p, view) for o in rows if fleet.water_ok(o["water_type"], p)]
     items = [i for i in items if i["distance_km"] <= MAX_KM]
     items.sort(key=lambda i: i["distance_km"])
     return jsonify({"server_time": t, "me": {"lat": view["lat"], "lng": view["lng"]},
@@ -121,6 +122,7 @@ def offer(order_id):
                 raise ApiError(409, "request_taken", "Esta solicitud ya la tomó otra pipa o se canceló")
             bid = bid_service.place_provider_bid(conn, order, p, total, t)
             return jsonify({"ok": True, "bid": bid})
+        require_water_match(order["water_type"], p)
         if order["liters_total"] > p["capacity_l"]:
             raise capacity_error(p, order["liters_total"])
         view = provider_view(p, active_trips(conn).get(p["id"]), t)

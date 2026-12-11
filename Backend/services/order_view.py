@@ -143,6 +143,7 @@ def serialize_order(conn, order_id: int, household_id: int | None = None) -> dic
         "address": o["address"],
         "scheduled_at": o["scheduled_at"].isoformat() if o["scheduled_at"] else None,
         "mode": o["mode"] or "negotiated",
+        "water_type": o["water_type"],
         "my_rating": my_rating,
         "can_rate": can_rate,
         "bids_open": bids_open,

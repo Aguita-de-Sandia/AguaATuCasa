@@ -13,7 +13,7 @@ from repositories.orders_repo import get_my_member, lock_order, touch
 from services import agent_service as agent
 from services import contract_service
 from services import fleet_logic as fleet
-from services.fleet_service import capacity_error
+from services.fleet_service import capacity_error, parse_water_filter
 from services.order_service import recalc_liters, reset_to_draft, upsert_member
 from services.order_view import serialize_order
 
@@ -98,6 +98,7 @@ def create_order():
         lng = _coord(body.get("lng"), "lng", -180, 180)
     address = body.get("address")
     address = address.strip()[:200] if isinstance(address, str) and address.strip() else None
+    water = parse_water_filter(body.get("water_type"))
 
     with get_conn() as conn:
         contract_service.require_not_blocked(conn, g.household["id"])
@@ -107,11 +108,11 @@ def create_order():
             code = new_invite_code()
             row = conn.execute(
                 """INSERT INTO orders (organizer_id, raw_text, liters_total, zone, time_window,
-                                       max_budget, status, invite_code, lat, lng, address)
-                   VALUES (%s, %s, %s, %s, %s, %s, 'draft', %s, %s, %s, %s)
+                                       max_budget, status, invite_code, lat, lng, address, water_type)
+                   VALUES (%s, %s, %s, %s, %s, %s, 'draft', %s, %s, %s, %s, %s)
                    ON CONFLICT (invite_code) DO NOTHING RETURNING id""",
                 (g.household["id"], text.strip(), liters, parsed.get("zone"),
-                 parsed.get("time_window"), max_budget, code, lat, lng, address),
+                 parsed.get("time_window"), max_budget, code, lat, lng, address, water),
             ).fetchone()
             if row:
                 order_id = row["id"]
@@ -256,6 +257,7 @@ def negotiate_order(order_id):
                   AND lower(zone) = lower(%s) AND capacity_l >= %s ORDER BY id""",
             (order["zone"].strip(), order["liters_total"]),
         ).fetchall()
+        providers = [p for p in providers if fleet.water_ok(order["water_type"], p)]
         best, entries = agent.negotiate(providers, order["liters_total"], order["max_budget"])
 
         conn.execute("DELETE FROM negotiation_log WHERE order_id = %s", (order_id,))

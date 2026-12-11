@@ -107,7 +107,7 @@ def test_charge_amount_comes_from_share_and_uses_default_account(client, pey):
     assert "generateImage" not in sent
     c = body["charge"]
     assert set(c) == {"id", "qr_id", "qr_string", "amount", "paid_amount", "concept", "expires_at",
-                      "status", "payee"}
+                      "status", "payee", "kind", "phone_last4", "charged_amount", "demo"}
     assert c["amount"] == 475 and c["paid_amount"] == 0 and c["status"] == "pending"
     assert c["qr_id"] == "qr0001" and c["expires_at"]
     assert c["payee"] == {"name": "Cuenta de pruebas pey (demo)", "kind": "platform_test"}

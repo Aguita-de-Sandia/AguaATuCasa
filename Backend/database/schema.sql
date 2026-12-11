@@ -396,3 +396,29 @@ UPDATE providers SET onboarding_completed_at = now(), tariff_confirmed_at = COAL
                      rules_accepted_at = COALESCE(rules_accepted_at, now())
  WHERE onboarding_completed_at IS NULL AND onboarding_step IS NULL
    AND interview_done AND pey_bank_account_id IS NOT NULL;
+
+
+-- ---------------------------------------------------------------------
+-- API v7 (API_V7.md): tope demo, cobro push CoDi, tipo de agua. Idempotente.
+-- ---------------------------------------------------------------------
+-- codi_charges: `amount` = parte real del miembro; `charged_amount` = lo que se le pidió a pey
+-- (min(parte, DEMO_CHARGE_CAP)). kind = 'qr' | 'push'. Un push no tiene QR (qr_id/qr_string NULL)
+-- y se identifica con pey_transaction_id; solo se guardan los últimos 4 dígitos del teléfono.
+ALTER TABLE codi_charges ADD COLUMN IF NOT EXISTS charged_amount       NUMERIC(12,2);
+ALTER TABLE codi_charges ADD COLUMN IF NOT EXISTS kind                 TEXT NOT NULL DEFAULT 'qr';
+ALTER TABLE codi_charges ADD COLUMN IF NOT EXISTS pey_transaction_id   TEXT;
+ALTER TABLE codi_charges ADD COLUMN IF NOT EXISTS phone_last4          TEXT;
+ALTER TABLE codi_charges ALTER COLUMN qr_id DROP NOT NULL;
+ALTER TABLE codi_charges ALTER COLUMN qr_string DROP NOT NULL;
+UPDATE codi_charges SET charged_amount = amount WHERE charged_amount IS NULL;
+CREATE UNIQUE INDEX IF NOT EXISTS idx_codi_charges_pey_tx ON codi_charges (pey_transaction_id)
+    WHERE pey_transaction_id IS NOT NULL;
+
+-- Tipo de agua: 'potable' (consumo humano) | 'tratada' (lavado, riego, construcción).
+UPDATE providers SET water_type = 'tratada' WHERE water_type = 'no_potable';
+ALTER TABLE orders ADD COLUMN IF NOT EXISTS water_type TEXT;
+-- Pipas demo sin tipo: 1 de cada 3 (por id) tratada, el resto potable. Las reales con NULL no se tocan.
+UPDATE providers SET water_type = 'tratada'
+ WHERE water_type IS NULL AND clerk_user_id LIKE 'demo\_%' AND id % 3 = 0;
+UPDATE providers SET water_type = 'potable'
+ WHERE water_type IS NULL AND clerk_user_id LIKE 'demo\_%';

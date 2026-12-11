@@ -2,40 +2,8 @@ import { useState } from 'react'
 import { useApi } from '../../api'
 import { finishOnboarding, saveOnboardingStep, type OnboardingState } from '../../api/onboarding'
 import { Choice, FormError, StepFooter } from './ui'
+import { RULES } from './validation'
 import { ghostBtn, primaryBtn } from './styles'
-
-const RULES: { title: string; items: string[] }[] = [
-  {
-    title: 'Contrato por pedido',
-    items: [
-      'Cada pedido se firma al quedar pagado completo: precio, litros, fecha y dirección quedan fijos.',
-      'Tú entregas los litros acordados y registras la entrega con evidencia.',
-    ],
-  },
-  {
-    title: 'Cancelaciones y amonestaciones',
-    items: [
-      'Antes del pago completo, cancelar o rechazar no cuesta y no genera strike.',
-      'Con el pedido pagado: 20 % del total (mínimo $150) si aún no sales, 30 % (mínimo $250) si ya vas en camino; además reembolsas el 100 % y recibes un strike.',
-      'Si llegas 60 minutos tarde, el cliente cancela gratis y la amonestación es tuya.',
-    ],
-  },
-  {
-    title: 'Liquidación semanal',
-    items: [
-      'Cada semana (lunes a domingo) pagas a la plataforma 6 % de comisión + IVA y tus amonestaciones.',
-      'Tus primeros 30 días no pagas comisión. La comisión tiene un tope de $1,500 al mes.',
-      'Si una liquidación vence sin pagarse, tu pipa se suspende hasta ponerte al corriente.',
-    ],
-  },
-  {
-    title: 'Reputación y reportes',
-    items: [
-      'Empiezas en nivel Nuevo; con buenas calificaciones subes a Bronce, Plata y Oro y apareces antes.',
-      'Los clientes pueden reportar problemas (calidad, litros incompletos, no llegaste). Si soporte los verifica, bajan tu nivel.',
-    ],
-  },
-]
 
 export function ReglasStep({
   onFinished,

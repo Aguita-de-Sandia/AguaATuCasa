@@ -7,7 +7,8 @@ type Request = ReturnType<typeof useApi>['request']
 export type OnboardingStepKey = 'persona' | 'pipa' | 'tarifa' | 'cobros' | 'reglas'
 export type WorkMode = 'independiente' | 'empresa' | 'cooperativa'
 export type CompanyRole = 'dueno' | 'chofer' | 'encargado'
-export type WaterType = 'potable' | 'no_potable'
+/** `no_potable` es un alias heredado: el backend lo sigue aceptando y lo trata como `tratada`. */
+export type WaterType = 'potable' | 'tratada'
 export type TariffGoal = 'competitivo' | 'equilibrado' | 'margen'
 
 export interface PersonaAnswers {

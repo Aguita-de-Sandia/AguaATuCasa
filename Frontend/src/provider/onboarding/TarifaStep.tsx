@@ -56,7 +56,7 @@ export function TarifaStep({
     {
       role: 'agent',
       text:
-        `Hola${first ? `, ${first}` : ''}. Veo que trabajas en ${q.zones.slice(0, 3).join(', ')}${q.zones.length > 3 ? ' y más' : ''} con una pipa de ${(q.capacity_l ?? 0).toLocaleString('es-MX')} L de agua ${q.water_type === 'potable' ? 'potable certificada' : 'no potable'}. ` +
+        `Hola${first ? `, ${first}` : ''}. Veo que trabajas en ${q.zones.slice(0, 3).join(', ')}${q.zones.length > 3 ? ' y más' : ''} con una pipa de ${(q.capacity_l ?? 0).toLocaleString('es-MX')} L de agua ${q.water_type === 'potable' ? 'para consumo humano' : 'tratada (no potable)'}. ` +
         'Voy a recomendarte una tarifa con los precios del mercado, el clima y los impuestos. Tú decides si la aplicas. ¿Cómo quieres arrancar?',
     },
   ])

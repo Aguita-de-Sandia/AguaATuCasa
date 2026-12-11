@@ -2,12 +2,16 @@ import { Check } from 'lucide-react'
 
 export interface TimelineStep {
   key: string
+  /** Texto como acción mientras el paso está pendiente ("Firmar contrato"). */
   label: string
+  /** Texto cuando el paso ya se cumplió ("Contrato firmado"); si falta, se usa `label`. */
+  doneLabel?: string
   reached: boolean
 }
 
 /**
- * Línea de tiempo del pedido: Contrato firmado → Pagado → En camino → Llegó → Entregado.
+ * Línea de tiempo del pedido: Elegir pipa → Firmar contrato → Pagar → En camino → Llegada → Confirmar entrega.
+ * Los pendientes se escriben como acción; al cumplirse se marcan con palomita y su texto en pasado.
  * El primer paso sin alcanzar es el actual.
  */
 export function OrderTimeline({ steps, cancelled = false }: { steps: TimelineStep[]; cancelled?: boolean }) {
@@ -34,7 +38,7 @@ export function OrderTimeline({ steps, cancelled = false }: { steps: TimelineSte
               <span aria-hidden className={`h-0.5 flex-1 ${i === steps.length - 1 ? 'opacity-0' : s.reached ? 'bg-turquesa-600' : 'bg-line'}`} />
             </div>
             <span className={`text-[11px] leading-tight ${current ? 'font-bold text-ink' : s.reached ? 'font-semibold text-ink-muted' : 'text-ink-subtle'}`}>
-              {s.label}
+              {s.reached ? (s.doneLabel ?? s.label) : s.label}
               <span className="sr-only">{s.reached ? ' (listo)' : current ? ' (ahora)' : ''}</span>
             </span>
           </li>

@@ -298,7 +298,7 @@ def test_agent_chat_knows_onboarding_profile(alta, monkeypatch):
         ctx = svc.build_context(conn, p, h)
     perfil = ctx["perfil"]
     assert perfil["empresa"] == "Aguas del Valle" and perfil["zonas"] == ["Iztapalapa", "Nezahualcóyotl"]
-    assert perfil["tipo_de_agua"] == "potable certificada"
+    assert perfil["tipo_de_agua"] == "Agua para consumo humano"
 
 
 # ------------------------------------------------------------------ respaldo SQL

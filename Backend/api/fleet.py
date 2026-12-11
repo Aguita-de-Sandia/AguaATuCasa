@@ -17,7 +17,8 @@ from repositories.orders_repo import lock_order, touch
 from services import fleet_logic as fleet
 from services import contract_service, reputation_service, settlement_service, weather_service
 from services.fleet_service import (SIM_EVIDENCE, active_trips, auto_accept, build_quotes,
-                                    build_too_small, capacity_error,
+                                    build_too_small, capacity_error, parse_water_filter,
+                                    require_water_match,
                                     dispatch_due, dispatch_order, effective_tier, is_simulated,
                                     json_field, motion, provider_view)
 from services import tracking_service
@@ -66,6 +67,7 @@ def _liters(v) -> int:
 @bp.get("/api/fleet")
 @require_user
 def get_fleet():
+    water = parse_water_filter(request.args.get("water_type"))
     t = fleet.now()
     with get_conn() as conn:
         dispatch_due(conn, t)
@@ -74,9 +76,11 @@ def get_fleet():
     weather = weather_service.get_weather()
     trucks = []
     for p in providers:
+        if not fleet.water_ok(water, p):
+            continue
         v = provider_view(p, trips.get(p["id"]), t)
         trucks.append({
-            "id": p["id"], "name": p["name"], "driver": p["driver_name"], "plate": p["plate"],
+            "id": p["id"], "name": p["name"], "water_type": fleet.effective_water(p), "driver": p["driver_name"], "plate": p["plate"],
             "capacity_l": p["capacity_l"], "rating": num(p["rating_avg"]) or 0,
             "rating_count": p["rating_count"] or 0, "tier": v["tier"],
             "price_per_1000": num(p["price_per_1000"]), "price_per_km": num(p["price_per_km"]),
@@ -107,15 +111,16 @@ def get_quotes():
     lat = _coord(request.args.get("lat"), "lat", -90, 90)
     lng = _coord(request.args.get("lng"), "lng", -180, 180)
     liters = _liters(request.args.get("liters"))
+    water = parse_water_filter(request.args.get("water_type"))
     t = fleet.now()
     weather = weather_service.get_weather(lat, lng)
     with get_conn() as conn:
-        quotes = build_quotes(conn, liters, lat, lng, t, weather=weather)
-        small = (build_too_small(conn, liters, lat, lng, t, weather=weather)
+        quotes = build_quotes(conn, liters, lat, lng, t, weather=weather, water_type=water)
+        small = (build_too_small(conn, liters, lat, lng, t, weather=weather, water_type=water)
                  if request.args.get("include_too_small", "").lower() in ("1", "true", "yes") else None)
         own = _own_provider_id(conn)
     quotes = [q for q in quotes if q["provider_id"] != own]
-    out = {"server_time": t, "liters": liters, "origin": {"lat": lat, "lng": lng},
+    out = {"server_time": t, "liters": liters, "water_type": water, "origin": {"lat": lat, "lng": lng},
            "weather": weather, "quotes": quotes}
     if small is not None:
         out["too_small"] = [s for s in small if s["provider_id"] != own]
@@ -134,6 +139,7 @@ def create_direct():
     except (TypeError, ValueError):
         raise ApiError(400, "invalid_provider_id", "provider_id es obligatorio")
     liters = _liters(body.get("liters"))
+    water = parse_water_filter(body.get("water_type"))
     lat = _coord(body.get("lat"), "lat", -90, 90)
     lng = _coord(body.get("lng"), "lng", -180, 180)
     address = body.get("address")
@@ -175,19 +181,20 @@ def create_direct():
         q = quotes[0]
         total = money(q["total"])
         prov = conn.execute("SELECT * FROM providers WHERE id = %s", (provider_id,)).fetchone()
+        require_water_match(water, prov)
         sched_sql = "to_timestamp(%s)" if sched_ts is not None else "%s"
         order_id = None
         for _ in range(8):
             row = conn.execute(
                 f"""INSERT INTO orders (organizer_id, raw_text, liters_total, zone, time_window,
                                        max_budget, status, provider_id, version, total_price,
-                                       invite_code, lat, lng, address, scheduled_at, mode)
+                                       invite_code, lat, lng, address, scheduled_at, mode, water_type)
                    VALUES (%s, %s, %s, %s, %s, %s, 'offered', %s, 1, %s, %s, %s, %s, %s,
-                           {sched_sql}, 'direct')
+                           {sched_sql}, 'direct', %s)
                    ON CONFLICT (invite_code) DO NOTHING RETURNING id""",
                 (g.household["id"], f"Pedido directo a {prov['name']}", liters, prov["zone"],
                  _window_text(sched_ts), budget if budget is not None else total, provider_id,
-                 total, new_invite_code(), lat, lng, address, sched_ts),
+                 total, new_invite_code(), lat, lng, address, sched_ts, water),
             ).fetchone()
             if row:
                 order_id = row["id"]

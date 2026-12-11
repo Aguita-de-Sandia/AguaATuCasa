@@ -1,14 +1,18 @@
 """SQL de cobros CoDi: cargos (QR), pagos recibidos y eventos de webhook."""
 
 # ---------------------------------------------------------------- cargos
-def insert_charge(conn, *, order_id, member_id, qr_id, qr_string, amount, concept, num_ref,
-                  bank_account_id, expires_in_s) -> dict:
+def insert_charge(conn, *, order_id, member_id, qr_id=None, qr_string=None, amount, charged_amount,
+                  concept, num_ref, bank_account_id, expires_in_s, kind="qr",
+                  pey_transaction_id=None, phone_last4=None) -> dict:
+    """`amount` = parte real del miembro; `charged_amount` = lo que se le pidió a pey."""
     return conn.execute(
-        """INSERT INTO codi_charges (order_id, member_id, qr_id, qr_string, amount, concept, num_ref,
-                                     bank_account_id, expires_at)
-           VALUES (%s, %s, %s, %s, %s, %s, %s, %s, now() + make_interval(secs => %s))
+        """INSERT INTO codi_charges (order_id, member_id, qr_id, qr_string, amount, charged_amount, concept,
+                                     num_ref, bank_account_id, expires_at, kind, pey_transaction_id,
+                                     phone_last4)
+           VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, now() + make_interval(secs => %s), %s, %s, %s)
            RETURNING *""",
-        (order_id, member_id, qr_id, qr_string, amount, concept, num_ref, bank_account_id, expires_in_s),
+        (order_id, member_id, qr_id, qr_string, amount, charged_amount, concept, num_ref, bank_account_id,
+         expires_in_s, kind, pey_transaction_id, phone_last4),
     ).fetchone()
 
 
@@ -21,19 +25,41 @@ def get_charge_by_qr(conn, qr_id: str) -> dict | None:
     return conn.execute("SELECT * FROM codi_charges WHERE qr_id = %s", (qr_id,)).fetchone()
 
 
+def get_charge_by_pey_tx(conn, transaction_id: str) -> dict | None:
+    return conn.execute("SELECT * FROM codi_charges WHERE pey_transaction_id = %s", (transaction_id,)).fetchone()
+
+
+def pending_charges(conn, member_id: int) -> list:
+    """Cargos pendientes del miembro (QR y/o push), del más nuevo al más viejo."""
+    return conn.execute(
+        "SELECT * FROM codi_charges WHERE member_id = %s AND status = 'pending' ORDER BY id DESC", (member_id,)
+    ).fetchall()
+
+
+def last_push_phone_last4(conn, household_id: int) -> str | None:
+    row = conn.execute(
+        """SELECT c.phone_last4 FROM codi_charges c JOIN order_members m ON m.id = c.member_id
+            WHERE m.household_id = %s AND c.kind = 'push' AND c.phone_last4 IS NOT NULL
+            ORDER BY c.id DESC LIMIT 1""",
+        (household_id,),
+    ).fetchone()
+    return row["phone_last4"] if row else None
+
+
 def latest_charge(conn, member_id: int) -> dict | None:
     return conn.execute(
         "SELECT * FROM codi_charges WHERE member_id = %s ORDER BY id DESC LIMIT 1", (member_id,)
     ).fetchone()
 
 
-def reusable_charge(conn, member_id: int) -> dict | None:
-    """Cargo pendiente y vigente del miembro (para no crear otro QR)."""
+def reusable_charge(conn, member_id: int, kind: str = "qr", phone_last4: str | None = None) -> dict | None:
+    """Cargo pendiente y vigente del miembro del mismo tipo (para no crear otro)."""
     return conn.execute(
         """SELECT * FROM codi_charges
-            WHERE member_id = %s AND status = 'pending' AND (expires_at IS NULL OR expires_at > now())
+            WHERE member_id = %s AND kind = %s AND (%s::text IS NULL OR phone_last4 = %s::text)
+              AND status = 'pending' AND (expires_at IS NULL OR expires_at > now())
             ORDER BY id DESC LIMIT 1""",
-        (member_id,),
+        (member_id, kind, phone_last4, phone_last4),
     ).fetchone()
 
 

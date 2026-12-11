@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { useApi } from '../api'
 import { getOnboarding, type OnboardingState } from '../api/onboarding'
+import { ONBOARDING_REQUIRED_EVENT } from '../provider/errors'
 
 /**
  * Estado del alta de pipero (GET /api/provider/onboarding). Si el servidor no responde (p. ej. backend
@@ -26,6 +27,17 @@ export function useProviderOnboarding() {
     return () => {
       cancelled = true
     }
+  }, [request])
+
+  // Un 409 onboarding_required en cualquier sección vuelve a pedir el estado del alta (y muestra el asistente).
+  useEffect(() => {
+    const onRequired = () => {
+      getOnboarding(request)
+        .then((s) => setState(s))
+        .catch(() => {})
+    }
+    window.addEventListener(ONBOARDING_REQUIRED_EVENT, onRequired)
+    return () => window.removeEventListener(ONBOARDING_REQUIRED_EVENT, onRequired)
   }, [request])
 
   const update = useCallback((s: OnboardingState) => {

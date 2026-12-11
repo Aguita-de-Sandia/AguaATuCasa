@@ -78,3 +78,9 @@ UPDATE providers SET onboarding_completed_at = now(), tariff_confirmed_at = COAL
                      rules_accepted_at = COALESCE(rules_accepted_at, now())
  WHERE onboarding_completed_at IS NULL AND onboarding_step IS NULL
    AND (clerk_user_id IS NULL OR clerk_user_id NOT LIKE 'user\_%');
+
+-- Tipo de agua de las pipas demo (idempotente; igual que database/schema.sql).
+UPDATE providers SET water_type = 'tratada'
+ WHERE water_type IS NULL AND clerk_user_id LIKE 'demo\_%' AND id % 3 = 0;
+UPDATE providers SET water_type = 'potable'
+ WHERE water_type IS NULL AND clerk_user_id LIKE 'demo\_%';

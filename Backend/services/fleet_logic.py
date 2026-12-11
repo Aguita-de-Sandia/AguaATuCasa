@@ -364,3 +364,28 @@ ZONE_CENTERS = {
 def zone_center(zone):
     z = strip_accents(zone or "").strip()
     return ZONE_CENTERS.get(z) or ZONE_CENTERS["iztapalapa"]
+
+
+# ---------------------------------------------------------------- tipo de agua
+WATER_TYPES = ("potable", "tratada")
+WATER_LABELS = {"potable": "Agua para consumo humano",
+                "tratada": "Agua tratada / no potable (lavado de autos, riego, construcción)"}
+_WATER_ALIASES = {"no_potable": "tratada", "no potable": "tratada"}
+
+
+def norm_water(v):
+    """'potable'|'tratada' (acepta 'no_potable' como alias) o None si no es válido."""
+    if not isinstance(v, str):
+        return None
+    v = v.strip().lower()
+    v = _WATER_ALIASES.get(v, v)
+    return v if v in WATER_TYPES else None
+
+
+def effective_water(p) -> str:
+    """Tipo de agua de una pipa para mostrar y filtrar: NULL se trata como 'potable'."""
+    return norm_water(p.get("water_type")) or "potable"
+
+
+def water_ok(wanted, p) -> bool:
+    return wanted is None or effective_water(p) == wanted

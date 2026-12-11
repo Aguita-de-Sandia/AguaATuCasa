@@ -11,13 +11,14 @@ import { IZTAPALAPA } from '../../fleet/sim'
 import { useFleet } from '../../hooks/useFleet'
 import { useProviderMe } from '../../hooks/useProviderMe'
 import { useProviderRequests } from '../../hooks/useProviderRequests'
+import { providerErrorMessage } from '../errors'
 import { Notice, SectionFrame } from '../SectionFrame'
 
 export function SolicitudesSection() {
   const { request } = useApi()
   const { me } = useProviderMe()
   const { trucks } = useFleet()
-  const { requests, loading, reload } = useProviderRequests()
+  const { requests, loading, blocked, error, reload } = useProviderRequests()
   const [offering, setOffering] = useState<number | null>(null)
   const [message, setMessage] = useState<string | null>(null)
 
@@ -32,7 +33,7 @@ export function SolicitudesSection() {
       const t = total ?? item.client_offer ?? item.max_budget ?? 0
       setMessage(`Enviaste tu puja de ${mxn(t)}. El cliente elegirá entre las ofertas que reciba.`)
     } catch (err) {
-      setMessage(err instanceof Error ? err.message : 'No se pudo enviar tu puja.')
+      setMessage(providerErrorMessage(err, 'No se pudo enviar tu puja.'))
     } finally {
       setOffering(null)
       await reload()
@@ -53,7 +54,7 @@ export function SolicitudesSection() {
           'En cuanto el grupo pague al 100 % podrás salir a entregar.',
       )
     } catch (err) {
-      setMessage(err instanceof Error ? err.message : 'No se pudo enviar la oferta.')
+      setMessage(providerErrorMessage(err, 'No se pudo enviar la oferta.'))
     } finally {
       setOffering(null)
       await reload()
@@ -63,7 +64,7 @@ export function SolicitudesSection() {
   return (
     <SectionFrame
       title="Solicitudes"
-      subtitle={`${requests.length} buscando pipa cerca de ti`}
+      subtitle={blocked || error ? 'No se pudieron cargar las solicitudes' : `${requests.length} buscando pipa cerca de ti`}
     >
       <SettlementBanner penalties={me?.penalties} />
       {message && <Notice>{message}</Notice>}
@@ -85,9 +86,20 @@ export function SolicitudesSection() {
 
         <ul aria-label="Solicitudes abiertas" className="min-h-0 space-y-2 overflow-y-auto @3xl:pr-1">
           {loading && <li className="text-sm text-ink-subtle">Cargando solicitudes...</li>}
-          {!loading && requests.length === 0 && (
+          {!loading && (blocked || error) && (
+            <li role="alert" className="rounded-2xl border border-error/30 bg-error/10 p-4 text-center text-sm font-semibold text-error">
+              {blocked === 'onboarding_required'
+                ? 'Termina tu alta de pipero para ver solicitudes.'
+                : blocked === 'provider_suspended'
+                  ? 'Tu pipa está suspendida por adeudo: no recibes solicitudes nuevas. Paga y reporta tu liquidación en Cuenta.'
+                  : `${error} Se reintenta solo.`}
+            </li>
+          )}
+          {!loading && !blocked && !error && requests.length === 0 && (
             <li className="rounded-2xl border border-line bg-surface-raised p-6 text-center text-sm text-ink-muted">
-              No hay solicitudes abiertas cerca de ti por ahora. Se actualiza solo.
+              {me?.penalties?.suspended
+                ? 'Mientras tu pipa esté suspendida por adeudo no recibes solicitudes nuevas.'
+                : 'No hay solicitudes abiertas cerca de ti por ahora. Se actualiza solo.'}
             </li>
           )}
           {requests.map((r) => (

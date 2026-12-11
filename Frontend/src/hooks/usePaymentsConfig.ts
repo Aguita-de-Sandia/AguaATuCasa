@@ -1,0 +1,29 @@
+import { useEffect, useState } from 'react'
+import { getPaymentsConfig, useApi } from '../api'
+import type { PaymentsConfig } from '../types'
+
+let cached: PaymentsConfig | null = null
+
+/** Configuración de pagos (modo demo, tope de cobro, a quién llega). Se pide una vez por sesión. */
+export function usePaymentsConfig(): PaymentsConfig | null {
+  const { request } = useApi()
+  const [config, setConfig] = useState<PaymentsConfig | null>(cached)
+
+  useEffect(() => {
+    if (cached) return
+    let cancelled = false
+    getPaymentsConfig(request)
+      .then((c) => {
+        cached = c
+        if (!cancelled) setConfig(c)
+      })
+      .catch(() => {
+        // sin configuración: el aviso se arma con lo que traiga el cobro
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [request])
+
+  return config
+}

@@ -113,6 +113,17 @@ def qr_transactions(qr_id: str) -> list:
     return items
 
 
+# ---------------------------------------------------------------- push CoDi
+def create_push(payload: dict) -> dict:
+    """POST /codi/pn -> {"transactionId", "codiId"}. Sin reintentos: duplicaría la notificación."""
+    return request("POST", "/codi/pn", json=payload)
+
+
+def get_transaction(transaction_id: str) -> dict:
+    """GET /transaction/:id -> {"id","amount","status": PENDING|PAID,"datePaid"?,"metadata"?...}."""
+    return request("GET", f"/transaction/{transaction_id}")
+
+
 # ---------------------------------------------------------------- cuentas bancarias
 def register_bank_account(payload: dict) -> dict:
     """POST /bank-account -> {"id", "codiStatus"}."""

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { ApiError, createCodiCharge, getCodiCharge, useApi } from '../api'
+import { ApiError, createCodiCharge, createCodiPush, getCodiCharge, useApi } from '../api'
 import type { CodiCharge, CodiChargeResponse, Order } from '../types'
 
 const POLL_MS = 4000
@@ -10,6 +10,10 @@ export function codiErrorMessage(err: unknown): string {
   if (err instanceof ApiError) {
     if (err.status === 503) return 'CoDi no está disponible por un momento. Intenta de nuevo en unos segundos.'
     if (err.status === 502) return 'No se pudo generar el cobro CoDi. Intenta de nuevo en un momento.'
+    if (err.status === 400) {
+      const fields = err.details?.fields as Record<string, string> | undefined
+      return fields?.phone || err.detail || 'Revisa el número de celular (10 dígitos).'
+    }
     if (err.status === 409) return err.detail || 'El pedido cambió. Recarga para ver la versión vigente.'
     return err.detail || 'No se pudo procesar el cobro CoDi.'
   }
@@ -24,6 +28,7 @@ export function codiErrorMessage(err: unknown): string {
 export function useCodiCharge(orderId: string, onPaid: (order: Order) => void) {
   const { request } = useApi()
   const [charge, setCharge] = useState<CodiCharge | null>(null)
+  const [lastPhone4, setLastPhone4] = useState<string | null>(null)
   const [phase, setPhase] = useState<CodiPhase>('idle')
   const [error, setError] = useState<string | null>(null)
   const [visible, setVisible] = useState(() => document.visibilityState === 'visible')
@@ -35,6 +40,8 @@ export function useCodiCharge(orderId: string, onPaid: (order: Order) => void) {
   }, [onPaid])
 
   const apply = useCallback((res: CodiChargeResponse) => {
+    if (res.last_push_phone_last4) setLastPhone4(res.last_push_phone_last4)
+    if (res.charge?.kind === 'push' && res.charge.phone_last4) setLastPhone4(res.charge.phone_last4)
     setCharge(res.charge)
     if (!res.charge) {
       setPhase('idle')
@@ -52,7 +59,9 @@ export function useCodiCharge(orderId: string, onPaid: (order: Order) => void) {
     let cancelled = false
     getCodiCharge(request, orderId)
       .then((res) => {
-        if (!cancelled && res.charge && res.charge.status === 'pending') apply(res)
+        if (cancelled) return
+        if (res.last_push_phone_last4) setLastPhone4(res.last_push_phone_last4)
+        if (res.charge && res.charge.status === 'pending') apply(res)
       })
       .catch(() => {
         // sin cobro previo o sin conexión: se muestra el botón normal
@@ -94,11 +103,27 @@ export function useCodiCharge(orderId: string, onPaid: (order: Order) => void) {
     }
   }, [apply, charge, orderId, request])
 
+  /** Cobro por notificación CoDi al celular (10 dígitos). */
+  const startPush = useCallback(
+    async (phone: string) => {
+      setError(null)
+      setPhase('creating')
+      try {
+        paidNotified.current = false
+        apply(await createCodiPush(request, orderId, phone))
+      } catch (err) {
+        setPhase(charge && charge.status === 'expired' ? 'expired' : 'idle')
+        setError(codiErrorMessage(err))
+      }
+    },
+    [apply, charge, orderId, request],
+  )
+
   /** Se llama cuando el contador llega a 0: confirma una última vez con el servidor. */
   const markExpired = useCallback(async () => {
     await poll()
     setPhase((p) => (p === 'pending' ? 'expired' : p))
   }, [poll])
 
-  return { charge, phase, error, start, markExpired }
+  return { charge, phase, error, start, startPush, markExpired, lastPhone4 }
 }

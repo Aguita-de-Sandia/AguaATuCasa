@@ -116,7 +116,7 @@ function ContractBody({
             onClick={onAccept}
             className="rounded-xl bg-aceptado px-4 py-2 text-xs font-bold text-white hover:bg-aceptado/90 disabled:opacity-50"
           >
-            {accepting ? 'Aceptando...' : 'Aceptar mi parte'}
+            {accepting ? 'Firmando...' : 'Firmar y aceptar mi parte'}
           </button>
         )}
       </div>

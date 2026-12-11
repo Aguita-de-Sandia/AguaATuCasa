@@ -196,6 +196,19 @@ export interface FundingSummary {
   total: number
 }
 
+/** Tipo de agua de la pipa: potable (consumo humano) o tratada (no potable). */
+export type WaterType = 'potable' | 'tratada'
+
+export const WATER_TYPE_LABEL: Record<WaterType, string> = {
+  potable: 'Consumo humano',
+  tratada: 'Agua tratada',
+}
+
+export const WATER_TYPE_HELP: Record<WaterType, string> = {
+  potable: 'Agua para consumo humano',
+  tratada: 'Agua tratada (no potable): lavado de autos, riego, construcción',
+}
+
 export interface Order {
   id: string
   invite_code: string
@@ -229,6 +242,7 @@ export interface Order {
   contract_signed?: boolean
   contract_folio?: string | null
   cancellation?: Cancellation | null
+  water_type?: WaterType | null
 }
 
 export interface Settlement {
@@ -318,6 +332,7 @@ export interface FleetTruck {
   phase: number
   lat: number
   lng: number
+  water_type?: WaterType | null
 }
 
 export interface FleetResponse {
@@ -454,6 +469,7 @@ export interface Quote {
   penalized?: boolean
   weather?: Weather
   taxes?: Taxes
+  water_type?: WaterType | null
 }
 
 export interface TooSmallQuote {
@@ -465,6 +481,7 @@ export interface TooSmallQuote {
   rating_count: number
   eta_min: number
   quote_for_capacity: number
+  water_type?: WaterType | null
 }
 
 export interface QuotesResponse {
@@ -546,20 +563,37 @@ export interface MeResponse {
 
 export interface CodiCharge {
   id: number
-  qr_id: string
-  /** Cadena EMV del QR: se dibuja tal cual, sin modificarla. */
-  qr_string: string
+  qr_id: string | null
+  /** Cadena EMV del QR: se dibuja tal cual, sin modificarla (vacía en cobros por notificación). */
+  qr_string: string | null
+  /** Mi parte real. */
   amount: number
+  /** Lo que realmente se cobra (en modo demo puede ser menor que `amount`). */
+  charged_amount?: number
   paid_amount: number
   concept: string
   expires_at: string | null
   status: 'pending' | 'paid' | 'expired'
   payee: { name: string; kind: 'provider' | 'platform_test' }
+  /** 'qr' (escanear) o 'push' (notificación de cobro al celular). */
+  kind?: 'qr' | 'push'
+  demo?: { cap: number | null; receiver: string } | null
+  /** Últimos 4 dígitos del celular al que se mandó el cobro (solo 'push'). */
+  phone_last4?: string | null
 }
 
 export interface CodiChargeResponse {
   charge: CodiCharge | null
   order: Order
+  /** Últimos 4 dígitos del último celular usado en un cobro push (para sugerirlo). */
+  last_push_phone_last4?: string | null
+}
+
+/** GET /api/config/payments */
+export interface PaymentsConfig {
+  demo: boolean
+  cap: number | null
+  receiver_label: string | null
 }
 
 export type CodiBankStatus = 'PENDING' | 'PROCESSING' | 'ACTIVE' | 'ERROR'

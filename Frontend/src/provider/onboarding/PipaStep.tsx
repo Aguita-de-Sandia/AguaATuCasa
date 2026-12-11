@@ -1,71 +1,24 @@
 import { useState, type FormEvent } from 'react'
 import { saveOnboardingStep, type OnboardingState, type PipaAnswers } from '../../api/onboarding'
 import { useApi } from '../../api'
+import { WATER_TYPES, normalizeWaterType } from '../waterType'
+import { DAYS, validatePipa, type PipaErrors } from './validation'
 import { Choice, Field, FormError, StepFooter } from './ui'
 import { describedBy, ghostBtn, inputCls, primaryBtn } from './styles'
 
-type Errors = Partial<Record<keyof PipaAnswers, string>>
-const DAYS = ['Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb', 'Dom']
-
-function validatePipa(a: PipaAnswers): Errors {
-  const e: Errors = {}
-  if (a.name.trim().length < 3) e.name = 'Escribe el nombre comercial de tu pipa.'
-  if (!a.capacity_l || a.capacity_l < 500 || a.capacity_l > 60000) e.capacity_l = 'La capacidad debe estar entre 500 y 60,000 L.'
-  if (!/^[A-Za-z0-9-]{5,9}$/.test(a.plate.replace(/\s/g, ''))) e.plate = 'Las placas deben tener de 5 a 9 letras o números.'
-  if (!a.water_type) e.water_type = 'Elige el tipo de agua que vendes.'
-  if (a.zones.length === 0) e.zones = 'Elige al menos una zona.'
-  if (a.work_days.length === 0) e.work_days = 'Elige al menos un día.'
-  if (!a.work_hours.from || !a.work_hours.to || a.work_hours.to <= a.work_hours.from)
-    e.work_hours = 'La hora de cierre debe ser posterior a la de inicio.'
-  return e
-}
-
-export function PipaStep({
-  state,
-  onSaved,
-  onBack,
-  headingRef,
+/** Campos de la pipa, compartidos por el alta y por Cuenta. */
+export function PipaFields({
+  a,
+  set,
+  errors,
+  zones,
 }: {
-  state: OnboardingState
-  onSaved: (s: OnboardingState) => void
-  onBack: () => void
-  headingRef: React.RefObject<HTMLHeadingElement | null>
+  a: PipaAnswers
+  set: (patch: Partial<PipaAnswers>) => void
+  errors: PipaErrors
+  zones: { cdmx: string[]; edomex: string[] }
 }) {
-  const { request } = useApi()
-  const [a, setA] = useState<PipaAnswers>(state.answers.pipa)
-  const [errors, setErrors] = useState<Errors>({})
-  const [serverError, setServerError] = useState<string | null>(null)
-  const [saving, setSaving] = useState(false)
-  const set = (patch: Partial<PipaAnswers>) => {
-    setA((x) => ({ ...x, ...patch }))
-    setErrors((e) => {
-      const n = { ...e }
-      for (const k of Object.keys(patch)) delete n[k as keyof PipaAnswers]
-      return n
-    })
-  }
   const toggle = <T,>(list: T[], v: T) => (list.includes(v) ? list.filter((x) => x !== v) : [...list, v])
-
-  async function submit(ev: FormEvent<HTMLFormElement>) {
-    ev.preventDefault()
-    const form = ev.currentTarget
-    const errs = validatePipa(a)
-    setErrors(errs)
-    setServerError(null)
-    if (Object.keys(errs).length) {
-      queueMicrotask(() => form.querySelector<HTMLElement>('[aria-invalid="true"], [data-invalid="true"] input')?.focus())
-      return
-    }
-    setSaving(true)
-    try {
-      onSaved(await saveOnboardingStep(request, 'pipa', { ...a, plate: a.plate.replace(/\s/g, '').toUpperCase() }))
-    } catch (err) {
-      setServerError(err instanceof Error ? err.message : 'No se pudo guardar.')
-    } finally {
-      setSaving(false)
-    }
-  }
-
   const zoneGroup = (title: string, list: string[]) => (
     <div>
       <p className="mb-1 text-xs font-bold text-ink-muted">{title}</p>
@@ -80,14 +33,7 @@ export function PipaStep({
   )
 
   return (
-    <form onSubmit={(e) => void submit(e)} noValidate className="space-y-4" aria-labelledby="paso-titulo">
-      <div>
-        <h2 id="paso-titulo" ref={headingRef} tabIndex={-1} className="titulo-lg text-ink outline-none">
-          Tu pipa
-        </h2>
-        <p className="mt-1 text-sm text-ink-muted">Con esto te mostramos a los clientes que te quedan cerca.</p>
-      </div>
-
+    <>
       <Field id="q-nombre" label="Nombre comercial" hint="Como te van a ver los clientes, por ejemplo «Pipas Don Chuy»." error={errors.name}>
         <input
           id="q-nombre"
@@ -134,12 +80,11 @@ export function PipaStep({
 
       <fieldset className="space-y-2" aria-describedby={errors.water_type ? 'q-agua-err' : undefined}>
         <legend className="text-sm font-semibold text-ink">Tipo de agua *</legend>
-        <Choice type="radio" name="water_type" checked={a.water_type === 'potable'} onChange={() => set({ water_type: 'potable' })} description="Con certificación para beber.">
-          Potable certificada
-        </Choice>
-        <Choice type="radio" name="water_type" checked={a.water_type === 'no_potable'} onChange={() => set({ water_type: 'no_potable' })} description="Limpieza, riego, construcción y otros usos.">
-          No potable (uso general)
-        </Choice>
+        {WATER_TYPES.map((w) => (
+          <Choice key={w.v} type="radio" name="water_type" checked={a.water_type === w.v} onChange={() => set({ water_type: w.v })} description={w.description}>
+            {w.label}
+          </Choice>
+        ))}
         {errors.water_type && (
           <p id="q-agua-err" role="alert" className="text-xs font-semibold text-error">
             {errors.water_type}
@@ -149,8 +94,8 @@ export function PipaStep({
 
       <fieldset className="space-y-3" data-invalid={Boolean(errors.zones)}>
         <legend className="text-sm font-semibold text-ink">Zonas donde trabajas *</legend>
-        {zoneGroup('Ciudad de México', state.catalog.zones.cdmx)}
-        {zoneGroup('Estado de México', state.catalog.zones.edomex)}
+          {zoneGroup('Ciudad de México', zones.cdmx)}
+          {zoneGroup('Estado de México', zones.edomex)}
         <p className="text-xs text-ink-subtle">
           {a.zones.length} elegida(s). La primera que marques es tu zona principal.
         </p>
@@ -188,6 +133,65 @@ export function PipaStep({
           </Field>
         </div>
       </fieldset>
+
+    </>
+  )
+}
+
+export function PipaStep({
+  state,
+  onSaved,
+  onBack,
+  headingRef,
+}: {
+  state: OnboardingState
+  onSaved: (s: OnboardingState) => void
+  onBack: () => void
+  headingRef: React.RefObject<HTMLHeadingElement | null>
+}) {
+  const { request } = useApi()
+  const [a, setA] = useState<PipaAnswers>({ ...state.answers.pipa, water_type: normalizeWaterType(state.answers.pipa.water_type) })
+  const [errors, setErrors] = useState<PipaErrors>({})
+  const [serverError, setServerError] = useState<string | null>(null)
+  const [saving, setSaving] = useState(false)
+  const set = (patch: Partial<PipaAnswers>) => {
+    setA((x) => ({ ...x, ...patch }))
+    setErrors((e) => {
+      const n = { ...e }
+      for (const k of Object.keys(patch)) delete n[k as keyof PipaAnswers]
+      return n
+    })
+  }
+  async function submit(ev: FormEvent<HTMLFormElement>) {
+    ev.preventDefault()
+    const form = ev.currentTarget
+    const errs = validatePipa(a)
+    setErrors(errs)
+    setServerError(null)
+    if (Object.keys(errs).length) {
+      queueMicrotask(() => form.querySelector<HTMLElement>('[aria-invalid="true"], [data-invalid="true"] input')?.focus())
+      return
+    }
+    setSaving(true)
+    try {
+      onSaved(await saveOnboardingStep(request, 'pipa', { ...a, plate: a.plate.replace(/\s/g, '').toUpperCase() }))
+    } catch (err) {
+      setServerError(err instanceof Error ? err.message : 'No se pudo guardar.')
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  return (
+    <form onSubmit={(e) => void submit(e)} noValidate className="space-y-4" aria-labelledby="paso-titulo">
+      <div>
+        <h2 id="paso-titulo" ref={headingRef} tabIndex={-1} className="titulo-lg text-ink outline-none">
+          Tu pipa
+        </h2>
+        <p className="mt-1 text-sm text-ink-muted">Con esto te mostramos a los clientes que te quedan cerca.</p>
+      </div>
+
+      <PipaFields a={a} set={set} errors={errors} zones={state.catalog.zones} />
 
       <FormError message={serverError} />
       <StepFooter>

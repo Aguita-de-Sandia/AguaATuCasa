@@ -14,7 +14,8 @@ from services import fleet_logic as fleet
 from services import settlement_service, weather_service
 from services.fleet_service import (active_trips, auto_accept, build_quotes, capacity_error,
                                     is_excluded,
-                                    is_simulated, provider_brief, provider_view, quote_for)
+                                    is_simulated, provider_brief, provider_view, quote_for,
+                                    require_water_match)
 
 MIN_RATIO = Decimal("0.5")        # oferta mínima: 50 % de la cotización más barata
 SIM_MAX_BIDS = 4
@@ -38,8 +39,9 @@ def _window_text(sched_ts):
 
 
 # ---------------------------------------------------------------- crear
-def create_bid_order(conn, household_id, liters, lat, lng, address, offer_total, sched_ts, t) -> int:
-    quotes = build_quotes(conn, liters, lat, lng, t)
+def create_bid_order(conn, household_id, liters, lat, lng, address, offer_total, sched_ts, t,
+                     water_type=None) -> int:
+    quotes = build_quotes(conn, liters, lat, lng, t, water_type=water_type)
     if quotes:
         cheapest = min(Decimal(str(q["total"])) for q in quotes)
         floor = money(cheapest * MIN_RATIO)
@@ -56,13 +58,13 @@ def create_bid_order(conn, household_id, liters, lat, lng, address, offer_total,
         row = conn.execute(
             f"""INSERT INTO orders (organizer_id, raw_text, liters_total, time_window, max_budget,
                                     status, version, invite_code, lat, lng, address, scheduled_at,
-                                    mode, created_at, updated_at, offer_at)
+                                    mode, created_at, updated_at, offer_at, water_type)
                 VALUES (%s, %s, %s, %s, %s, 'draft', 0, %s, %s, %s, %s, {sched_sql}, 'bid',
-                        to_timestamp(%s), to_timestamp(%s), to_timestamp(%s))
+                        to_timestamp(%s), to_timestamp(%s), to_timestamp(%s), %s)
                 ON CONFLICT (invite_code) DO NOTHING RETURNING id""",
             (household_id, f"Oferta propia: {liters:,} L por ${offer_total:,.2f}", liters,
              _window_text(sched_ts), offer_total, new_invite_code(), lat, lng, address, sched_ts,
-             t, t, t),
+             t, t, t, water_type),
         ).fetchone()
         if row:
             order_id = row["id"]
@@ -93,7 +95,8 @@ def _simulated_candidates(conn, order, t):
     out = []
     suspended = settlement_service.suspended_ids(conn, t)
     for p in rows:
-        if not is_simulated(p) or is_excluded(p, t) or p["id"] in suspended:
+        if (not is_simulated(p) or is_excluded(p, t) or p["id"] in suspended
+                or not fleet.water_ok(order.get("water_type"), p)):
             continue
         v = provider_view(p, None, created)
         if v["status"] == "fuera_de_horario":
@@ -283,6 +286,7 @@ def place_provider_bid(conn, order, p, total, t) -> dict:
     if is_excluded(p, t):
         raise ApiError(403, "provider_penalized",
                        "Tu pipa está suspendida de cotizaciones y ofertas por tus strikes")
+    require_water_match(order["water_type"], p)
     if order["liters_total"] > p["capacity_l"]:
         raise capacity_error(p, order["liters_total"])
     client_offer = money(order["max_budget"])
@@ -315,6 +319,7 @@ def choose(conn, order, bid_id) -> None:
     if bid["status"] != "open":
         raise ApiError(409, "bid_not_open", "Esa puja ya no está disponible")
     p = conn.execute("SELECT * FROM providers WHERE id = %s", (bid["provider_id"],)).fetchone()
+    require_water_match(order["water_type"], p)
     if order["liters_total"] > p["capacity_l"]:
         raise capacity_error(p, order["liters_total"])
     total = money(bid["total"])

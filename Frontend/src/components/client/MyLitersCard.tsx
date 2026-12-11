@@ -2,7 +2,7 @@ import { Droplets } from 'lucide-react'
 import { useState } from 'react'
 import { updateMyLiters, useApi } from '../../api'
 import type { Member, Order } from '../../types'
-import { ShareEstimate } from './ShareEstimate'
+import { mxn } from '../../lib/format'
 
 const CHIPS = [500, 1000, 2500, 5000, 10000]
 
@@ -29,8 +29,8 @@ export function MyLitersCard({
 
   const value = draft ?? member.liters
   const dirty = value !== member.liters
-  const groupLiters = Math.max(0, order.liters - member.liters + value)
-  const total = order.offer?.total_mxn ?? (order.mode === 'bid' ? order.max_budget : 0)
+  // Monto real: solo cuando el servidor ya lo calculó (con pipa elegida y tus litros guardados).
+  const realShare = order.offer && member.amount_mxn > 0 ? member.amount_mxn : null
 
   async function save() {
     setSaving(true)
@@ -88,7 +88,12 @@ export function MyLitersCard({
             />
           </div>
 
-          <ShareEstimate total={total} myLiters={value} groupLiters={groupLiters} />
+          {realShare !== null && !dirty && (
+            <p className="rounded-xl bg-turquesa-100 px-3 py-2 text-sm text-ink">
+              Tu parte: <strong className="cifra-md">${mxn(realShare)}</strong>
+              <span className="text-ink-muted"> por {member.liters.toLocaleString('es-MX')} L</span>
+            </p>
+          )}
 
           {error && (
             <p role="alert" className="text-xs font-semibold text-error">
@@ -110,13 +115,20 @@ export function MyLitersCard({
           </button>
           {dirty && order.offer && (
             <p className="nota text-ink-subtle">
-              Al cambiar tus litros el precio se recalcula y la pipa debe volver a aceptar.
+              Al guardar tus litros el servidor recalcula tu parte y la pipa debe volver a aceptar.
             </p>
           )}
         </div>
       ) : (
         <p className="mt-2 text-sm text-ink-muted">
-          Tus litros: <strong>{member.liters.toLocaleString('es-MX')} L</strong>.{' '}
+          Tus litros: <strong>{member.liters.toLocaleString('es-MX')} L</strong>
+          {realShare !== null && (
+            <>
+              {' '}
+              · Tu parte: <strong>${mxn(realShare)}</strong>
+            </>
+          )}
+          .{' '}
           {locked
             ? 'Ya hay un contrato firmado: el precio y los litros no se pueden cambiar.'
             : paid

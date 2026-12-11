@@ -22,6 +22,7 @@ import type {
   Taxes,
   Tier,
   UserProfile,
+  WaterType,
 } from '../types'
 
 // ---------------------------------------------------------------- tipos backend
@@ -94,6 +95,7 @@ interface BOrder {
   contract_signed?: boolean
   contract_folio?: string | null
   cancellation?: Cancellation | null
+  water_type?: WaterType | null
 }
 
 interface BSettlementRow {
@@ -153,6 +155,7 @@ async function raw<T>(ctx: Ctx, method: string, path: string, body?: unknown): P
     try {
       const j = (await res.json()) as {
         message?: string
+        fields?: Record<string, string>
         error?: string | { code?: string; message?: string; details?: Record<string, unknown> }
       }
       if (j.error && typeof j.error === 'object') {
@@ -162,6 +165,8 @@ async function raw<T>(ctx: Ctx, method: string, path: string, body?: unknown): P
       } else {
         detail = j.message ?? (typeof j.error === 'string' ? j.error : detail)
         if (typeof j.error === 'string') code = j.error
+        // Errores de validación: {"fields": {campo: mensaje}}
+        if (j.fields && typeof j.fields === 'object') details = { fields: j.fields }
       }
     } catch {
       // respuesta sin JSON
@@ -314,6 +319,7 @@ export function mapOrder(o: BOrder, me: UserProfile | null): Order {
     contract_signed: Boolean(o.contract_signed),
     contract_folio: o.contract_folio ?? null,
     cancellation: o.cancellation ?? null,
+    water_type: o.water_type ?? null,
   }
 }
 
@@ -387,7 +393,7 @@ export async function backendApi<T>(
   let m: RegExpMatchArray | null
 
   if (method === 'POST' && path === '/api/orders') {
-    const r = await raw<{ order: BOrder }>(ctx, 'POST', '/api/orders', clean({ text: body.text, liters: body.liters, lat: body.lat, lng: body.lng, address: body.address }))
+    const r = await raw<{ order: BOrder }>(ctx, 'POST', '/api/orders', clean({ text: body.text, liters: body.liters, lat: body.lat, lng: body.lng, address: body.address, water_type: body.water_type }))
     return asOrder(r.order)
   }
 
@@ -405,6 +411,7 @@ export async function backendApi<T>(
           lng: body.lng,
           address: body.address,
           scheduled_at: body.scheduled_at,
+          water_type: body.water_type,
           max_budget: body.max_budget !== undefined ? Number(body.max_budget) : undefined,
         }),
       ),
@@ -424,6 +431,7 @@ export async function backendApi<T>(
         address: body.address,
         offer_total: Number(body.offer_total),
         scheduled_at: body.scheduled_at,
+        water_type: body.water_type,
       }),
     )
     return asOrder('order' in r ? r.order : r)
@@ -552,10 +560,15 @@ export async function backendApi<T>(
     return asOrder(r)
   }
 
-  // CoDi: el backend devuelve {charge, order}; el pedido se traduce al modelo del front.
-  if ((method === 'POST' || method === 'GET') && /^\/api\/orders\/[^/]+\/codi\/charge$/.test(path)) {
-    const r = await raw<{ charge: unknown; order: BOrder }>(ctx, method, path, method === 'POST' ? {} : undefined)
-    return { charge: r.charge ?? null, order: mapOrder(r.order, user) } as T
+  // CoDi (QR o notificación push): el backend devuelve {charge, order}; el pedido se traduce al modelo del front.
+  if ((method === 'POST' || method === 'GET') && /^\/api\/orders\/[^/]+\/codi\/(charge|push)$/.test(path)) {
+    const payload = method === 'POST' ? (path.endsWith('/push') ? { phone: String(body.phone ?? '') } : {}) : undefined
+    const r = await raw<{ charge: unknown; order: BOrder; last_push_phone_last4?: string | null }>(ctx, method, path, payload)
+    return {
+      charge: r.charge ?? null,
+      order: mapOrder(r.order, user),
+      last_push_phone_last4: r.last_push_phone_last4 ?? null,
+    } as T
   }
 
   if (method === 'POST' && /^\/api\/orders\/[^/]+\/confirm$/.test(path)) {

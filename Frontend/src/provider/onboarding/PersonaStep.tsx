@@ -1,89 +1,27 @@
 import { useState, type FormEvent } from 'react'
 import { saveOnboardingStep, type OnboardingState, type PersonaAnswers } from '../../api/onboarding'
 import { useApi } from '../../api'
+import { MODES, ROLES, validatePersona, type PersonaErrors } from './validation'
 import { Choice, Field, FormError, StepFooter } from './ui'
 import { describedBy, inputCls, primaryBtn } from './styles'
 
-type Errors = Partial<Record<keyof PersonaAnswers, string>>
-
-const MODES: { v: PersonaAnswers['work_mode']; label: string; d: string }[] = [
-  { v: 'independiente', label: 'Por mi cuenta', d: 'La pipa es mía o la trabajo yo solo.' },
-  { v: 'empresa', label: 'Para una empresa', d: 'Soy parte de una empresa de pipas.' },
-  { v: 'cooperativa', label: 'En una cooperativa', d: 'Trabajo con otros socios.' },
-]
-const ROLES: { v: PersonaAnswers['company_role']; label: string }[] = [
-  { v: 'dueno', label: 'Dueño' },
-  { v: 'chofer', label: 'Chofer' },
-  { v: 'encargado', label: 'Encargado' },
-]
-
-function validatePersona(a: PersonaAnswers): Errors {
-  const e: Errors = {}
-  if (a.owner_full_name.trim().split(/\s+/).filter(Boolean).length < 2) e.owner_full_name = 'Escribe tu nombre y apellido.'
-  let digits = a.phone.replace(/\D/g, '')
-  if (digits.length === 12 && digits.startsWith('52')) digits = digits.slice(2)
-  if (!/^[2-9]\d{9}$/.test(digits)) e.phone = 'El teléfono debe tener 10 dígitos.'
-  if (a.years_active === null || !(a.years_active >= 0 && a.years_active <= 60)) e.years_active = 'Escribe tus años de experiencia (0 a 60).'
-  if (a.work_mode !== 'independiente') {
-    if (a.company_name.trim().length < 2) e.company_name = 'Escribe el nombre de la empresa.'
-    if (!a.fleet_size || a.fleet_size < 1) e.fleet_size = 'Indica cuántas pipas tiene la empresa.'
-  }
-  return e
-}
-
-export function PersonaStep({
-  state,
-  onSaved,
-  headingRef,
+/** Campos de la persona (nombre, teléfono, modalidad, empresa y experiencia), compartidos por el alta y por Cuenta. */
+export function PersonaFields({
+  a,
+  set,
+  errors,
+  skipIdentity = false,
 }: {
-  state: OnboardingState
-  onSaved: (s: OnboardingState) => void
-  headingRef: React.RefObject<HTMLHeadingElement | null>
+  a: PersonaAnswers
+  set: (patch: Partial<PersonaAnswers>) => void
+  errors: PersonaErrors
+  /** En Cuenta el nombre y los años de experiencia no se editan: se ocultan. */
+  skipIdentity?: boolean
 }) {
-  const { request } = useApi()
-  const [a, setA] = useState<PersonaAnswers>(state.answers.persona)
-  const [errors, setErrors] = useState<Errors>({})
-  const [serverError, setServerError] = useState<string | null>(null)
-  const [saving, setSaving] = useState(false)
-  const set = (patch: Partial<PersonaAnswers>) => {
-    setA((x) => ({ ...x, ...patch }))
-    setErrors((e) => {
-      const n = { ...e }
-      for (const k of Object.keys(patch)) delete n[k as keyof PersonaAnswers]
-      return n
-    })
-  }
   const company = a.work_mode !== 'independiente'
-
-  async function submit(ev: FormEvent<HTMLFormElement>) {
-    ev.preventDefault()
-    const form = ev.currentTarget
-    const errs = validatePersona(a)
-    setErrors(errs)
-    setServerError(null)
-    if (Object.keys(errs).length) {
-      queueMicrotask(() => form.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus())
-      return
-    }
-    setSaving(true)
-    try {
-      onSaved(await saveOnboardingStep(request, 'persona', { ...a }))
-    } catch (err) {
-      setServerError(err instanceof Error ? err.message : 'No se pudo guardar.')
-    } finally {
-      setSaving(false)
-    }
-  }
-
   return (
-    <form onSubmit={(e) => void submit(e)} noValidate className="space-y-4" aria-labelledby="paso-titulo">
-      <div>
-        <h2 id="paso-titulo" ref={headingRef} tabIndex={-1} className="titulo-lg text-ink outline-none">
-          ¿Quién eres?
-        </h2>
-        <p className="mt-1 text-sm text-ink-muted">Así los clientes y el equipo de soporte saben con quién tratan.</p>
-      </div>
-
+    <>
+      {!skipIdentity && (
       <Field id="p-nombre" label="Nombre completo" error={errors.owner_full_name}>
         <input
           id="p-nombre"
@@ -98,6 +36,7 @@ export function PersonaStep({
           aria-describedby={describedBy('p-nombre', undefined, errors.owner_full_name)}
         />
       </Field>
+      )}
 
       <Field id="p-tel" label="Teléfono (10 dígitos)" hint="Solo lo usamos para avisarte de pedidos y soporte." error={errors.phone}>
         <input
@@ -165,6 +104,7 @@ export function PersonaStep({
         </div>
       )}
 
+      {!skipIdentity && (
       <Field id="p-anios" label="Años de experiencia con pipas" hint="Si apenas empiezas, escribe 0." error={errors.years_active}>
         <input
           id="p-anios"
@@ -178,6 +118,64 @@ export function PersonaStep({
           aria-describedby={describedBy('p-anios', 'x', errors.years_active)}
         />
       </Field>
+      )}
+    </>
+  )
+}
+
+export function PersonaStep({
+  state,
+  onSaved,
+  headingRef,
+}: {
+  state: OnboardingState
+  onSaved: (s: OnboardingState) => void
+  headingRef: React.RefObject<HTMLHeadingElement | null>
+}) {
+  const { request } = useApi()
+  const [a, setA] = useState<PersonaAnswers>(state.answers.persona)
+  const [errors, setErrors] = useState<PersonaErrors>({})
+  const [serverError, setServerError] = useState<string | null>(null)
+  const [saving, setSaving] = useState(false)
+  const set = (patch: Partial<PersonaAnswers>) => {
+    setA((x) => ({ ...x, ...patch }))
+    setErrors((e) => {
+      const n = { ...e }
+      for (const k of Object.keys(patch)) delete n[k as keyof PersonaAnswers]
+      return n
+    })
+  }
+
+  async function submit(ev: FormEvent<HTMLFormElement>) {
+    ev.preventDefault()
+    const form = ev.currentTarget
+    const errs = validatePersona(a)
+    setErrors(errs)
+    setServerError(null)
+    if (Object.keys(errs).length) {
+      queueMicrotask(() => form.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus())
+      return
+    }
+    setSaving(true)
+    try {
+      onSaved(await saveOnboardingStep(request, 'persona', { ...a }))
+    } catch (err) {
+      setServerError(err instanceof Error ? err.message : 'No se pudo guardar.')
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  return (
+    <form onSubmit={(e) => void submit(e)} noValidate className="space-y-4" aria-labelledby="paso-titulo">
+      <div>
+        <h2 id="paso-titulo" ref={headingRef} tabIndex={-1} className="titulo-lg text-ink outline-none">
+          ¿Quién eres?
+        </h2>
+        <p className="mt-1 text-sm text-ink-muted">Así los clientes y el equipo de soporte saben con quién tratan.</p>
+      </div>
+
+      <PersonaFields a={a} set={set} errors={errors} />
 
       <FormError message={serverError} />
       <StepFooter>

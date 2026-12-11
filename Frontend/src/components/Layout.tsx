@@ -29,6 +29,8 @@ export function Layout() {
   const { pathname } = useLocation()
   // Pantalla de mapa: ocupa todo el panel, sin márgenes ni scroll propio.
   const fullBleed = pathname === '/pedir'
+  // Detalle de pedido: en escritorio ocupa el alto del panel (sin scroll de página).
+  const fitScreen = pathname.startsWith('/pedido/')
 
   if (!user) return null
 
@@ -94,7 +96,11 @@ export function Layout() {
             <Outlet />
           </Suspense>
         ) : (
-          <div className="mx-auto w-full min-w-0 max-w-5xl px-4 py-4 md:px-6 md:py-6">
+          <div
+            className={`mx-auto w-full min-w-0 px-4 py-4 md:px-6 ${
+              fitScreen ? 'max-w-[96rem] lg:h-full lg:py-4' : 'max-w-5xl md:py-6'
+            }`}
+          >
             <Suspense fallback={<RouteFallback />}>
             <Outlet />
           </Suspense>

@@ -55,7 +55,7 @@ def test_too_small_is_opt_in_and_keeps_quotes(client, clock):
     assert {s["name"] for s in small} >= {"Pipas Don Beto", "Agua La Esperanza"}
     for s in small:
         assert set(s) == {"provider_id", "name", "capacity_l", "tier", "rating", "rating_count",
-                          "eta_min", "quote_for_capacity"}
+                          "eta_min", "quote_for_capacity", "water_type"}
     # El precio por capacidad coincide con cotizar exactamente esos litros.
     beto = next(s for s in small if s["name"] == "Pipas Don Beto")
     exact = _q(client, beto["capacity_l"])["quotes"]

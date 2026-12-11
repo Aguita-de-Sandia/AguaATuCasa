@@ -6,6 +6,7 @@ import {
   Check,
   CheckCircle2,
   Copy,
+  Droplets,
   FileText,
   Hourglass,
   Link2,
@@ -33,13 +34,15 @@ import { CancelOrderDialog } from '../components/client/CancelOrderDialog'
 import { CancellationCard } from '../components/client/CancellationCard'
 import { Collapsible } from '../components/client/Collapsible'
 import { ContractDialog } from '../components/client/ContractDialog'
+import { WaterTypeBadge } from '../components/client/WaterTypeBadge'
 import { OrderTimeline, type TimelineStep } from '../components/client/OrderTimeline'
 import { ReportCard } from '../components/client/ReportCard'
 import { useAppAuth } from '../context/authState'
 import { useOrder } from '../hooks/useOrder'
+import { useMediaQuery } from '../hooks/useMediaQuery'
 import { useTracking } from '../hooks/useTracking'
 import { mxn } from '../lib/format'
-import type { Order, Settlement } from '../types'
+import { WATER_TYPE_HELP, type Order, type Settlement } from '../types'
 
 const STATUS_LABEL: Record<Order['status'], string> = {
   draft: 'Borrador',
@@ -47,7 +50,7 @@ const STATUS_LABEL: Record<Order['status'], string> = {
   negotiating: 'Negociando',
   no_offer: 'Sin oferta válida',
   offer_ready: 'Oferta lista',
-  funding: 'Fondeando',
+  funding: 'Esperando pagos',
   funded: 'Pagado',
   delivering: 'En entrega',
   completed: 'Completado',
@@ -104,6 +107,8 @@ export function OrderDetailPage() {
   const [accepting, setAccepting] = useState(false)
   const [contractDialog, setContractDialog] = useState<'accept' | 'view' | null>(null)
   const [cancelOpen, setCancelOpen] = useState(false)
+  const [tab, setTab] = useState<string | null>(null)
+  const isDesktop = useMediaQuery('(min-width: 1024px)')
 
   // Entrega / Reporte de problema
   const [showIssueForm, setShowIssueForm] = useState(false)
@@ -331,17 +336,19 @@ export function OrderDetailPage() {
     phase === 'llego' || phase === 'entregada' || order.status === 'delivering' || order.status === 'completed'
   const finished = order.status === 'completed' || order.status === 'disputed'
 
-  // Línea de tiempo: Contrato firmado → Pagado → En camino → Llegó → Entregado
+  // Línea de tiempo en el orden del flujo: elegir pipa → firmar contrato → pagar → seguir la pipa.
+  // Pendiente = acción ("Firmar contrato"); cumplido = resultado con palomita ("Contrato firmado").
   const steps: TimelineStep[] = [
-    { key: 'contrato', label: 'Contrato firmado', reached: contractSigned },
-    { key: 'pagado', label: 'Pagado', reached: paidStatus },
+    { key: 'pipa', label: 'Elegir pipa', doneLabel: 'Pipa elegida', reached: Boolean(order.offer) || contractSigned },
+    { key: 'contrato', label: 'Firmar contrato', doneLabel: 'Contrato firmado', reached: contractSigned },
+    { key: 'pagado', label: 'Pagar', doneLabel: 'Pagado', reached: paidStatus },
     {
       key: 'camino',
-      label: 'En camino',
+      label: 'Pipa en camino',
       reached: phase === 'en_camino' || phase === 'llego' || phase === 'entregada' || order.status === 'delivering' || finished,
     },
-    { key: 'llego', label: 'Llegó', reached: arrived },
-    { key: 'entregado', label: 'Entregado', reached: finished },
+    { key: 'llego', label: 'Llegada', doneLabel: 'Llegó la pipa', reached: arrived },
+    { key: 'entregado', label: 'Confirmar entrega', doneLabel: 'Entregado', reached: finished },
   ]
 
   // ---------------------------------------------------------------- qué sigue (hero)
@@ -486,14 +493,14 @@ export function OrderDetailPage() {
     // Oferta lista / fondeando: el siguiente paso depende de qué falta
     if (myMember && !iAccepted) {
       now = (
-        <NowCard tone="action" icon={<FileText className="h-6 w-6" aria-hidden />} title="Revisa el contrato y acepta tu parte">
+        <NowCard tone="action" icon={<FileText className="h-6 w-6" aria-hidden />} title="Firma el contrato y acepta tu parte">
           <p>
             {order.offer.provider.name} · total ${mxn(order.offer.total_mxn)} MXN. Tu parte:{' '}
             <strong className="text-ink">${mxn(myMember.amount_mxn)}</strong> por {myMember.liters.toLocaleString('es-MX')} L.
           </p>
           <button type="button" disabled={accepting} onClick={() => setContractDialog('accept')} className={PRIMARY_BTN}>
             <CheckCircle2 className="h-4 w-4" aria-hidden />
-            Aceptar mi parte
+            Firmar contrato y aceptar mi parte
           </button>
         </NowCard>
       )
@@ -514,7 +521,7 @@ export function OrderDetailPage() {
         <NowCard
           tone={iPaid ? 'ok' : 'action'}
           icon={<Wallet className="h-6 w-6" aria-hidden />}
-          title={iPaid ? 'Pagaste tu parte' : 'Paga tu parte con CoDi'}
+          title={iPaid ? 'Pagaste tu parte' : 'Paga tu parte'}
         >
           {iPaid && (
             <p>
@@ -606,8 +613,241 @@ export function OrderDetailPage() {
 
   const showTracking = !isCancelled && paidStatus && !finished && ['programada', 'en_camino', 'llego'].includes(phase ?? '')
 
+  // ---------------------------------------------------------------- secciones secundarias
+  // En escritorio van en pestañas (columna derecha); en móvil, apiladas y plegables.
+  const inviteSection =
+    !contractSigned && !isCancelled ? (
+      <section
+        className={`rounded-2xl border border-turquesa-400/40 bg-turquesa-100/70 p-4 ${
+          justShared ? 'ring-2 ring-turquesa-600/30' : ''
+        }`}
+      >
+        <div className="flex items-start gap-2.5">
+          <Link2 className="mt-0.5 h-5 w-5 shrink-0 text-turquesa-700" aria-hidden />
+          <div className="min-w-0 flex-1">
+            <h2 className="titulo-md text-ink">Invita a tus vecinos</h2>
+            <p className="text-xs text-ink-muted">
+              Comparte el link para que reserven sus litros y el reparto se calcule solo.
+            </p>
+            {justShared && (
+              <p className="mt-1 text-xs font-semibold text-turquesa-800">
+                Nadie paga hasta que el grupo junta el total. Mientras tanto puedes ajustar tus litros en “Mis litros”.
+              </p>
+            )}
+            <p className="mt-1.5 truncate rounded-lg bg-surface-raised px-2.5 py-1 font-mono text-xs text-turquesa-800 ring-1 ring-turquesa-400/40">
+              {inviteUrl}
+            </p>
+          </div>
+        </div>
+        <div className="mt-3 flex flex-wrap gap-2">
+          <a
+            href={whatsappUrl}
+            target="_blank"
+            rel="noreferrer"
+            className="inline-flex min-h-11 flex-1 items-center justify-center gap-1.5 rounded-xl bg-[#25D366] px-4 py-2.5 text-xs font-bold text-white hover:brightness-95"
+          >
+            <svg viewBox="0 0 24 24" className="h-4 w-4" fill="currentColor" aria-hidden>
+              <path d="M12 2a10 10 0 0 0-8.6 15.1L2 22l5-1.3A10 10 0 1 0 12 2Zm0 18.2a8.2 8.2 0 0 1-4.2-1.2l-.3-.2-3 .8.8-2.9-.2-.3A8.2 8.2 0 1 1 12 20.2Zm4.5-6.1c-.2-.1-1.5-.7-1.7-.8s-.4-.1-.6.1-.7.8-.8 1-.3.2-.5.1a6.7 6.7 0 0 1-3.3-2.9c-.2-.4.2-.4.7-1.3a.4.4 0 0 0 0-.4l-.8-1.8c-.2-.5-.4-.4-.6-.4h-.5a1 1 0 0 0-.7.3 3 3 0 0 0-.9 2.2 5.2 5.2 0 0 0 1.1 2.7 11.8 11.8 0 0 0 4.5 4c1.7.7 2.3.8 3.2.6a2.7 2.7 0 0 0 1.8-1.2 2.2 2.2 0 0 0 .1-1.2c0-.1-.2-.2-.5-.3Z" />
+            </svg>
+            WhatsApp
+          </a>
+          <button
+            type="button"
+            onClick={() => void handleCopyInvite()}
+            className="inline-flex min-h-11 flex-1 items-center justify-center gap-1.5 rounded-xl bg-turquesa-600 px-4 py-2.5 text-xs font-bold text-white hover:bg-turquesa-700 active:bg-turquesa-800"
+          >
+            {copied ? <Check className="h-4 w-4" aria-hidden /> : <Copy className="h-4 w-4" aria-hidden />}
+            {copied ? 'Copiado' : 'Copiar link'}
+          </button>
+        </div>
+      </section>
+    ) : null
+
+  const litersSection = myMember ? (
+    <MyLitersCard
+      key={`${order.id}-${myMember.liters}`}
+      order={order}
+      member={myMember}
+      onSaved={(o) => {
+        setOrder(o)
+        showToast('ok', 'Actualizamos tus litros.')
+      }}
+    />
+  ) : null
+
+  const repartoSection = (
+    <TablaReparto
+      members={order.members}
+      currentUserId={user?.id}
+      currentUserRole={user?.role}
+      totalMxn={order.offer?.total_mxn ?? 0}
+      totalLiters={order.liters}
+    />
+  )
+
+  const pipaSection = order.offer ? (
+    <div className="space-y-3">
+      {order.water_type && (
+        <p className="flex flex-wrap items-center gap-2 rounded-xl bg-surface-sunken px-3 py-2 text-xs text-ink-muted">
+          <WaterTypeBadge type={order.water_type} />
+          <span>{WATER_TYPE_HELP[order.water_type]}</span>
+        </p>
+      )}
+      <OfertaCard offer={order.offer} myShareMxn={myMember?.amount_mxn ?? null} myLiters={myMember?.liters ?? null} />
+    </div>
+  ) : null
+
+  const agenteSection =
+    order.negotiation_log.length > 0 ? (
+      <div className="space-y-3 rounded-2xl border border-line bg-surface-raised p-4 shadow-2xs lg:max-h-none">
+        <div className="space-y-1.5">
+          {(showFullLog ? order.negotiation_log : order.negotiation_log.slice(-2)).map((entry) => (
+            <div key={entry.id} className="rounded-xl border border-line bg-surface px-3 py-1.5 text-xs text-ink">
+              <p>{entry.message}</p>
+              <span className="mt-1 block nota text-ink-subtle">{entry.timestamp}</span>
+            </div>
+          ))}
+        </div>
+        {order.negotiation_log.length > 2 && (
+          <button
+            type="button"
+            onClick={() => setShowFullLog((v) => !v)}
+            className="text-xs font-semibold text-turquesa-700 hover:underline"
+          >
+            {showFullLog ? 'Ver menos' : `Ver las ${order.negotiation_log.length} entradas`}
+          </button>
+        )}
+        {order.status === 'no_offer' && (
+          <div className="flex items-start gap-2 rounded-xl border border-error/30 bg-error/10 p-3 text-xs font-semibold text-error">
+            <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0 text-error" aria-hidden />
+            <span>Nadie aceptó tus condiciones, no se cobró nada.</span>
+          </div>
+        )}
+        {isOrganizer &&
+          !contractSigned &&
+          order.mode !== 'direct' &&
+          order.mode !== 'bid' &&
+          order.offer &&
+          ['offer_ready', 'no_offer'].includes(order.status) && (
+            <button
+              type="button"
+              disabled={negotiating}
+              onClick={() => void handleNegotiate()}
+              className="inline-flex min-h-11 items-center gap-1.5 rounded-xl border border-turquesa-600 px-3 py-2 text-xs font-bold text-turquesa-700 hover:bg-turquesa-100 disabled:opacity-50"
+            >
+              <Search className="h-4 w-4" aria-hidden />
+              {negotiating ? 'Negociando...' : 'Volver a buscar pipa'}
+            </button>
+          )}
+      </div>
+    ) : null
+
+  const liquidSection =
+    settlement && (settlement.paid > 0 || settlement.refunded > 0) ? (
+      <div className="space-y-2 rounded-2xl border border-line bg-surface-raised p-4 shadow-2xs">
+        <p className="text-xs text-ink-subtle">
+          {settlement.member_name} · {settlement.status_label}
+        </p>
+        <div className="grid grid-cols-2 gap-3">
+          <div className="rounded-xl bg-surface p-3">
+            <p className="nota text-ink-subtle">Pagado</p>
+            <p className="mt-0.5 cifra-md text-ink">${settlement.paid.toLocaleString('es-MX')}</p>
+          </div>
+          <div className="rounded-xl bg-aceptado/10 p-3">
+            <p className="nota text-aceptado">Liberado</p>
+            <p className="mt-0.5 cifra-md text-aceptado">${settlement.released.toLocaleString('es-MX')}</p>
+          </div>
+          <div className="rounded-xl bg-ambar-50 p-3">
+            <p className="nota text-pendiente">Retenido</p>
+            <p className="mt-0.5 cifra-md text-ink">${settlement.held.toLocaleString('es-MX')}</p>
+          </div>
+          <div className="rounded-xl bg-azul-cielo-100 p-3">
+            <p className="nota text-en-entrega">Devuelto</p>
+            <p className="mt-0.5 cifra-md text-ink">${settlement.refunded.toLocaleString('es-MX')}</p>
+          </div>
+        </div>
+      </div>
+    ) : null
+
+  type SideTab = { key: string; label: string; icon: ReactNode; summary?: string; flush?: boolean; node: ReactNode }
+  const sideTabs: SideTab[] = []
+  if (inviteSection) {
+    sideTabs.push({ key: 'invitar', label: 'Invitar', icon: <Link2 className="h-4 w-4" aria-hidden />, node: inviteSection })
+  }
+  if (litersSection) {
+    sideTabs.push({ key: 'litros', label: 'Mis litros', icon: <Droplets className="h-4 w-4" aria-hidden />, node: litersSection })
+  }
+  sideTabs.push({
+    key: 'reparto',
+    label: 'Reparto',
+    icon: <Users className="h-4 w-4" aria-hidden />,
+    summary: `${order.members.length} hogar(es)`,
+    flush: true,
+    node: repartoSection,
+  })
+  if (pipaSection && order.offer) {
+    sideTabs.push({
+      key: 'pipa',
+      label: 'Pipa y precio',
+      icon: <Truck className="h-4 w-4" aria-hidden />,
+      summary: `$${mxn(order.offer.total_mxn)}`,
+      flush: true,
+      node: pipaSection,
+    })
+  }
+  if (agenteSection) {
+    sideTabs.push({
+      key: 'agente',
+      label: 'Agente',
+      icon: <Bot className="h-4 w-4" aria-hidden />,
+      summary: `${order.negotiation_log.length} entradas`,
+      node: agenteSection,
+    })
+  }
+  if (liquidSection) {
+    sideTabs.push({
+      key: 'liquidacion',
+      label: 'Liquidación',
+      icon: <Receipt className="h-4 w-4" aria-hidden />,
+      summary: settlement?.status_label,
+      node: liquidSection,
+    })
+  }
+
+  const activeTab =sideTabs.find((t) => t.key === tab) ?? sideTabs[0]
+
+  const fundingSection = order.offer ? (
+    <section className="rounded-2xl border border-line bg-surface-raised p-3 shadow-2xs" aria-label="Pago del grupo">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h2 className="titulo-md text-ink">Pago del grupo</h2>
+        <span className="text-xs font-bold text-ink-muted">
+          ${order.funding.confirmed.toLocaleString('es-MX')} / ${order.funding.total.toLocaleString('es-MX')} MXN ({fundingPercent}%)
+        </span>
+      </div>
+      <div
+        role="progressbar"
+        aria-valuemin={0}
+        aria-valuemax={100}
+        aria-valuenow={fundingPercent}
+        aria-label="Avance del pago del grupo"
+        className="mt-2 h-2.5 w-full overflow-hidden rounded-full bg-surface-sunken"
+      >
+        <div
+          className={`h-full rounded-full transition-all duration-300 ${fundingPercent >= 100 ? 'bg-aceptado' : 'bg-azul-cielo-400'}`}
+          style={{ width: `${fundingPercent}%` }}
+        />
+      </div>
+      <p className="mt-1.5 text-xs text-ink-subtle">
+        {fundingPercent >= 100
+          ? 'Pagado al 100%: la pipa ya puede salir a entregar.'
+          : 'La pipa sale cuando el grupo complete el pago.'}
+        {contractSigned && ' Precio y litros bloqueados por el contrato firmado.'}
+      </p>
+    </section>
+  ) : null
+
   return (
-    <div className="space-y-4">
+    <div className="flex flex-col gap-3 lg:h-full lg:min-h-0">
       {toast && (
         <div
           role="status"
@@ -623,50 +863,80 @@ export function OrderDetailPage() {
         </div>
       )}
 
-      {/* Cabecera */}
-      <header className="space-y-2">
-        <Link to="/mis-pedidos" className="inline-flex min-h-11 items-center gap-1 text-xs font-semibold text-turquesa-700 hover:underline">
-          <ArrowLeft className="h-3.5 w-3.5" aria-hidden />
-          Mis pedidos
-        </Link>
-        <div className="flex flex-wrap items-center gap-2">
-          <h1 className="titulo-xl min-w-0 break-words text-ink">{order.zone || order.address || `Pedido ${order.id}`}</h1>
-          <StatusBadge
-            tone={
-              order.status === 'funded' || order.status === 'completed'
-                ? 'emerald'
-                : order.status === 'no_offer' || order.status === 'disputed'
-                  ? 'rose'
-                  : 'sky'
-            }
-          >
-            {biddingOpen ? 'Recibiendo ofertas' : STATUS_LABEL[order.status]}
-          </StatusBadge>
-          {contractSigned && <StatusBadge tone="emerald">Contrato · {order.contract_folio}</StatusBadge>}
-        </div>
-        <p className="break-words text-xs text-ink-muted">
-          {order.liters.toLocaleString('es-MX')} L · {order.schedule} · {isBid ? 'Tu oferta' : 'Máximo total'}:{' '}
-          <strong>${order.max_budget.toLocaleString('es-MX')} MXN</strong> · Organiza: {order.organizer_name}
-        </p>
-        {order.address && (
-          <p className="flex items-start gap-1.5 text-xs text-ink-muted">
-            <MapPin className="mt-0.5 h-3.5 w-3.5 shrink-0 text-azul-cielo-400" aria-hidden />
-            <span className="min-w-0 break-words">{order.address}</span>
+      {/* Cabecera + avance */}
+      <div className={`gap-3 ${isCancelled ? '' : 'lg:grid lg:grid-cols-[minmax(0,1fr)_34rem] lg:items-center'}`}>
+        <header className="min-w-0 space-y-1">
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+            <Link
+              to="/mis-pedidos"
+              aria-label="Volver a mis pedidos"
+              className="-ml-2 inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-lg text-turquesa-700 hover:bg-surface-sunken"
+            >
+              <ArrowLeft className="h-5 w-5" aria-hidden />
+            </Link>
+            <h1 className="titulo-xl min-w-0 break-words text-ink">{order.zone || order.address || `Pedido ${order.id}`}</h1>
+            <StatusBadge
+              tone={
+                order.status === 'funded' || order.status === 'completed'
+                  ? 'emerald'
+                  : order.status === 'no_offer' || order.status === 'disputed'
+                    ? 'rose'
+                    : 'sky'
+              }
+            >
+              {biddingOpen ? 'Recibiendo ofertas' : STATUS_LABEL[order.status]}
+            </StatusBadge>
+            {contractSigned && <StatusBadge tone="emerald">Contrato · {order.contract_folio}</StatusBadge>}
+            <WaterTypeBadge type={order.water_type} />
+            {(contractSigned || (isOrganizer && !isCancelled && !finished)) && (
+              <div className="flex flex-wrap gap-2 lg:ml-auto">
+                {contractSigned && (
+                  <button
+                    type="button"
+                    onClick={() => setContractDialog('view')}
+                    className="inline-flex min-h-11 items-center gap-1.5 rounded-xl border border-line bg-surface-raised px-3 py-2 text-xs font-bold text-ink hover:bg-surface-sunken"
+                  >
+                    <FileText className="h-4 w-4" aria-hidden />
+                    Ver contrato
+                  </button>
+                )}
+                {isOrganizer && !isCancelled && !finished && (
+                  <button
+                    type="button"
+                    onClick={() => setCancelOpen(true)}
+                    className="inline-flex min-h-11 items-center gap-1.5 rounded-xl border border-error/30 bg-surface-raised px-3 py-2 text-xs font-bold text-error hover:bg-error/10"
+                  >
+                    <Ban className="h-4 w-4" aria-hidden />
+                    Cancelar pedido
+                  </button>
+                )}
+              </div>
+            )}
+          </div>
+          <p className="break-words text-xs text-ink-muted">
+            {order.liters.toLocaleString('es-MX')} L · {order.schedule} · {isBid ? 'Tu oferta' : 'Máximo total'}:{' '}
+            <strong>${order.max_budget.toLocaleString('es-MX')} MXN</strong> · Organiza: {order.organizer_name}
           </p>
+          {order.address && (
+            <p className="flex items-start gap-1.5 text-xs text-ink-muted">
+              <MapPin className="mt-0.5 h-3.5 w-3.5 shrink-0 text-azul-cielo-400" aria-hidden />
+              <span className="min-w-0 break-words">{order.address}</span>
+            </p>
+          )}
+        </header>
+
+        {!isCancelled && (
+          <div className="rounded-2xl border border-line bg-surface-raised px-3 py-3 shadow-2xs">
+            <OrderTimeline steps={steps} />
+          </div>
         )}
-      </header>
+      </div>
 
-      {/* Avance */}
-      {!isCancelled && (
-        <div className="rounded-2xl border border-line bg-surface-raised px-3 py-3 shadow-2xs">
-          <OrderTimeline steps={steps} />
-        </div>
-      )}
-
-      <div className="grid gap-4 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)] lg:items-start">
-        {/* Columna principal: qué pasa ahora y qué sigue */}
-        <div className="space-y-4">
+      <div className="grid gap-4 lg:min-h-0 lg:flex-1 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
+        {/* Columna principal: lo que sigue (contrato, pago, seguimiento) */}
+        <div className="min-w-0 space-y-3 lg:min-h-0 lg:overflow-y-auto lg:pr-1">
           {now}
+          {fundingSection}
           {showTracking && <TrackingCard live={live} />}
           {raiseBudget}
 
@@ -701,234 +971,54 @@ export function OrderDetailPage() {
           <ReportCard order={order} onReported={refresh} />
         </div>
 
-        {/* Columna lateral: grupo, dinero y detalles plegables */}
-        <div className={`space-y-3 ${justShared ? 'order-first lg:order-none' : ''}`}>
-          {/* Invitar vecinos (con contrato o cancelado ya nadie puede unirse) */}
-          {!contractSigned && !isCancelled && (
-            <section
-              className={`rounded-2xl border border-turquesa-400/40 bg-turquesa-100/70 p-4 ${
-                justShared ? 'ring-2 ring-turquesa-600/30' : ''
-              }`}
-            >
-              <div className="flex items-start gap-2.5">
-                <Link2 className="mt-0.5 h-5 w-5 shrink-0 text-turquesa-700" aria-hidden />
-                <div className="min-w-0 flex-1">
-                  <h2 className="titulo-md text-ink">Invita a tus vecinos</h2>
-                  <p className="text-xs text-ink-muted">
-                    Comparte el link para que reserven sus litros y el reparto se calcule solo.
-                  </p>
-                  {justShared && (
-                    <p className="mt-1 text-xs font-semibold text-turquesa-800">
-                      Nadie paga hasta que el grupo junta el total. Mientras tanto puedes ajustar tus litros más abajo.
-                    </p>
-                  )}
-                  <p className="mt-1.5 truncate rounded-lg bg-surface-raised px-2.5 py-1 font-mono text-xs text-turquesa-800 ring-1 ring-turquesa-400/40">
-                    {inviteUrl}
-                  </p>
-                </div>
-              </div>
-              <div className="mt-3 flex flex-wrap gap-2">
-                <a
-                  href={whatsappUrl}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="inline-flex min-h-11 flex-1 items-center justify-center gap-1.5 rounded-xl bg-[#25D366] px-4 py-2.5 text-xs font-bold text-white hover:brightness-95"
-                >
-                  <svg viewBox="0 0 24 24" className="h-4 w-4" fill="currentColor" aria-hidden>
-                    <path d="M12 2a10 10 0 0 0-8.6 15.1L2 22l5-1.3A10 10 0 1 0 12 2Zm0 18.2a8.2 8.2 0 0 1-4.2-1.2l-.3-.2-3 .8.8-2.9-.2-.3A8.2 8.2 0 1 1 12 20.2Zm4.5-6.1c-.2-.1-1.5-.7-1.7-.8s-.4-.1-.6.1-.7.8-.8 1-.3.2-.5.1a6.7 6.7 0 0 1-3.3-2.9c-.2-.4.2-.4.7-1.3a.4.4 0 0 0 0-.4l-.8-1.8c-.2-.5-.4-.4-.6-.4h-.5a1 1 0 0 0-.7.3 3 3 0 0 0-.9 2.2 5.2 5.2 0 0 0 1.1 2.7 11.8 11.8 0 0 0 4.5 4c1.7.7 2.3.8 3.2.6a2.7 2.7 0 0 0 1.8-1.2 2.2 2.2 0 0 0 .1-1.2c0-.1-.2-.2-.5-.3Z" />
-                  </svg>
-                  WhatsApp
-                </a>
-                <button
-                  type="button"
-                  onClick={() => void handleCopyInvite()}
-                  className="inline-flex min-h-11 flex-1 items-center justify-center gap-1.5 rounded-xl bg-turquesa-600 px-4 py-2.5 text-xs font-bold text-white hover:bg-turquesa-700 active:bg-turquesa-800"
-                >
-                  {copied ? <Check className="h-4 w-4" aria-hidden /> : <Copy className="h-4 w-4" aria-hidden />}
-                  {copied ? 'Copiado' : 'Copiar link'}
-                </button>
-              </div>
-            </section>
-          )}
-
-          {/* Mis litros */}
-          {myMember && (
-            <MyLitersCard
-              key={`${order.id}-${myMember.liters}`}
-              order={order}
-              member={myMember}
-              onSaved={(o) => {
-                setOrder(o)
-                showToast('ok', 'Actualizamos tus litros.')
-              }}
-            />
-          )}
-
-          {/* Barra de fondeo del grupo */}
-          {order.offer && (
-            <section className="rounded-2xl border border-line bg-surface-raised p-4 shadow-2xs" aria-label="Fondeo del grupo">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <h2 className="titulo-md text-ink">Pago del grupo</h2>
-                <span className="text-xs font-bold text-ink-muted">
-                  ${order.funding.confirmed.toLocaleString('es-MX')} / ${order.funding.total.toLocaleString('es-MX')} MXN (
-                  {fundingPercent}%)
-                </span>
-              </div>
+        {/* Columna lateral: grupo y detalles (pestañas en escritorio, apilados en móvil) */}
+        <div className={`min-w-0 lg:flex lg:min-h-0 lg:flex-col ${justShared ? 'order-first lg:order-none' : ''}`}>
+          {isDesktop ? (
+            <>
               <div
-                role="progressbar"
-                aria-valuemin={0}
-                aria-valuemax={100}
-                aria-valuenow={fundingPercent}
-                aria-label="Avance del pago del grupo"
-                className="mt-2 h-3 w-full overflow-hidden rounded-full bg-surface-sunken"
+                role="tablist"
+                aria-label="Detalles del pedido"
+                className="flex shrink-0 gap-1 overflow-x-auto rounded-xl bg-surface-sunken p-1 ring-1 ring-line"
               >
-                <div
-                  className={`h-full rounded-full transition-all duration-300 ${fundingPercent >= 100 ? 'bg-aceptado' : 'bg-azul-cielo-400'}`}
-                  style={{ width: `${fundingPercent}%` }}
-                />
-              </div>
-              <p className="mt-1.5 text-xs text-ink-subtle">
-                {fundingPercent >= 100
-                  ? 'Pagado al 100%: la pipa ya puede salir a entregar.'
-                  : 'La pipa sale cuando el grupo complete el pago.'}
-              </p>
-              {contractSigned && (
-                <p className="mt-1 text-xs text-ink-muted">
-                  Precio y litros bloqueados por el contrato firmado: ya no se pueden cambiar.
-                </p>
-              )}
-            </section>
-          )}
-
-          {/* Detalles plegables */}
-          <Collapsible
-            title="Reparto entre hogares"
-            icon={<Users className="h-4 w-4" aria-hidden />}
-            summary={`${order.members.length} hogar(es)`}
-            flush
-          >
-            <TablaReparto
-              members={order.members}
-              currentUserId={user?.id}
-              currentUserRole={user?.role}
-              totalMxn={order.offer?.total_mxn ?? 0}
-              totalLiters={order.liters}
-            />
-          </Collapsible>
-
-          {order.offer && (
-            <Collapsible
-              title="Pipa, precio e impuestos"
-              icon={<Truck className="h-4 w-4" aria-hidden />}
-              summary={`$${mxn(order.offer.total_mxn)}`}
-              flush
-            >
-              <OfertaCard
-                offer={order.offer}
-                myShareMxn={myMember?.amount_mxn ?? null}
-                myLiters={myMember?.liters ?? null}
-              />
-            </Collapsible>
-          )}
-
-          {order.negotiation_log.length > 0 && (
-            <Collapsible
-              title="Negociación del agente"
-              icon={<Bot className="h-4 w-4" aria-hidden />}
-              summary={`${order.negotiation_log.length} entradas`}
-            >
-              <div className="space-y-1.5">
-                {(showFullLog ? order.negotiation_log : order.negotiation_log.slice(-2)).map((entry) => (
-                  <div key={entry.id} className="rounded-xl border border-line bg-surface px-3 py-1.5 text-xs text-ink">
-                    <p>{entry.message}</p>
-                    <span className="mt-1 block nota text-ink-subtle">{entry.timestamp}</span>
-                  </div>
+                {sideTabs.map((t) => (
+                  <button
+                    key={t.key}
+                    type="button"
+                    role="tab"
+                    id={`tab-${t.key}`}
+                    aria-selected={activeTab.key === t.key}
+                    aria-controls="panel-lateral"
+                    onClick={() => setTab(t.key)}
+                    className={`inline-flex min-h-9 shrink-0 items-center gap-1.5 rounded-lg px-2 py-1.5 text-xs font-bold transition ${
+                      activeTab.key === t.key
+                        ? 'bg-surface-raised text-turquesa-700 shadow-2xs'
+                        : 'text-ink-muted hover:bg-surface-raised/60'
+                    }`}
+                  >
+                    <span className="hidden 2xl:inline">{t.icon}</span>
+                    {t.label}
+                  </button>
                 ))}
               </div>
-              {order.negotiation_log.length > 2 && (
-                <button
-                  type="button"
-                  onClick={() => setShowFullLog((v) => !v)}
-                  className="text-xs font-semibold text-turquesa-700 hover:underline"
-                >
-                  {showFullLog ? 'Ver menos' : `Ver las ${order.negotiation_log.length} entradas`}
-                </button>
-              )}
-              {order.status === 'no_offer' && (
-                <div className="flex items-start gap-2 rounded-xl border border-error/30 bg-error/10 p-3 text-xs font-semibold text-error">
-                  <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0 text-error" aria-hidden />
-                  <span>Nadie aceptó tus condiciones, no se cobró nada.</span>
-                </div>
-              )}
-              {isOrganizer &&
-                !contractSigned &&
-                order.mode !== 'direct' &&
-                order.mode !== 'bid' &&
-                order.offer &&
-                ['offer_ready', 'no_offer'].includes(order.status) && (
-                  <button
-                    type="button"
-                    disabled={negotiating}
-                    onClick={() => void handleNegotiate()}
-                    className="inline-flex min-h-11 items-center gap-1.5 rounded-xl border border-turquesa-600 px-3 py-2 text-xs font-bold text-turquesa-700 hover:bg-turquesa-100 disabled:opacity-50"
-                  >
-                    <Search className="h-4 w-4" aria-hidden />
-                    {negotiating ? 'Negociando...' : 'Volver a buscar pipa'}
-                  </button>
-                )}
-            </Collapsible>
-          )}
-
-          {settlement && (settlement.paid > 0 || settlement.refunded > 0) && (
-            <Collapsible
-              title="Liquidación de mi parte"
-              icon={<Receipt className="h-4 w-4" aria-hidden />}
-              summary={settlement.status_label}
-            >
-              <p className="text-xs text-ink-subtle">{settlement.member_name}</p>
-              <div className="grid grid-cols-2 gap-3">
-                <div className="rounded-xl bg-surface p-3">
-                  <p className="nota text-ink-subtle">Pagado</p>
-                  <p className="mt-0.5 cifra-md text-ink">${settlement.paid.toLocaleString('es-MX')}</p>
-                </div>
-                <div className="rounded-xl bg-aceptado/10 p-3">
-                  <p className="nota text-aceptado">Liberado</p>
-                  <p className="mt-0.5 cifra-md text-aceptado">${settlement.released.toLocaleString('es-MX')}</p>
-                </div>
-                <div className="rounded-xl bg-ambar-50 p-3">
-                  <p className="nota text-pendiente">Retenido</p>
-                  <p className="mt-0.5 cifra-md text-ink">${settlement.held.toLocaleString('es-MX')}</p>
-                </div>
-                <div className="rounded-xl bg-azul-cielo-100 p-3">
-                  <p className="nota text-en-entrega">Devuelto</p>
-                  <p className="mt-0.5 cifra-md text-ink">${settlement.refunded.toLocaleString('es-MX')}</p>
-                </div>
+              <div
+                role="tabpanel"
+                id="panel-lateral"
+                aria-labelledby={`tab-${activeTab.key}`}
+                className="mt-3 min-h-0 flex-1 space-y-3 overflow-y-auto pr-1"
+              >
+                {activeTab.node}
               </div>
-            </Collapsible>
-          )}
-
-          {/* Contrato y cancelación */}
-          {(contractSigned || (isOrganizer && !isCancelled && !finished)) && (
-            <div className="flex flex-wrap gap-2">
-              {contractSigned && (
-                <button
-                  type="button"
-                  onClick={() => setContractDialog('view')}
-                  className="inline-flex min-h-11 items-center gap-1.5 rounded-xl border border-line bg-surface-raised px-3 py-2 text-xs font-bold text-ink hover:bg-surface-sunken"
-                >
-                  <FileText className="h-4 w-4" aria-hidden />
-                  Ver contrato
-                </button>
-              )}
-              {isOrganizer && !isCancelled && !finished && (
-                <button
-                  type="button"
-                  onClick={() => setCancelOpen(true)}
-                  className="inline-flex min-h-11 items-center gap-1.5 rounded-xl border border-error/30 bg-surface-raised px-3 py-2 text-xs font-bold text-error hover:bg-error/10"
-                >
-                  <Ban className="h-4 w-4" aria-hidden />
-                  Cancelar pedido
-                </button>
+            </>
+          ) : (
+            <div className="space-y-3">
+              {sideTabs.map((t) =>
+                t.key === 'invitar' || t.key === 'litros' ? (
+                  <div key={t.key}>{t.node}</div>
+                ) : (
+                  <Collapsible key={t.key} title={t.label} icon={t.icon} summary={t.summary} flush={t.flush}>
+                    {t.node}
+                  </Collapsible>
+                ),
               )}
             </div>
           )}

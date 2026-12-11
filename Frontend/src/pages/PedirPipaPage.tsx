@@ -19,9 +19,9 @@ import { useNavigate } from 'react-router-dom'
 import { ApiError, createBidOrder, getWeather, updateMyLiters, useApi } from '../api'
 import { ConfirmedLocationCard, LocationFields } from '../components/client/LocationFields'
 import { PenaltyBanner } from '../components/client/PenaltyBanner'
-import { ShareEstimate } from '../components/client/ShareEstimate'
 import { StepIndicator } from '../components/client/StepIndicator'
 import { TaxBreakdown, WeatherChip } from '../components/client/TaxBreakdown'
+import { WaterTypeBadge, WaterTypeSelector } from '../components/client/WaterTypeBadge'
 import { FleetMarkers } from '../components/map/FleetMarkers'
 import { MapBase } from '../components/map/MapBase'
 import { PinLayer } from '../components/map/PinLayer'
@@ -40,11 +40,21 @@ import {
   type ConfirmedLocation,
 } from '../lib/location'
 import { clientBlockedMessage } from '../lib/penalties'
-import type { AddressResult, FleetTruck, LatLngTuple, Order, Quote, QuotesResponse, TooSmallQuote, Weather } from '../types'
+import type {
+  AddressResult,
+  FleetTruck,
+  LatLngTuple,
+  Order,
+  Quote,
+  QuotesResponse,
+  TooSmallQuote,
+  WaterType,
+  Weather,
+} from '../types'
 
 const LITER_CHIPS = [1000, 2500, 5000, 10000]
 const GROUP_CHIPS = [5000, 10000, 15000, 20000]
-const STEPS = ['Ubicación', 'Litros', 'Pipa y precio', 'Confirmar']
+const STEPS = ['Ubicación', 'Litros', 'Elegir pipa', 'Confirmar']
 
 function median(nums: number[]): number {
   if (nums.length === 0) return 0
@@ -184,7 +194,8 @@ const PRIMARY =
 export function PedirPipaPage() {
   const { request } = useApi()
   const navigate = useNavigate()
-  const { trucks } = useFleet()
+  const [waterType, setWaterType] = useState<WaterType>('potable')
+  const { trucks } = useFleet(20000, waterType)
 
   // Paso 1: ubicación (el pin se mueve libre hasta que se confirma)
   const [pos, setPos] = useState<LatLngTuple>(IZTAPALAPA)
@@ -283,7 +294,7 @@ export function PedirPipaPage() {
       if (showSpinner) setLoadingQuotes(true)
       try {
         const res = await request<QuotesResponse>(
-          `/api/quotes?lat=${locLat.toFixed(6)}&lng=${locLng.toFixed(6)}&liters=${Math.max(1, Math.round(totalLiters))}&include_too_small=1`,
+          `/api/quotes?lat=${locLat.toFixed(6)}&lng=${locLng.toFixed(6)}&liters=${Math.max(1, Math.round(totalLiters))}&water_type=${waterType}&include_too_small=1`,
         )
         if (cancelled) return
         syncServerClock(res.server_time)
@@ -303,7 +314,7 @@ export function PedirPipaPage() {
       window.clearTimeout(t)
       window.clearInterval(iv)
     }
-  }, [request, locLat, locLng, totalLiters])
+  }, [request, locLat, locLng, totalLiters, waterType])
 
   useEffect(() => {
     let cancelled = false
@@ -397,6 +408,16 @@ export function PedirPipaPage() {
     setStep(3)
   }
 
+  /** Cambiar el tipo de agua cambia las pipas disponibles: se descarta la selección anterior. */
+  function changeWaterType(w: WaterType) {
+    if (w === waterType) return
+    setWaterType(w)
+    setSelectedId(null)
+    setChosen(null)
+    setQuotes([])
+    setTooSmall([])
+  }
+
   /** Cambia el total de litros (p. ej. a lo que carga una pipa) cuidando que alcance con los míos. */
   function setTotal(n: number) {
     if (shared) {
@@ -438,6 +459,7 @@ export function PedirPipaPage() {
         address: loc.address,
         offer_total: Math.round(amount * 100) / 100,
         scheduled_at: scheduledAt,
+        water_type: waterType,
       })
       await finish(order)
     } catch (err) {
@@ -449,6 +471,8 @@ export function PedirPipaPage() {
             ? `Tu oferta está muy baja para esta zona. Prueba con al menos $${mxn(min)}.`
             : 'Tu oferta está muy baja para esta zona. Súbela un poco.',
         )
+      } else if (err instanceof ApiError && err.code === 'water_type_mismatch') {
+        setOfferError('Ese tipo de agua no coincide con el de la pipa. Cambia el tipo de agua o elige otra pipa.')
       } else {
         setOfferError(clientBlockedMessage(err) ?? (err instanceof Error ? err.message : 'No se pudo enviar tu oferta.'))
       }
@@ -490,11 +514,16 @@ export function PedirPipaPage() {
           lng: loc.lng,
           address: loc.address,
           scheduled_at: scheduledAt || undefined,
+          water_type: waterType,
         },
       })
       await finish(order)
     } catch (err) {
-      setSubmitError(clientBlockedMessage(err) ?? (err instanceof Error ? err.message : 'No se pudo crear el pedido.'))
+      setSubmitError(
+        (err instanceof ApiError && err.code === 'water_type_mismatch'
+          ? 'Esa pipa no ofrece el tipo de agua que elegiste. Elige otra pipa o cambia el tipo de agua.'
+          : null) ??
+          clientBlockedMessage(err) ?? (err instanceof Error ? err.message : 'No se pudo crear el pedido.'))
       setSubmitting(false)
     }
   }
@@ -532,10 +561,27 @@ export function PedirPipaPage() {
   } else if (step === 2) {
     const sel = quotes.find((q) => q.provider_id === selectedId)
     footer = (
-      <button type="button" disabled={!sel} onClick={() => sel && startConfirm(sel)} className={PRIMARY}>
-        <Truck className="h-4 w-4" aria-hidden />
-        {sel ? `Elegir ${sel.name} · $${mxn(sel.total)}` : 'Toca una pipa para elegirla'}
-      </button>
+      <div className="flex flex-col gap-2 sm:flex-row sm:items-stretch">
+        <button
+          type="button"
+          disabled={!sel}
+          onClick={() => sel && startConfirm(sel)}
+          className={`${PRIMARY} sm:min-w-0 sm:flex-1`}
+        >
+          <Truck className="h-4 w-4 shrink-0" aria-hidden />
+          <span className="min-w-0 truncate">
+            {sel ? `Elegir ${sel.name} · $${mxn(sel.total)}` : 'Toca una pipa para elegirla'}
+          </span>
+        </button>
+        <button
+          type="button"
+          onClick={startOffer}
+          className="inline-flex min-h-11 items-center justify-center gap-1.5 rounded-xl border border-turquesa-600 bg-surface-raised px-3 py-2 text-center text-xs font-bold leading-tight text-turquesa-700 hover:bg-turquesa-100 sm:w-36 sm:shrink-0"
+        >
+          <HandCoins className="h-4 w-4 shrink-0" aria-hidden />
+          {quotes.length > 0 ? '¿Prefieres proponer tu precio?' : 'Proponer mi precio'}
+        </button>
+      </div>
     )
   } else if (step === 3) {
     const needsPrice = isOffer && !(offerValue > 0)
@@ -718,18 +764,14 @@ export function PedirPipaPage() {
                         El total del grupo no puede ser menor que tus litros.
                       </p>
                     )}
-                    {!groupTooSmall && (
-                      <ShareEstimate total={cheapest} myLiters={liters} groupLiters={totalLiters} />
-                    )}
                     <p className="nota text-ink-subtle">
-                      {cheapest > 0
-                        ? 'Calculado con la pipa más barata de hoy; el precio final depende de la que elijas.'
-                        : 'En cuanto haya precios te mostramos tu parte aproximada.'}{' '}
                       Después de pedir te damos un link de WhatsApp para invitar a tus vecinos. Nadie paga hasta que el
                       grupo junta el total.
                     </p>
                   </>
                 )}
+
+                <WaterTypeSelector value={waterType} onChange={changeWaterType} />
               </>
             )}
 
@@ -742,12 +784,13 @@ export function PedirPipaPage() {
                       ? `${totalLiters.toLocaleString('es-MX')} L en total · tus ${liters.toLocaleString('es-MX')} L`
                       : `${liters.toLocaleString('es-MX')} L`}
                   </p>
+                  <WaterTypeBadge type={waterType} />
                   <button
                     type="button"
                     onClick={() => setStep(1)}
                     className="inline-flex min-h-11 items-center text-xs font-semibold text-turquesa-700 hover:underline"
                   >
-                    Cambiar litros
+                    Cambiar litros o tipo de agua
                   </button>
                   <WeatherChip weather={weather ?? undefined} label={weather ? weather.label : undefined} />
                 </div>
@@ -814,6 +857,7 @@ export function PedirPipaPage() {
                                     isNew={q.is_new}
                                     penalized={q.penalized}
                                   />
+                                  <WaterTypeBadge type={q.water_type} />
                                   {q.capacity_l != null && (
                                     <span className="inline-flex items-center gap-1 text-xs font-semibold text-ink-muted">
                                       <Droplets className="h-3.5 w-3.5" aria-hidden />
@@ -849,14 +893,6 @@ export function PedirPipaPage() {
                         )
                       })}
                     </ul>
-                    <button
-                      type="button"
-                      onClick={startOffer}
-                      className="mt-3 inline-flex min-h-11 w-full items-center justify-center gap-1.5 rounded-xl border border-turquesa-600 px-3 py-2 text-sm font-bold text-turquesa-700 hover:bg-turquesa-100"
-                    >
-                      <HandCoins className="h-4 w-4" aria-hidden />
-                      {quotes.length > 0 ? '¿Prefieres proponer tu precio?' : 'Proponer mi precio'}
-                    </button>
                     {tooSmall.length > 0 && (
                       <div className="mt-4">
                         <h3 className="etiqueta text-ink-subtle">Pipas muy chicas para tu pedido</h3>
@@ -963,6 +999,12 @@ export function PedirPipaPage() {
                         <dd className="font-bold text-ink">{liters.toLocaleString('es-MX')} L</dd>
                       </div>
                     )}
+                    <div className="flex items-center justify-between gap-2">
+                      <dt>Tipo de agua</dt>
+                      <dd>
+                        <WaterTypeBadge type={waterType} />
+                      </dd>
+                    </div>
                     <div className="break-words pt-0.5 nota text-ink-subtle">{loc?.address}</div>
                   </dl>
                 </div>

@@ -59,3 +59,28 @@ def admin_token() -> str:
 def platform_clabe() -> str:
     """CLABE de la plataforma para las liquidaciones semanales (vacía = pedir los datos a soporte)."""
     return os.environ.get("PLATFORM_CLABE", "").strip()
+
+
+DEMO_RECEIVER = "Ramón (cuenta demo)"
+DEMO_RECEIVER_LABEL = "Cuenta de Ramón · demo"
+
+
+def demo_charge_cap():
+    """Tope por cobro CoDi del demo (MXN) como Decimal, o None si está desactivado.
+
+    DEMO_CHARGE_CAP: sin definir = "0.01"; vacío o "0" = sin tope. Un valor inválido o
+    negativo se trata como el default (del lado seguro: nunca cobra de más).
+    """
+    from decimal import Decimal, InvalidOperation
+
+    raw = os.environ.get("DEMO_CHARGE_CAP")
+    raw = "0.01" if raw is None else raw.strip()
+    if raw == "":
+        return None
+    try:
+        cap = Decimal(raw)
+    except InvalidOperation:
+        return Decimal("0.01")
+    if not cap.is_finite() or cap < 0:
+        return Decimal("0.01")
+    return cap if cap > 0 else None

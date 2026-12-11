@@ -22,7 +22,7 @@ TITLES = {
 }
 WORK_MODES = ("independiente", "empresa", "cooperativa")
 COMPANY_ROLES = ("dueno", "chofer", "encargado")
-WATER_TYPES = ("potable", "no_potable")
+WATER_TYPES = fleet.WATER_TYPES      # ("potable", "tratada"); "no_potable" se acepta como alias
 GOALS = ("competitivo", "equilibrado", "margen")
 
 ZONES_CDMX = ("Álvaro Obregón", "Azcapotzalco", "Benito Juárez", "Coyoacán", "Cuajimalpa", "Cuauhtémoc",
@@ -141,13 +141,14 @@ def validate_pipa(body: dict) -> dict:
     plate = re.sub(r"[\s]", "", str(body.get("plate") or "")).upper()
     if not re.fullmatch(r"[A-Z0-9-]{5,9}", plate):
         _bad("plate", "Las placas deben tener de 5 a 9 letras o números")
-    if body.get("water_type") not in WATER_TYPES:
-        _bad("water_type", "Elige si tu agua es potable certificada o no potable (uso general)")
+    water = fleet.norm_water(body.get("water_type"))
+    if water is None:
+        _bad("water_type", "Elige si tu agua es potable (consumo humano) o tratada (lavado, riego, construcción)")
     zones = _clean_zones(body.get("zones"))
     return {
         "name": _clean_text(body.get("name"), "name", "El nombre comercial", 3, 80),
         "capacity_l": _int(body.get("capacity_l"), "capacity_l", "La capacidad", 500, 60000),
-        "plate": plate, "water_type": body["water_type"], "zones": zones,
+        "plate": plate, "water_type": water, "zones": zones,
         "work_days": _clean_days(body.get("work_days")),
         "work_hours": _clean_hours(body.get("work_hours")),
     }
@@ -214,7 +215,7 @@ def state(p, household: dict | None = None, bank: dict | None = None) -> dict:
             },
             "pipa": {
                 "name": p.get("name") or "", "capacity_l": p.get("capacity_l"), "plate": p.get("plate") or "",
-                "water_type": p.get("water_type"), "zones": _zones_of(p) if p.get("zones") else [],
+                "water_type": fleet.norm_water(p.get("water_type")), "zones": _zones_of(p) if p.get("zones") else [],
                 "work_days": _days_list(p.get("work_days")) or [0, 1, 2, 3, 4, 5],
                 "work_hours": _hours_obj(p.get("work_hours")) or {"from": "07:00", "to": "19:00"},
             },
@@ -230,7 +231,7 @@ def state(p, household: dict | None = None, bank: dict | None = None) -> dict:
         "catalog": {
             "zones": {"cdmx": list(ZONES_CDMX), "edomex": list(ZONES_EDOMEX)},
             "work_modes": list(WORK_MODES), "company_roles": list(COMPANY_ROLES),
-            "water_types": list(WATER_TYPES), "goals": list(GOALS),
+            "water_types": list(WATER_TYPES), "water_labels": fleet.WATER_LABELS, "goals": list(GOALS),
         },
     }
 
@@ -363,9 +364,9 @@ def recommend(conn, p, goal: str, current_price=None) -> dict:
         reasons.append("Elegiste más margen: unos 8 % sobre el mercado; recibirás menos pedidos pero ganas más por cada uno.")
     else:
         reasons.append("Elegiste equilibrio: precio en línea con el mercado.")
-    if p.get("water_type") == "potable":
+    if fleet.norm_water(p.get("water_type")) == "potable":
         price *= Decimal("1.05")
-        reasons.append("Tu agua es potable certificada: sumé 5 % por el valor del servicio.")
+        reasons.append("Tu agua es potable (consumo humano): sumé 5 % por el valor del servicio.")
     price = _round5(price)
     km_med = mk["median_km"]
     km = Decimal(str(round(km_med))) if km_med else Decimal("12")
@@ -430,7 +431,6 @@ def profile_context(p) -> dict:
     return {
         "modalidad": p["work_mode"], "empresa": p.get("company_name"), "puesto": p.get("company_role"),
         "pipas_de_la_empresa": p.get("fleet_size"), "anios_experiencia": p.get("years_active"),
-        "zonas": _zones_of(p), "tipo_de_agua": {"potable": "potable certificada",
-                                                "no_potable": "no potable (uso general)"}.get(p.get("water_type")),
+        "zonas": _zones_of(p), "tipo_de_agua": fleet.WATER_LABELS.get(fleet.norm_water(p.get("water_type"))),
         "capacidad_l": p["capacity_l"], "dias": p.get("work_days"), "horario": p.get("work_hours"),
     }

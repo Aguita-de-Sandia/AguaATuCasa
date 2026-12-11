@@ -17,7 +17,7 @@ export function useProviderWeather() {
         setHasTariff(r.tariff.price_per_1000 > 0)
       })
       .catch(() => {
-        if (!cancelled) setHasTariff(false)
+        // Un fallo de red no significa "sin tarifa": se deja en desconocido (null).
       })
     return () => {
       cancelled = true

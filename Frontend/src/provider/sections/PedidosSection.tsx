@@ -5,6 +5,7 @@ import { AcceptContractDialog } from '../../components/provider/AcceptContractDi
 import { CancelOrderDialog } from '../../components/provider/CancelOrderDialog'
 import { ProviderOrderCard } from '../../components/provider/ProviderOrderCard'
 import { useProviderOrders } from '../../hooks/useProviderOrders'
+import { providerErrorMessage } from '../errors'
 import { Notice, SectionFrame } from '../SectionFrame'
 
 export function PedidosSection() {
@@ -23,7 +24,7 @@ export function PedidosSection() {
       setMessage('Reembolso marcado como hecho.')
       await reload()
     } catch (err) {
-      setMessage(err instanceof Error ? err.message : 'No se pudo marcar el reembolso.')
+      setMessage(providerErrorMessage(err, 'No se pudo marcar el reembolso.'))
     } finally {
       setBusyId(null)
     }

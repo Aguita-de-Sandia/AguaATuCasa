@@ -5,10 +5,12 @@ import type {
   BidsResponse,
   CodiChargeResponse,
   Order,
+  PaymentsConfig,
   ReportCategory,
   ReportResponse,
   ReverseAddress,
   Weather,
+  WaterType,
 } from '../types'
 import { clientReverse, clientSearch } from '../lib/geocodeFallback'
 import { ApiError } from './errors'
@@ -19,6 +21,16 @@ type Request = ReturnType<typeof useApi>['request']
 /** Cobro CoDi (QR) de mi parte del pedido. POST crea o reutiliza el QR. */
 export function createCodiCharge(request: Request, orderId: string) {
   return request<CodiChargeResponse>(`/api/orders/${orderId}/codi/charge`, { method: 'POST' })
+}
+
+/** Cobro CoDi por notificación al celular (push). Teléfono de 10 dígitos. */
+export function createCodiPush(request: Request, orderId: string, phone: string) {
+  return request<CodiChargeResponse>(`/api/orders/${orderId}/codi/push`, { method: 'POST', body: { phone } })
+}
+
+/** ¿El pago está en modo demo? Tope de cobro y a quién llega. */
+export function getPaymentsConfig(request: Request) {
+  return request<PaymentsConfig>('/api/config/payments')
 }
 
 /** Estado del cobro CoDi (el backend también concilia con pey). */
@@ -90,7 +102,15 @@ export async function searchAddresses(
 /** Crea un pedido con oferta propia (mode = 'bid'). */
 export function createBidOrder(
   request: Request,
-  input: { liters: number; lat: number; lng: number; address: string; offer_total: number; scheduled_at?: string },
+  input: {
+    liters: number
+    lat: number
+    lng: number
+    address: string
+    offer_total: number
+    scheduled_at?: string
+    water_type?: WaterType
+  },
 ) {
   return request<Order>('/api/orders/bid', { method: 'POST', body: input })
 }

@@ -1,10 +1,10 @@
 import { useEffect, useState } from 'react'
 import { useApi } from '../api'
-import type { FleetResponse, FleetTruck } from '../types'
+import type { FleetResponse, FleetTruck, WaterType } from '../types'
 import { syncServerClock } from '../fleet/sim'
 
 /** GET /api/fleet al abrir y cada `refreshMs` (20 s); entre llamadas se simula localmente. */
-export function useFleet(refreshMs = 20000): { trucks: FleetTruck[]; error: string | null } {
+export function useFleet(refreshMs = 20000, waterType?: WaterType): { trucks: FleetTruck[]; error: string | null } {
   const { request } = useApi()
   const [trucks, setTrucks] = useState<FleetTruck[]>([])
   const [error, setError] = useState<string | null>(null)
@@ -13,7 +13,7 @@ export function useFleet(refreshMs = 20000): { trucks: FleetTruck[]; error: stri
     let cancelled = false
     const load = async () => {
       try {
-        const res = await request<FleetResponse>('/api/fleet')
+        const res = await request<FleetResponse>(waterType ? `/api/fleet?water_type=${waterType}` : '/api/fleet')
         if (cancelled) return
         syncServerClock(res.server_time)
         setTrucks(res.trucks ?? [])
@@ -28,7 +28,7 @@ export function useFleet(refreshMs = 20000): { trucks: FleetTruck[]; error: stri
       cancelled = true
       window.clearInterval(id)
     }
-  }, [request, refreshMs])
+  }, [request, refreshMs, waterType])
 
   return { trucks, error }
 }
