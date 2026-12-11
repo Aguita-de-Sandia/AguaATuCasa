@@ -1,0 +1,50 @@
+# Agua en tu Casa local: Postgres 16 + API Flask.
+#   docker compose up --build          (desde la carpeta Backend/)
+#   curl http://localhost:8000/health
+#
+# Los .sql de database/ se ejecutan UNA sola vez, cuando el volumen está vacío
+# (01-schema, 02-seed, 03-seed_demo). Para empezar de cero:
+#   docker compose down -v             (borra los datos locales)
+# Las contraseñas son SOLO para desarrollo; el puerto de la BD no sale de esta máquina.
+services:
+  db:
+    image: postgres:16
+    container_name: aguaflow-bd
+    environment:
+      POSTGRES_DB: aguaflow
+      POSTGRES_USER: aguaflow
+      POSTGRES_PASSWORD: aguaflow
+    ports:
+      # 5434 en el host para no chocar con otro Postgres local (5432/5433).
+      - "127.0.0.1:5434:5432"
+    volumes:
+      - aguaflow-pgdata:/var/lib/postgresql/data
+      - ./database/schema.sql:/docker-entrypoint-initdb.d/01-schema.sql:ro
+      - ./database/seed.sql:/docker-entrypoint-initdb.d/02-seed.sql:ro
+      - ./database/seed_demo.sql:/docker-entrypoint-initdb.d/03-seed_demo.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U aguaflow -d aguaflow"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  api:
+    build: .
+    container_name: aguaflow-api
+    depends_on:
+      db:
+        condition: service_healthy
+    ports:
+      - "8000:8000"
+    # .env es opcional (GEMINI_API_KEY, PEY_API_KEY, etc.). Lo de "environment"
+    # va después y tiene prioridad sobre el .env.
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      DATABASE_URL: postgresql://aguaflow:aguaflow@db:5432/aguaflow
+      ALLOW_DEV_AUTH: "1"
+      FRONTEND_URL: http://localhost:5173
+
+volumes:
+  aguaflow-pgdata:

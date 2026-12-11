@@ -1,0 +1,347 @@
+Agua en tu Casa · Diagrama Entidad-Relación
+=====================================
+
+Tres formas de verlo:
+  1) MERMAID (abajo, primera sección): copia desde "erDiagram" hasta el final
+     del bloque y pégalo en https://mermaid.live  (o en Notion con un bloque
+     de código tipo "Mermaid", o en GitHub dentro de ```mermaid ... ```).
+  2) El dibujo ASCII (se lee en cualquier editor).
+  3) El bloque DBML del final: pégalo en https://dbdiagram.io/d
+
+Mermaid (copiar desde la línea "erDiagram")
+-------------------------------------------
+erDiagram
+    households ||--o{ orders : "organiza"
+    households ||--o{ order_members : "participa"
+    orders ||--|{ order_members : "tiene"
+    providers |o--o{ orders : "asignada a"
+    orders ||--o{ negotiation_log : "registra"
+    providers ||--o{ negotiation_log : "oferta"
+    orders ||--o{ ratings : "se califica"
+    households ||--o{ ratings : "califica"
+    providers ||--o{ ratings : "recibe"
+
+    households {
+        serial id PK
+        text clerk_user_id UK "sub de Clerk"
+        text name
+        text role "solicitante | vecino | proveedor"
+        text address
+        text wallet_address "sin uso en pagos"
+        timestamptz created_at
+    }
+
+    providers {
+        serial id PK
+        text name
+        text zone
+        int capacity_l
+        numeric price_per_1000
+        numeric fixed_fee
+        numeric min_total "piso de negociacion"
+        text wallet_address
+        text clerk_user_id UK "dueño de la pipa"
+        boolean active
+        timestamptz created_at
+        text driver_name
+        text plate
+        numeric price_per_km
+        int years_active
+        text work_days "Lun-Sab"
+        text work_hours "07:00-19:00"
+        float base_lat
+        float base_lng
+        jsonb route "lista cerrada de [lat,lng]"
+        int period_s "segundos por vuelta"
+        float phase "0 a 1"
+        numeric rating_avg
+        int rating_count
+        boolean interview_done
+        jsonb interview "estado de la entrevista del agente"
+    }
+
+    orders {
+        serial id PK
+        int organizer_id FK
+        text raw_text
+        int liters_total
+        text zone
+        text time_window
+        numeric max_budget
+        text status "draft offered no_offer accepted funded delivered settled cancelled"
+        int provider_id FK
+        int version
+        int provider_accepted_version
+        numeric total_price
+        text invite_code UK
+        timestamptz created_at
+        timestamptz updated_at
+        float lat "destino"
+        float lng
+        text address
+        timestamptz scheduled_at "cita"
+        timestamptz dispatched_at "salida de la pipa"
+        jsonb dispatched_from "posicion al salir"
+        text mode "negotiated | direct"
+    }
+
+    ratings {
+        serial id PK
+        int order_id FK
+        int household_id FK
+        int provider_id FK
+        int stars "1 a 5"
+        text comment
+        timestamptz created_at
+    }
+
+    order_members {
+        serial id PK
+        int order_id FK
+        int household_id FK
+        int liters
+        numeric share
+        int accepted_version
+        text payment_status "none | confirmed | refunded"
+        text payment_mode "simulated | codi"
+        text idem_key UK
+        text tx_hash
+        numeric paid_amount
+        timestamptz paid_at
+        int delivered_liters
+        text evidence_url
+        text delivery_status "pending | delivered | confirmed | disputed"
+        int confirmed_liters
+        text note
+    }
+
+    negotiation_log {
+        serial id PK
+        int order_id FK
+        int provider_id FK
+        int round
+        numeric offer
+        text message
+        timestamptz created_at
+    }
+
+Mermaid · máquina de estados de orders.status (opcional)
+-------------------------------------------------------
+stateDiagram-v2
+    [*] --> draft
+    draft --> offered : negotiate con oferta
+    draft --> no_offer : negotiate sin oferta
+    no_offer --> draft : se corrige el pedido
+    offered --> draft : cambia litros o grupo
+    offered --> no_offer : proveedor rechaza
+    offered --> accepted : proveedor y todos aceptan la misma version
+    accepted --> funded : todos pagan
+    funded --> delivered : todos confirman o reclaman
+    delivered --> settled : liquidacion
+    draft --> cancelled
+    offered --> cancelled
+    no_offer --> cancelled
+    accepted --> cancelled : pagos pasan a refunded
+    settled --> [*]
+    cancelled --> [*]
+
+Diagrama ASCII
+--------------
+
+                         +---------------------------+
+                         |        households         |
+                         +---------------------------+
+                         | PK id            serial   |
+                         | UQ clerk_user_id text     |
+                         |    name          text     |
+                         |    role          text     |  solicitante | vecino | proveedor
+                         |    address       text     |
+                         |    wallet_address text    |
+                         |    created_at    tstz     |
+                         +---------------------------+
+                            |1                    |1
+              organiza      |                     |  participa
+                            |N                    |N
++---------------------------+--+       +----------+------------------+
+|            orders            |1     N|        order_members        |
++------------------------------+-------+-----------------------------+
+| PK id               serial   |       | PK id               serial  |
+| FK organizer_id  -> households       | FK order_id      -> orders  |
+|    raw_text         text     |       | FK household_id  -> households
+|    liters_total     int      |       |    liters           int     |
+|    zone             text     |       |    share            numeric |
+|    time_window      text     |       |    accepted_version int     |
+|    max_budget       numeric  |       |    payment_status   text    |  none|confirmed|refunded
+|    status           text     |       |    payment_mode     text    |  simulated|codi   
+| FK provider_id   -> providers|       | UQ idem_key         text    |
+|    version          int      |       |    tx_hash          text    |
+|    provider_accepted_version |       |    paid_amount      numeric |
+|    total_price      numeric  |       |    paid_at          tstz    |
+| UQ invite_code      text     |       |    delivered_liters int     |
+|    created_at       tstz     |       |    evidence_url     text    |
+|    updated_at       tstz     |       |    delivery_status  text    |  pending|delivered|confirmed|disputed
++------------------------------+       |    confirmed_liters int     |
+     |N            |1                  |    note             text    |
+     |             |                   | UQ (order_id, household_id) |
+     | asignada a  | registra          +-----------------------------+
+     |1            |N
++----+-------------+---+       +------------------------------+
+|      providers       |1     N|       negotiation_log        |
++----------------------+-------+------------------------------+
+| PK id        serial  |       | PK id            serial      |
+|    name      text    |       | FK order_id   -> orders      |
+|    zone      text    |       | FK provider_id-> providers   |
+|    capacity_l int    |       |    round         int         |
+|    price_per_1000 num|       |    offer         numeric     |
+|    fixed_fee  numeric|       |    message       text        |
+|    min_total  numeric|       |    created_at    tstz        |
+|    wallet_address txt|       +------------------------------+
+| UQ clerk_user_id text|
+|    active    bool    |
+|    created_at tstz   |
++----------------------+
+
+Relaciones
+----------
+households 1 ── N orders           (organizer_id: quien crea el pedido)
+households 1 ── N order_members    (cada hogar tiene su parte en cada pedido)
+orders     1 ── N order_members    (ON DELETE CASCADE)
+providers  1 ── N orders           (provider_id: pipa elegida por la negociación)
+orders     1 ── N negotiation_log  (rondas de la negociación, ON DELETE CASCADE)
+providers  1 ── N negotiation_log
+orders     1 ── N ratings          (una por hogar y pedido; ON DELETE CASCADE)
+providers  1 ── N ratings          (alimenta rating_avg / rating_count / nivel)
+
+Máquina de estados de orders.status
+-----------------------------------
+ draft ──negotiate──> offered ──(proveedor + todos aceptan misma versión)──> accepted
+   │                     │                                                     │
+   └──negotiate──> no_offer                                         (todos pagan)
+                                                                               v
+ cancelled <──(organizador, antes de funded)──                              funded
+                                                                               │
+                                                  (todos confirman o disputan) v
+                                                                           delivered ──> settled
+
+DBML (para dbdiagram.io)
+------------------------
+Table households {
+  id serial [pk]
+  clerk_user_id text [unique, not null]
+  name text
+  role text [note: 'solicitante | vecino | proveedor']
+  address text
+  wallet_address text
+  created_at timestamptz
+}
+
+Table providers {
+  id serial [pk]
+  name text
+  zone text
+  capacity_l int
+  price_per_1000 numeric
+  fixed_fee numeric
+  min_total numeric
+  wallet_address text
+  clerk_user_id text [unique]
+  active boolean
+  created_at timestamptz
+  driver_name text
+  plate text
+  price_per_km numeric
+  years_active int
+  work_days text
+  work_hours text
+  base_lat float
+  base_lng float
+  route jsonb
+  period_s int
+  phase float
+  rating_avg numeric
+  rating_count int
+  interview_done boolean
+  interview jsonb
+}
+
+Table orders {
+  id serial [pk]
+  organizer_id int [ref: > households.id]
+  raw_text text
+  liters_total int
+  zone text
+  time_window text
+  max_budget numeric
+  status text
+  provider_id int [ref: > providers.id]
+  version int
+  provider_accepted_version int
+  total_price numeric
+  invite_code text [unique]
+  created_at timestamptz
+  updated_at timestamptz
+  lat float
+  lng float
+  address text
+  scheduled_at timestamptz
+  dispatched_at timestamptz
+  dispatched_from jsonb
+  mode text
+}
+
+Table order_members {
+  id serial [pk]
+  order_id int [ref: > orders.id]
+  household_id int [ref: > households.id]
+  liters int
+  share numeric
+  accepted_version int
+  payment_status text
+  payment_mode text
+  idem_key text [unique]
+  tx_hash text
+  paid_amount numeric
+  paid_at timestamptz
+  delivered_liters int
+  evidence_url text
+  delivery_status text
+  confirmed_liters int
+  note text
+  indexes { (order_id, household_id) [unique] }
+}
+
+Table ratings {
+  id serial [pk]
+  order_id int [ref: > orders.id]
+  household_id int [ref: > households.id]
+  provider_id int [ref: > providers.id]
+  stars int [note: '1 a 5']
+  comment text
+  created_at timestamptz
+  indexes { (order_id, household_id) [unique] }
+}
+
+Table negotiation_log {
+  id serial [pk]
+  order_id int [ref: > orders.id]
+  provider_id int [ref: > providers.id]
+  round int
+  offer numeric
+  message text
+  created_at timestamptz
+}
+
+
+--------------------------------------------------------------------
+Pagos CoDi (pey)
+--------------------------------------------------------------------
+providers      + pey_bank_account_id, codi_status (PENDING|PROCESSING|ACTIVE|ERROR),
+                 clabe_last4, bank_alias, bank_holder, bank_entity, bank_error
+codi_charges   id, order_id -> orders, member_id -> order_members, qr_id (UNIQUE),
+                 qr_string, amount, concept, num_ref, bank_account_id (NULL = cuenta de
+                 la API key), expires_at, status (pending|paid|expired), last_reconciled_at
+codi_payments  id, transaction_id (UNIQUE), charge_id -> codi_charges,
+                 member_id -> order_members, amount, date_paid, tracking_key,
+                 source (webhook|reconcile)
+webhook_events webhook_id (PK), type, received_at      -- idempotencia del webhook
+order_members.payment_mode: simulated | codi ; tx_hash = transactionId de pey con CoDi

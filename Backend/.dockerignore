@@ -1,0 +1,21 @@
+# Lo que NO entra a la imagen de Docker.
+**/.venv/
+**/venv/
+**/__pycache__/
+**/*.pyc
+**/.pytest_cache/
+.git/
+.gitignore
+# Secretos: en Render van como variables de entorno, nunca dentro de la imagen.
+**/.env
+**/.env.*
+!.env.example
+**/*.pem
+**/*.key
+tests/
+docs/
+*.md
+database/diagrama_ER.txt
+docker-compose.yml
+**/.DS_Store
+.claude/

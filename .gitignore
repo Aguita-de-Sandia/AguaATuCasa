@@ -1,0 +1,73 @@
+# Agua en tu Casa · .gitignore raíz (aplica a Backend/ y Frontend/)
+
+# --- Secretos y variables de entorno (NUNCA se suben) ---
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+secrets.json
+credentials.json
+.secrets/
+
+# --- Clerk (claves y archivos de reclamo locales) ---
+.clerk/
+
+# --- AWS Amplify ---
+.amplify/
+amplify.local.json
+amplify_outputs*
+amplifyconfiguration*
+aws-exports.js
+
+# --- Node / pnpm ---
+node_modules/
+.pnpm-store/
+pnpm-debug.log*
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+dist/
+dist-ssr/
+*.local
+*.tsbuildinfo
+.vite/
+
+# --- Python ---
+__pycache__/
+*.py[cod]
+*.egg-info/
+build/
+.venv/
+venv/
+env/
+.pytest_cache/
+.coverage
+htmlcov/
+.mypy_cache/
+.ruff_cache/
+
+# --- Datos locales / temporales ---
+*.log
+logs/
+tmp/
+*.dump
+*.sqlite
+*.db
+
+# --- Sistema operativo y editores ---
+.DS_Store
+._*
+Thumbs.db
+.idea/
+.vscode/*
+!.vscode/extensions.json
+*.swp
+
+# --- Claude Code (ajustes locales) ---
+.claude/settings.local.json
+
+# --- Ajustes locales del editor/agente ---
+.claude/

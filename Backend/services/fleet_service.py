@@ -1,0 +1,198 @@
+"""Servicio de flota: posición de las pipas, cotizaciones, despacho y recotización.
+
+La lógica pura (distancias, tarifas, horarios) está en services/fleet_logic.py; aquí
+solo se une con la base de datos. Lo usan api/fleet.py, api/requests.py y los pagos.
+"""
+
+import json
+
+from core.errors import ApiError
+from core.utils import money, num, split
+from services import fleet_logic as fleet
+
+
+# Evidencia que dejan las pipas simuladas al llegar (dibujo de una pipa).
+SIM_EVIDENCE = (
+    "data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 120 70'>"
+    "<rect width='120' height='70' fill='%23E6F4F3'/><rect x='10' y='22' width='62' height='28' rx='6' "
+    "fill='%230A7C7A'/><rect x='74' y='30' width='30' height='20' rx='4' fill='%230B2545'/>"
+    "<circle cx='30' cy='54' r='7' fill='%230B2545'/><circle cx='88' cy='54' r='7' fill='%230B2545'/></svg>"
+)
+
+
+def is_simulated(prov) -> bool:
+    """Pipa de demo (sembrada, sin cuenta real de Clerk): acepta y entrega sola."""
+    return bool(prov) and not str(prov.get("clerk_user_id") or "").startswith("user_")
+
+
+def auto_accept(conn, order_id: int, prov) -> None:
+    """Las pipas simuladas firman en automático la versión vigente del pedido."""
+    if is_simulated(prov):
+        conn.execute(
+            "UPDATE orders SET provider_accepted_version = version WHERE id = %s", (order_id,)
+        )
+
+
+def json_field(v):
+    if isinstance(v, str):
+        try:
+            return json.loads(v)
+        except ValueError:
+            return None
+    return v
+
+
+def motion(p) -> tuple:
+    """(route, period_s, phase) de la pipa; si faltan, se generan de forma determinista."""
+    route = json_field(p.get("route"))
+    if not route or len(route) < 2:
+        if p.get("base_lat") is not None and p.get("base_lng") is not None:
+            lat, lng = p["base_lat"], p["base_lng"]
+        else:
+            lat, lng = fleet.zone_center(p.get("zone"))
+        route = fleet.generate_route(lat, lng, int(p["id"]))
+    period = p.get("period_s") or fleet.DEFAULT_PERIOD_S
+    phase = p.get("phase")
+    if phase is None:
+        phase = (int(p["id"]) * 0.137) % 1.0
+    return route, period, phase
+
+
+def active_trips(conn) -> dict:
+    """provider_id -> pedido fondeado y despachado más reciente."""
+    rows = conn.execute(
+        """SELECT DISTINCT ON (provider_id) * FROM orders
+            WHERE status = 'funded' AND dispatched_at IS NOT NULL AND provider_id IS NOT NULL
+            ORDER BY provider_id, dispatched_at DESC"""
+    ).fetchall()
+    return {r["provider_id"]: r for r in rows}
+
+
+def trip_position(order, t):
+    a = json_field(order["dispatched_from"]) or {}
+    a = (a.get("lat"), a.get("lng"))
+    if a[0] is None:
+        return None
+    b = (order["lat"], order["lng"]) if order["lat"] is not None and order["lng"] is not None else a
+    k = fleet.trip_progress(order["dispatched_at"].timestamp(), t)
+    return fleet.lerp_point(a, b, k)
+
+
+def provider_view(p, trip, t) -> dict:
+    """Estado de una pipa en el instante t (posición, estado, nivel)."""
+    route, period, phase = motion(p)
+    tier = fleet.tier_for(p["rating_avg"], p["rating_count"])
+    pos = None
+    if trip is not None:
+        status = "en_servicio"
+        pos = trip_position(trip, t)
+    elif not fleet.is_open(p["work_days"], p["work_hours"], t):
+        status = "fuera_de_horario"
+    else:
+        status = "disponible"
+    if pos is None:
+        pos = fleet.truck_position(route, period, phase, t)
+    return {"route": route, "period_s": period, "phase": phase, "tier": tier,
+            "status": status, "lat": pos[0], "lng": pos[1]}
+
+
+def quote_for(p, view, liters, lat, lng) -> dict:
+    dist = fleet.haversine_km(view["lat"], view["lng"], lat, lng)
+    q = fleet.compute_quote(liters, dist, p["price_per_1000"], p["price_per_km"],
+                            p["fixed_fee"], p["min_total"], view["tier"])
+    return {
+        "provider_id": p["id"], "name": p["name"], "driver": p["driver_name"], "plate": p["plate"],
+        "rating": num(p["rating_avg"]) or 0, "rating_count": p["rating_count"] or 0,
+        "tier": view["tier"], "lat": round(view["lat"], 6), "lng": round(view["lng"], 6),
+        "distance_km": round(dist, 2), "eta_min": fleet.eta_min(dist),
+        "breakdown": q["breakdown"], "total": num(q["total"]), "_total": q["total"],
+    }
+
+
+def dispatch_order(conn, order, t) -> None:
+    """Fija dispatched_at / dispatched_from si el pedido ya puede salir."""
+    sched = order["scheduled_at"].timestamp() if order["scheduled_at"] else None
+    disp = order["dispatched_at"].timestamp() if order["dispatched_at"] else None
+    if order["provider_id"] is None or not fleet.should_dispatch(order["status"], disp, sched, t):
+        return
+    p = conn.execute("SELECT * FROM providers WHERE id = %s", (order["provider_id"],)).fetchone()
+    route, period, phase = motion(p)
+    lat, lng = fleet.truck_position(route, period, phase, t)
+    conn.execute(
+        """UPDATE orders SET dispatched_at = to_timestamp(%s), dispatched_from = %s::jsonb
+            WHERE id = %s""",
+        (t, json.dumps({"lat": lat, "lng": lng}), order["id"]),
+    )
+
+
+def maybe_dispatch(conn, order_id: int, t: float | None = None) -> None:
+    t = fleet.now() if t is None else t
+    order = conn.execute("SELECT * FROM orders WHERE id = %s", (order_id,)).fetchone()
+    if order:
+        dispatch_order(conn, order, t)
+
+
+def dispatch_due(conn, t) -> None:
+    rows = conn.execute(
+        """SELECT * FROM orders WHERE status = 'funded' AND dispatched_at IS NULL
+                                  AND provider_id IS NOT NULL"""
+    ).fetchall()
+    for o in rows:
+        dispatch_order(conn, o, t)
+
+
+def build_quotes(conn, liters, lat, lng, t, only_provider=None) -> list:
+    providers = conn.execute(
+        "SELECT * FROM providers WHERE active AND capacity_l >= %s ORDER BY id", (liters,)
+    ).fetchall()
+    trips = active_trips(conn)
+    out = []
+    for p in providers:
+        if only_provider is not None and p["id"] != only_provider:
+            continue
+        v = provider_view(p, trips.get(p["id"]), t)
+        if v["status"] == "fuera_de_horario":
+            continue
+        out.append(quote_for(p, v, liters, lat, lng))
+    out.sort(key=lambda q: (fleet.tier_rank(q["tier"]), q["_total"], q["eta_min"]))
+    for q in out:
+        q.pop("_total")
+    return out
+
+
+def requote_direct(conn, order) -> None:
+    """Un pedido directo ofrecido cambió de litros: se vuelve a cotizar con la misma pipa."""
+    t = fleet.now()
+    liters = conn.execute(
+        "SELECT COALESCE(SUM(liters), 0) AS s FROM order_members WHERE order_id = %s", (order["id"],)
+    ).fetchone()["s"]
+    p = conn.execute("SELECT * FROM providers WHERE id = %s", (order["provider_id"],)).fetchone()
+    if liters > p["capacity_l"]:
+        raise ApiError(409, "capacity_exceeded", "La pipa elegida no tiene capacidad para esos litros")
+    v = provider_view(p, active_trips(conn).get(p["id"]), t)
+    q = quote_for(p, v, liters, order["lat"] or v["lat"], order["lng"] or v["lng"])
+    total = money(q["total"])
+    conn.execute(
+        # Si el máximo era el total por defecto (nadie lo fijó), sigue al nuevo total.
+        """UPDATE orders SET version = version + 1, total_price = %s, provider_accepted_version = NULL,
+                             max_budget = CASE WHEN max_budget = total_price THEN %s ELSE max_budget END,
+                             liters_total = %s, updated_at = now() WHERE id = %s""",
+        (total, total, liters, order["id"]),
+    )
+    members = conn.execute(
+        "SELECT id, liters FROM order_members WHERE order_id = %s ORDER BY id", (order["id"],)
+    ).fetchall()
+    conn.execute("UPDATE order_members SET accepted_version = NULL WHERE order_id = %s", (order["id"],))
+    for mid, share in split(total, members).items():
+        conn.execute("UPDATE order_members SET share = %s WHERE id = %s", (share, mid))
+    nxt = conn.execute(
+        "SELECT COALESCE(MAX(round), 0) + 1 AS n FROM negotiation_log WHERE order_id = %s", (order["id"],)
+    ).fetchone()["n"]
+    conn.execute(
+        """INSERT INTO negotiation_log (order_id, provider_id, round, offer, message)
+           VALUES (%s, %s, %s, %s, %s)""",
+        (order["id"], p["id"], nxt, total,
+         f"Pedido actualizado a {liters:,} L con {p['name']}: total ${total:,.2f}"),
+    )
+    auto_accept(conn, order["id"], p)
+

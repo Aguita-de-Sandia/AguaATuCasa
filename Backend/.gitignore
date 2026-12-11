@@ -1,0 +1,36 @@
+# Agua en tu Casa - Backend (Flask / Python)
+
+# --- Secretos ---
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# --- Python ---
+__pycache__/
+*.py[cod]
+*.egg-info/
+build/
+dist/
+
+# --- Entornos virtuales ---
+.venv/
+venv/
+env/
+
+# --- Pruebas ---
+.pytest_cache/
+.coverage
+htmlcov/
+
+# --- Datos locales / temporales ---
+*.log
+tmp/
+*.dump
+
+# --- Sistema operativo y editores ---
+.DS_Store
+._*
+.idea/
+.vscode/

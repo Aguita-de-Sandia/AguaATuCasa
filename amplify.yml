@@ -1,0 +1,28 @@
+# AWS Amplify Hosting · Agua en tu Casa (monorepo: solo se despliega el frontend)
+# El backend Flask (Backend/) se despliega aparte (Render u otro host de contenedores).
+# Variables de entorno en Amplify (no en este archivo):
+#   VITE_CLERK_PUBLISHABLE_KEY, VITE_API_URL, VITE_USE_MOCKS=false
+# Regla de reescritura SPA (consola de Amplify > Hosting > Rewrites and redirects):
+#   source: </^[^.]+$|\.(?!(css|gif|ico|jpg|jpeg|js|png|txt|svg|woff|woff2|ttf|map|json|webp)$)([^.]+$)/>
+#   target: /index.html   type: 200 (Rewrite)
+version: 1
+applications:
+  - appRoot: Frontend
+    frontend:
+      phases:
+        preBuild:
+          commands:
+            - nvm install 24 && nvm use 24
+            - npm install -g pnpm@12.28.0
+            - pnpm install --frozen-lockfile
+        build:
+          commands:
+            - pnpm build
+      artifacts:
+        baseDirectory: dist
+        files:
+          - '**/*'
+      cache:
+        paths:
+          - node_modules/**/*
+          - .pnpm-store/**/*
