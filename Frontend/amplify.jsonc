@@ -1,0 +1,6 @@
+{
+  // Agua en tu Casa · AWS Amplify (Gen3). SPA de Vite: toda ruta sin archivo
+  // (p. ej. /login, /pedido/3, el regreso de Google) sirve index.html.
+  "name": "aguaatucasa",
+  "spa_fallback": "/index.html"
+}
