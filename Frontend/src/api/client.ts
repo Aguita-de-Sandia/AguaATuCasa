@@ -7,7 +7,7 @@ import { useAppAuth } from '../context/authState'
 /** Cliente HTTP: fetch real a VITE_API_URL con Authorization: Bearer <token de Clerk>. */
 export async function api<T>(path: string, opts: ApiRequestOptions = {}): Promise<T> {
   if (API_URL_MISSING) {
-    throw new ApiError(0, 'Falta VITE_API_URL: configúrala en las variables de entorno y vuelve a desplegar.')
+    throw new ApiError(0, 'El servicio no está disponible en este momento.')
   }
 
   // src/api/backend.ts traduce rutas, cuerpos y respuestas del backend.

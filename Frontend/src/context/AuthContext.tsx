@@ -132,12 +132,12 @@ function ClerkAuthBridge({ children }: { children: ReactNode }) {
 export function AppAuthProvider({ children }: { children: ReactNode }) {
   if (!CLERK_PUBLISHABLE_KEY) {
     return (
-      <ConfigError message="Falta VITE_CLERK_PUBLISHABLE_KEY: configúrala en las variables de entorno y vuelve a desplegar." />
+      <ConfigError detail="Falta VITE_CLERK_PUBLISHABLE_KEY" />
     )
   }
   if (API_URL_MISSING) {
     return (
-      <ConfigError message="Falta VITE_API_URL: configúrala en las variables de entorno y vuelve a desplegar." />
+      <ConfigError detail="Falta VITE_API_URL" />
     )
   }
   return (
