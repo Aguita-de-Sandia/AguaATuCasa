@@ -1,5 +1,6 @@
 import { useSignIn } from '@clerk/react'
 import { useState, type FormEvent } from 'react'
+import { setActiveSide } from '../../context/activeSide'
 import { clerkCode, goHome, inputClass, primaryBtn, spanishError } from './authUtils'
 
 type Mode = 'password' | 'trust' | 'reset-code' | 'reset-new'
@@ -21,6 +22,9 @@ export function SignInForm() {
   const busy = fetchStatus === 'fetching'
 
   async function finish() {
+    // Sesión nueva: sin modo heredado. Con un solo perfil entra directo a ese;
+    // con los dos, el onboarding pregunta con cuál entra.
+    setActiveSide(null)
     const { error: fin } = await signIn.finalize({ navigate: ({ decorateUrl }) => goHome(decorateUrl) })
     if (fin) setError(spanishError(fin))
   }

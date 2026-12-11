@@ -60,3 +60,26 @@ export function switchSideHere(side: Side): void {
 export function openSideInNewTab(side: Side): void {
   window.open(`${window.location.origin}/?modo=${side}#${homeFor(side)}`, '_blank', 'noopener')
 }
+
+const UID_KEY = 'agua_side_uid'
+
+/**
+ * El modo guardado pertenece a una cuenta: si en esta pestaña entra otra cuenta (o la
+ * misma tras cerrar sesión), se olvida y se vuelve a decidir según sus perfiles.
+ * Es idempotente, así que se puede llamar al renderizar.
+ */
+export function bindSideToUser(uid: string | null | undefined): void {
+  try {
+    if (!uid) {
+      sessionStorage.removeItem(UID_KEY)
+      return
+    }
+    if (sessionStorage.getItem(UID_KEY) !== uid) {
+      // ?modo= recién abierto (pestaña nueva del mismo usuario) no tiene uid aún: se respeta.
+      if (sessionStorage.getItem(UID_KEY)) sessionStorage.removeItem(KEY)
+      sessionStorage.setItem(UID_KEY, uid)
+    }
+  } catch {
+    // ignore
+  }
+}

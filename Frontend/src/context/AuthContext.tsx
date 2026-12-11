@@ -5,7 +5,7 @@ import { api } from '../api/client'
 import { API_URL_MISSING } from '../api/config'
 import { ConfigError } from '../components/ConfigError'
 import type { MeResponse, Side, UserProfile } from '../types'
-import { getActiveSide, setActiveSide } from './activeSide'
+import { bindSideToUser, getActiveSide, setActiveSide } from './activeSide'
 import { AuthContext, CLERK_PUBLISHABLE_KEY, type AuthContextValue } from './authState'
 
 // Clerk con la marca de Agua en tu Casa y compacto (cabe en pantalla sin scroll).
@@ -127,6 +127,7 @@ function ClerkAuthBridge({ children }: { children: ReactNode }) {
 
   // Modo de esta pestaña: el guardado si sigue siendo válido; si solo hay un perfil, ese.
   // Con los dos perfiles y sin modo elegido, side = null y el onboarding pregunta cuál.
+  if (isLoaded) bindSideToUser(isSignedIn ? uid : null)
   const stored = getActiveSide()
   const side: Side | null =
     stored && sides.includes(stored) ? stored : sides.length === 1 ? sides[0] : null

@@ -72,7 +72,7 @@ export function OnboardingPage() {
             <span className="titulo-lg text-ink">Agua en tu Casa</span>
           </div>
           <h1 className="mt-2 titulo-xl text-ink">
-            {picking ? '¿Con qué perfil entras en esta pestaña?' : '¿Cómo vas a usar Agua en tu Casa?'}
+            {picking ? '¿Con qué perfil quieres entrar?' : '¿Cómo vas a usar Agua en tu Casa?'}
           </h1>
         </div>
 
