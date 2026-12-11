@@ -231,11 +231,21 @@ export function PedirPipaPage() {
     setFocus({ lat, lng, seq: focusSeq.current })
   }
 
-  const { lookup, applyText, loading: loadingAddress, suggestion, useSuggestion } = useAddressSuggestion(street, setStreet)
+  const {
+    lookup,
+    applyText,
+    loading: loadingAddress,
+    failed: addressFailed,
+    suggestion,
+    useSuggestion,
+  } = useAddressSuggestion(street, setStreet)
+  /** Aviso tras elegir una calle sin número: el pin aún hay que ajustarlo. */
+  const [pinHint, setPinHint] = useState<string | null>(null)
 
   /** Pin movido a mano (toque o arrastre): se completa la dirección de ese punto. */
   function movePin(p: LatLngTuple) {
     setOutsideNote(null)
+    setPinHint(null)
     setPos(p)
     lookup(p[0], p[1])
   }
@@ -250,14 +260,17 @@ export function PedirPipaPage() {
     setPos([r.lat, r.lng])
     focusOn(r.lat, r.lng)
     applyText(r.label.slice(0, MAX_STREET))
+    setPinHint(r.number ? null : 'Ubicamos la calle; ajusta el pin a tu puerta.')
   }
 
-  const { note: geoNote, locate } = useLocate((here) => {
+  const { note: geoNote, locate, locating } = useLocate((here, explicit) => {
     if (loc) return
     setOutsideNote(null)
+    setPinHint(null)
     setPos(here)
     focusOn(here[0], here[1])
-    lookup(here[0], here[1])
+    // el botón "usar mi ubicación" sí reemplaza lo escrito; la ubicación automática no
+    lookup(here[0], here[1], explicit)
   })
 
   const locLat = loc?.lat
@@ -628,9 +641,15 @@ export function PedirPipaPage() {
                   onRefs={setRefs}
                   onLocate={locate}
                   loadingAddress={loadingAddress}
+                  locating={locating}
                   suggestion={suggestion}
                   onUseSuggestion={useSuggestion}
-                  note={outsideNote ?? geoNote}
+                  note={
+                    outsideNote ??
+                    pinHint ??
+                    (addressFailed ? 'No pudimos obtener la dirección de ese punto. Escríbela o ajusta el pin.' : null) ??
+                    geoNote
+                  }
                   bias={{ lat: pos[0], lng: pos[1] }}
                   onPickResult={pickAddress}
                 />

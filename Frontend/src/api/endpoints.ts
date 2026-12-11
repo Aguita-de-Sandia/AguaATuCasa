@@ -10,6 +10,8 @@ import type {
   ReverseAddress,
   Weather,
 } from '../types'
+import { clientReverse, clientSearch } from '../lib/geocodeFallback'
+import { ApiError } from './errors'
 import type { useApi } from './client'
 
 type Request = ReturnType<typeof useApi>['request']
@@ -40,19 +42,49 @@ export function getWeather(request: Request, lat: number, lng: number) {
   return request<Weather>(`/api/weather?lat=${lat.toFixed(4)}&lng=${lng.toFixed(4)}`)
 }
 
-/** Dirección del punto (geocodificación inversa). 404 si no hay resultado. */
-export function reverseGeocode(request: Request, lat: number, lng: number) {
-  return request<ReverseAddress>(`/api/geocode/reverse?lat=${lat.toFixed(6)}&lng=${lng.toFixed(6)}`)
+/**
+ * Dirección del punto (geocodificación inversa). Si el backend falla o no encuentra nada
+ * (p. ej. el servidor está bloqueado por Nominatim) se consulta Nominatim desde el navegador.
+ * Lanza ApiError 404 si tampoco hay resultado.
+ */
+export async function reverseGeocode(request: Request, lat: number, lng: number): Promise<ReverseAddress> {
+  try {
+    return await request<ReverseAddress>(`/api/geocode/reverse?lat=${lat.toFixed(6)}&lng=${lng.toFixed(6)}`)
+  } catch (err) {
+    console.warn('[geocode] reverse falló en el backend, usando Nominatim directo:', err instanceof Error ? err.message : err)
+  }
+  try {
+    const found = await clientReverse(lat, lng)
+    if (found) return found
+  } catch (err) {
+    console.warn('[geocode] reverse falló también en Nominatim directo:', err)
+  }
+  throw new ApiError(404, 'No encontramos una dirección para ese punto')
 }
 
-/** Sugerencias de direcciones mexicanas al escribir; lat/lng (centro del mapa) las acercan. */
-export function searchAddresses(request: Request, q: string, bias?: { lat: number; lng: number }) {
+/**
+ * Sugerencias de direcciones mexicanas; lat/lng (centro del mapa) las acercan.
+ * Con `deep` (búsqueda con Enter) también se intenta desde el navegador si el backend no da nada.
+ */
+export async function searchAddresses(
+  request: Request,
+  q: string,
+  bias?: { lat: number; lng: number },
+  opts: { deep?: boolean } = {},
+): Promise<AddressResult[]> {
   const params = new URLSearchParams({ q })
   if (bias) {
     params.set('lat', bias.lat.toFixed(4))
     params.set('lng', bias.lng.toFixed(4))
   }
-  return request<AddressResult[]>(`/api/geocode/search?${params.toString()}`)
+  let items: AddressResult[] | null = null
+  try {
+    items = await request<AddressResult[]>(`/api/geocode/search?${params.toString()}`)
+  } catch (err) {
+    console.warn('[geocode] search falló en el backend, usando Photon directo:', err instanceof Error ? err.message : err)
+  }
+  if (items && (items.length > 0 || !opts.deep)) return items
+  return clientSearch(q, bias)
 }
 
 /** Crea un pedido con oferta propia (mode = 'bid'). */

@@ -35,4 +35,8 @@ def search_geocode():
     lng = _opt_coord("lng", -180, 180)
     if (lat is None) != (lng is None):
         lat = lng = None
-    return jsonify(geocode_search_service.search(q, lat, lng))
+    try:
+        return jsonify(geocode_search_service.search(q, lat, lng))
+    except geocode_search_service.Unavailable:
+        # 503 (no [] vacío): así el cliente sabe que debe intentar el servicio público por su cuenta
+        raise ApiError(503, "geocode_unavailable", "El buscador de direcciones no responde por ahora")

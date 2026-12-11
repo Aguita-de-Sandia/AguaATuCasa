@@ -18,6 +18,7 @@ export function LocationFields({
   onRefs,
   onLocate,
   loadingAddress = false,
+  locating = false,
   suggestion = null,
   onUseSuggestion,
   note,
@@ -30,6 +31,8 @@ export function LocationFields({
   onRefs: (v: string) => void
   onLocate: () => void
   loadingAddress?: boolean
+  /** Esperando la posición del navegador. */
+  locating?: boolean
   /** Dirección sugerida distinta de lo escrito (no se aplica sola). */
   suggestion?: string | null
   onUseSuggestion?: () => void
@@ -42,7 +45,7 @@ export function LocationFields({
   const [query, setQuery] = useState('')
   const [open, setOpen] = useState(false)
   const [active, setActive] = useState(-1)
-  const { results, searching, settled } = useAddressSearch(query, bias)
+  const { results, searching, settled, submit } = useAddressSearch(query, bias)
   const listId = `${id}-lista`
   const showList = open && query.trim().length >= 3 && (results.length > 0 || settled)
   const expanded = showList && results.length > 0
@@ -62,9 +65,18 @@ export function LocationFields({
       const n = results.length
       setActive((a) => (e.key === 'ArrowDown' ? (a + 1) % n : (a - 1 + n) % n))
     } else if (e.key === 'Enter') {
+      e.preventDefault()
       if (expanded && active >= 0 && results[active]) {
-        e.preventDefault()
         pick(results[active])
+      } else if (street.trim().length >= 3) {
+        // Buscar: una sola consulta; con un único resultado se elige, con varios se abre la lista
+        const text = street.trim()
+        setQuery(text)
+        setOpen(true)
+        setActive(-1)
+        void submit(text).then((items) => {
+          if (items.length === 1) pick(items[0])
+        })
       }
     } else if (e.key === 'Escape') {
       if (showList) {
@@ -127,11 +139,13 @@ export function LocationFields({
           <button
             type="button"
             onClick={onLocate}
+            disabled={locating}
+            aria-busy={locating}
             aria-label="Usar mi ubicación"
             title="Usar mi ubicación"
-            className="inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-xl border border-line-strong bg-surface-raised px-3 text-turquesa-700 hover:bg-surface-sunken"
+            className="inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-xl border border-line-strong bg-surface-raised px-3 text-turquesa-700 hover:bg-surface-sunken disabled:opacity-60"
           >
-            <Crosshair className="h-5 w-5" aria-hidden />
+            {locating ? <Loader2 className="h-5 w-5 animate-spin" aria-hidden /> : <Crosshair className="h-5 w-5" aria-hidden />}
           </button>
         </div>
         <ul
@@ -159,9 +173,9 @@ export function LocationFields({
               </li>
             ))}
         </ul>
-        {showList && results.length === 0 && (
+        {showList && results.length === 0 && !searching && (
           <p className="mt-1.5 rounded-xl bg-surface-sunken px-3 py-2.5 text-sm text-ink-muted">
-            No encontramos esa dirección. Sigue escribiendo o márcala en el mapa.
+            No encontramos esa dirección. Prueba solo con la calle y la colonia, o márcala en el mapa.
           </p>
         )}
         <p className="sr-only" role="status">

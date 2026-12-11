@@ -1,11 +1,12 @@
-import { useSignUp } from '@clerk/react'
+import { useClerk, useSignUp } from '@clerk/react'
 import { useState, type FormEvent } from 'react'
-import { CALLBACK_URL, goHome, HOME_URL, inputClass, primaryBtn, spanishError } from './authUtils'
+import { goHome, HOME_URL, inputClass, primaryBtn, spanishError } from './authUtils'
 import { GoogleButton, OrDivider } from './GoogleButton'
 
 /** Crear cuenta: Google o correo + contraseña + código de verificación. */
 export function SignUpForm() {
   const { signUp, fetchStatus } = useSignUp()
+  const clerk = useClerk()
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [code, setCode] = useState('')
@@ -13,14 +14,11 @@ export function SignUpForm() {
   const [error, setError] = useState<string | null>(null)
   const busy = fetchStatus === 'fetching'
 
+  // Google va por la página de acceso de Clerk: si Clerk vuelve directo aquí desde Google trae
+  // parámetros de más de 2 KB y el firewall de Amplify (CloudFront) responde 403.
   async function google() {
     setError(null)
-    const { error: err } = await signUp.sso({
-      strategy: 'oauth_google',
-      redirectUrl: HOME_URL(),
-      redirectCallbackUrl: CALLBACK_URL(),
-    })
-    if (err) setError(spanishError(err))
+    await clerk.redirectToSignUp({ signInForceRedirectUrl: HOME_URL(), signUpForceRedirectUrl: HOME_URL() })
   }
 
   async function create(e: FormEvent) {

@@ -6,12 +6,14 @@ import { MAX_STREET } from '../lib/location'
  * Completa "Calle y número" con la dirección del punto (geocodificación inversa).
  * Nunca pisa lo que escribió la persona: si el campo ya tiene texto propio, solo
  * deja una `suggestion` para que la use con un toque. Si falla, no dice nada
- * (se escribe a mano).
+ * (se escribe a mano). Con `force` (el botón "usar mi ubicación") sí reemplaza lo escrito.
+ * `failed` avisa que no se pudo obtener la dirección del punto.
  */
 export function useAddressSuggestion(street: string, setStreet: (v: string) => void) {
   const { request } = useApi()
   const [loading, setLoading] = useState(false)
   const [suggestion, setSuggestion] = useState<string | null>(null)
+  const [failed, setFailed] = useState(false)
   const seq = useRef(0)
   /** Último texto puesto por nosotros; si el campo sigue igual, no es texto de la persona. */
   const autoFilled = useRef<string | null>(null)
@@ -21,15 +23,16 @@ export function useAddressSuggestion(street: string, setStreet: (v: string) => v
   })
 
   const lookup = useCallback(
-    (lat: number, lng: number) => {
+    (lat: number, lng: number, force = false) => {
       const mine = ++seq.current
       setLoading(true)
+      setFailed(false)
       reverseGeocode(request, lat, lng)
         .then((r) => {
           if (mine !== seq.current) return
           const text = r.address.slice(0, MAX_STREET)
           const now = current.current.trim()
-          if (now === '' || now === autoFilled.current) {
+          if (force || now === '' || now === autoFilled.current) {
             autoFilled.current = text
             setStreet(text)
             setSuggestion(null)
@@ -38,7 +41,9 @@ export function useAddressSuggestion(street: string, setStreet: (v: string) => v
           }
         })
         .catch(() => {
-          if (mine === seq.current) setSuggestion(null)
+          if (mine !== seq.current) return
+          setSuggestion(null)
+          setFailed(true)
         })
         .finally(() => {
           if (mine === seq.current) setLoading(false)
@@ -61,6 +66,7 @@ export function useAddressSuggestion(street: string, setStreet: (v: string) => v
       autoFilled.current = text
       setStreet(text)
       setSuggestion(null)
+      setFailed(false)
       setLoading(false)
     },
     [setStreet],
@@ -70,6 +76,7 @@ export function useAddressSuggestion(street: string, setStreet: (v: string) => v
     lookup,
     applyText,
     loading,
+    failed,
     /** Solo si difiere de lo que ya está escrito. */
     suggestion: suggestion && suggestion !== street.trim() ? suggestion : null,
     useSuggestion,
