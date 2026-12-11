@@ -63,7 +63,7 @@ export function MyLitersCard({
                 type="button"
                 aria-pressed={value === n}
                 onClick={() => setDraft(n)}
-                className={`rounded-full px-3 py-1.5 text-xs font-bold transition ${
+                className={`min-h-11 rounded-full px-3.5 py-1.5 text-xs font-bold transition ${
                   value === n
                     ? 'bg-turquesa-600 text-white'
                     : 'bg-surface-sunken text-ink-muted ring-1 ring-line hover:bg-azul-cielo-100'
@@ -84,7 +84,7 @@ export function MyLitersCard({
               step={100}
               value={value || ''}
               onChange={(e) => setDraft(Math.max(0, Number(e.target.value) || 0))}
-              className="mt-1 w-full rounded-xl border border-line-strong bg-surface-raised px-3 py-2 text-base font-extrabold"
+              className="min-h-11 mt-1 w-full rounded-xl border border-line-strong bg-surface-raised px-3 py-2.5 text-base font-extrabold"
             />
           </div>
 
@@ -104,7 +104,7 @@ export function MyLitersCard({
             type="button"
             disabled={!dirty || value < 100 || saving}
             onClick={() => void save()}
-            className="inline-flex items-center gap-1.5 rounded-xl bg-turquesa-600 px-4 py-2.5 text-sm font-bold text-white hover:bg-turquesa-700 disabled:opacity-50"
+            className="inline-flex min-h-11 items-center gap-1.5 rounded-xl bg-turquesa-600 px-4 py-2.5 text-sm font-bold text-white hover:bg-turquesa-700 disabled:opacity-50"
           >
             {saving ? 'Guardando...' : 'Guardar mis litros'}
           </button>

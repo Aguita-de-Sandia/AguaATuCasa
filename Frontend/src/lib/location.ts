@@ -1,5 +1,3 @@
-import type { LatLngTuple } from '../types'
-
 /** Punto de entrega que el cliente confirmó de forma explícita. */
 export interface ConfirmedLocation {
   lat: number
@@ -23,11 +21,4 @@ export function composeAddress(street: string, refs: string): string {
 /** Mínimo para poder confirmar: una calle o referencia legible. */
 export function isAddressValid(street: string): boolean {
   return street.trim().length >= 4
-}
-
-/** ~metros → grados para los botones de ajuste fino del pin. */
-export function nudge(pos: LatLngTuple, northM: number, eastM: number): LatLngTuple {
-  const dLat = northM / 111_320
-  const dLng = eastM / (111_320 * Math.cos((pos[0] * Math.PI) / 180))
-  return [pos[0] + dLat, pos[1] + dLng]
 }

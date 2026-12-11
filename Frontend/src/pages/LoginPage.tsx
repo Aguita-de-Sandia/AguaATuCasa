@@ -3,6 +3,8 @@ import { Droplets, Truck } from 'lucide-react'
 import { useState } from 'react'
 import { Navigate, useLocation } from 'react-router-dom'
 import { getHomePathForSide, getIntent, setIntent, takeNext, useAppAuth } from '../context/authState'
+import { SignInForm } from '../components/auth/SignInForm'
+import { SignUpForm } from '../components/auth/SignUpForm'
 import type { Side } from '../types'
 
 const CHOICES: Array<{ side: Side; title: string; subtitle: string; icon: typeof Droplets }> = [
@@ -19,26 +21,30 @@ export function LoginPage() {
   const [tab, setTab] = useState<'signin' | 'signup'>(() =>
     new URLSearchParams(location.search).get('modo') === 'registro' ? 'signup' : 'signin',
   )
+  // En "Crear cuenta" primero se elige el tipo; después aparece el formulario.
+  const [roleConfirmed, setRoleConfirmed] = useState(false)
 
   if (isLoaded && isSignedIn) {
     return <Navigate to={side ? (takeNext() ?? getHomePathForSide(side)) : '/onboarding'} replace />
   }
+
+  const back = `${window.location.origin}/#/`
 
   function choose(s: Side) {
     setIntent(s)
     setIntentState(s)
   }
 
-  function go() {
-    if (!intent) return
-    setIntent(intent)
-    const back = `${window.location.origin}/#/`
+  function openHosted() {
+    if (tab === 'signup' && intent) setIntent(intent)
     if (tab === 'signin') {
       void clerk.redirectToSignIn({ signInForceRedirectUrl: back, signUpForceRedirectUrl: back })
     } else {
       void clerk.redirectToSignUp({ signUpForceRedirectUrl: back, signInForceRedirectUrl: back })
     }
   }
+
+  const showRoleChooser = tab === 'signup' && !roleConfirmed
 
   return (
     <div className="flex h-dvh items-center justify-center overflow-y-auto bg-ink px-4 py-4 text-white">
@@ -59,44 +65,16 @@ export function LoginPage() {
         </div>
 
         <div className="space-y-3 rounded-3xl bg-surface-raised p-4 text-ink shadow-2xl md:p-5">
-          <fieldset className="space-y-2">
-            <legend className="titulo-md text-ink">¿Cómo vas a usar Agua en tu Casa?</legend>
-            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-              {CHOICES.map(({ side: s, title, subtitle, icon: Icon }) => {
-                const active = intent === s
-                return (
-                  <label
-                    key={s}
-                    className={`flex cursor-pointer flex-col gap-1 rounded-2xl border p-3 transition has-focus-visible:ring-2 has-focus-visible:ring-turquesa-600 ${
-                      active
-                        ? 'border-turquesa-600 bg-turquesa-100/60 ring-2 ring-turquesa-600/20'
-                        : 'border-line hover:border-line-strong'
-                    }`}
-                  >
-                    <input
-                      type="radio"
-                      name="intent"
-                      value={s}
-                      checked={active}
-                      onChange={() => choose(s)}
-                      className="sr-only"
-                    />
-                    <Icon className={`h-5 w-5 ${active ? 'text-turquesa-600' : 'text-ink-subtle'}`} aria-hidden />
-                    <span className="text-sm font-extrabold">{title}</span>
-                    <span className="text-xs text-ink-muted">{subtitle}</span>
-                  </label>
-                )
-              })}
-            </div>
-          </fieldset>
-
           <div className="flex rounded-xl bg-surface-sunken p-1" role="group" aria-label="Tipo de acceso">
             {(['signin', 'signup'] as const).map((t) => (
               <button
                 key={t}
                 type="button"
                 aria-pressed={tab === t}
-                onClick={() => setTab(t)}
+                onClick={() => {
+                  setTab(t)
+                  setRoleConfirmed(false)
+                }}
                 className={`flex-1 rounded-lg py-2 text-xs font-bold ${
                   tab === t ? 'bg-surface-raised text-ink shadow-2xs' : 'text-ink-muted'
                 }`}
@@ -106,19 +84,77 @@ export function LoginPage() {
             ))}
           </div>
 
-          <p className="text-xs text-ink-muted">
-            {tab === 'signin'
-              ? 'Entra con Google o con tu correo; tu cuenta ya tiene su tipo. Regresas aquí al terminar.'
-              : 'Crea tu cuenta con Google o con tu correo. El tipo de cuenta no se puede cambiar después.'}
+          {tab === 'signin' && (
+            <SignInForm />
+          )}
+
+          {showRoleChooser && (
+            <fieldset className="space-y-2">
+              <legend className="titulo-md text-ink">¿Cómo vas a usar Agua en tu Casa?</legend>
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                {CHOICES.map(({ side: s, title, subtitle, icon: Icon }) => {
+                  const active = intent === s
+                  return (
+                    <label
+                      key={s}
+                      className={`flex cursor-pointer flex-col gap-1 rounded-2xl border p-3 transition has-focus-visible:ring-2 has-focus-visible:ring-turquesa-600 ${
+                        active
+                          ? 'border-turquesa-600 bg-turquesa-100/60 ring-2 ring-turquesa-600/20'
+                          : 'border-line hover:border-line-strong'
+                      }`}
+                    >
+                      <input
+                        type="radio"
+                        name="intent"
+                        value={s}
+                        checked={active}
+                        onChange={() => choose(s)}
+                        className="sr-only"
+                      />
+                      <Icon className={`h-5 w-5 ${active ? 'text-turquesa-600' : 'text-ink-subtle'}`} aria-hidden />
+                      <span className="text-sm font-extrabold">{title}</span>
+                      <span className="text-xs text-ink-muted">{subtitle}</span>
+                    </label>
+                  )
+                })}
+              </div>
+              <p className="text-xs text-ink-muted">
+                El tipo de cuenta se elige una vez; si luego necesitas el otro, lo agregas con el mismo correo.
+              </p>
+              <button
+                type="button"
+                disabled={!intent}
+                onClick={() => {
+                  if (intent) setIntent(intent)
+                  setRoleConfirmed(true)
+                }}
+                className="w-full rounded-xl bg-turquesa-600 py-3 text-sm font-bold text-white hover:bg-turquesa-700 disabled:opacity-60"
+              >
+                {intent ? 'Continuar' : 'Elige una opción para continuar'}
+              </button>
+            </fieldset>
+          )}
+
+          {tab === 'signup' && roleConfirmed && (
+            <div className="space-y-2">
+              <button
+                type="button"
+                onClick={() => setRoleConfirmed(false)}
+                className="text-xs font-bold text-turquesa-700 hover:underline"
+              >
+                ← Cambiar tipo de cuenta (
+                {intent === 'proveedor' ? 'pipero' : 'cliente'})
+              </button>
+              <SignUpForm />
+            </div>
+          )}
+
+          <p className="text-center text-xs text-ink-muted">
+            ¿Problemas?{' '}
+            <button type="button" onClick={openHosted} className="font-bold text-turquesa-700 hover:underline">
+              Abrir la página de acceso
+            </button>
           </p>
-          <button
-            type="button"
-            disabled={!clerk.loaded || !intent}
-            onClick={go}
-            className="w-full rounded-xl bg-turquesa-600 py-3 text-sm font-bold text-white hover:bg-turquesa-700 disabled:opacity-60"
-          >
-            {intent ? (tab === 'signin' ? 'Iniciar sesión' : 'Crear cuenta') : 'Elige una opción para continuar'}
-          </button>
         </div>
       </div>
     </div>

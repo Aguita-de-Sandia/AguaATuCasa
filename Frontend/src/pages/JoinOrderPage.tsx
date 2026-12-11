@@ -108,8 +108,8 @@ export function JoinOrderPage() {
           <Droplets className="h-4 w-4" aria-hidden />
           Invitación a compra colectiva
         </div>
-        <h1 className="mt-2 titulo-xl text-ink">Te invitó {preview.organizer_name}</h1>
-        <p className="mt-1 flex items-center gap-1.5 text-sm text-ink-muted">
+        <h1 className="mt-2 titulo-xl break-words text-ink">Te invitó {preview.organizer_name}</h1>
+        <p className="mt-1 flex items-center gap-1.5 break-words text-sm text-ink-muted">
           <MapPin className="h-4 w-4 text-ink-subtle" aria-hidden />
           Zona: <strong>{preview.zone}</strong> · {preview.schedule}
         </p>
@@ -136,7 +136,7 @@ export function JoinOrderPage() {
           <div className="mt-4 space-y-3">
             <h2 className="titulo-md text-ink">¿La pipa descargará aquí?</h2>
             {hasPoint && (
-              <div className="isolate h-48 overflow-hidden rounded-2xl border border-line">
+              <div className="isolate h-[28dvh] max-h-72 min-h-44 overflow-hidden rounded-2xl border border-line">
                 <MapBase center={[preview.lat as number, preview.lng as number]} zoom={16} label="Punto de entrega del pedido">
                   <PinLayer pos={[preview.lat as number, preview.lng as number]} draggable={false} />
                 </MapBase>
@@ -145,7 +145,7 @@ export function JoinOrderPage() {
             {preview.address && (
               <p className="flex items-start gap-1.5 rounded-xl bg-surface p-3 text-sm font-bold text-ink">
                 <MapPin className="mt-0.5 h-4 w-4 shrink-0 text-azul-cielo-400" aria-hidden />
-                {preview.address}
+                <span className="min-w-0 break-words">{preview.address}</span>
               </p>
             )}
             <p className="nota text-ink-subtle">
@@ -156,7 +156,7 @@ export function JoinOrderPage() {
               <button
                 type="button"
                 onClick={() => setPlaceOk(true)}
-                className="inline-flex flex-1 items-center justify-center gap-2 rounded-xl bg-turquesa-600 px-4 py-3 text-sm font-bold text-white hover:bg-turquesa-700 active:bg-turquesa-800"
+                className="inline-flex min-h-11 flex-1 items-center justify-center gap-2 rounded-xl bg-turquesa-600 px-4 py-3 text-sm font-bold text-white hover:bg-turquesa-700 active:bg-turquesa-800"
               >
                 <CheckCircle2 className="h-4 w-4" aria-hidden />
                 Confirmar ubicación
@@ -164,7 +164,7 @@ export function JoinOrderPage() {
               <button
                 type="button"
                 onClick={() => setDeclined(true)}
-                className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-line bg-surface-raised px-4 py-3 text-sm font-bold text-ink-muted hover:bg-error/10 hover:text-error"
+                className="inline-flex min-h-11 items-center justify-center gap-1.5 rounded-xl border border-line bg-surface-raised px-4 py-3 text-sm font-bold text-ink-muted hover:bg-error/10 hover:text-error"
               >
                 <XCircle className="h-4 w-4" aria-hidden />
                 No me interesa
@@ -180,7 +180,7 @@ export function JoinOrderPage() {
               <p className="flex items-start gap-1.5 rounded-xl border border-aceptado/30 bg-aceptado/10 p-3 text-xs font-bold text-ink">
                 <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-aceptado" aria-hidden />
                 <span className="min-w-0 flex-1">Ubicación confirmada: {preview.address}</span>
-                <button type="button" onClick={() => setPlaceOk(false)} className="shrink-0 text-turquesa-700 underline">
+                <button type="button" onClick={() => setPlaceOk(false)} className="inline-flex min-h-11 shrink-0 items-center px-1 text-turquesa-700 underline">
                   Ver
                 </button>
               </p>
@@ -196,7 +196,7 @@ export function JoinOrderPage() {
                 step={250}
                 value={liters}
                 onChange={(e) => setLiters(Number(e.target.value) || 0)}
-                className="mt-1 w-full rounded-xl border border-line px-3.5 py-2.5 text-base font-extrabold text-ink"
+                className="mt-1 w-full min-h-11 rounded-xl border border-line px-3.5 py-2.5 text-base font-extrabold text-ink"
               />
             </div>
 
@@ -210,7 +210,7 @@ export function JoinOrderPage() {
               <button
                 type="submit"
                 disabled={joining || liters < 500}
-                className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-turquesa-600 px-4 py-3 text-sm font-bold text-white hover:bg-turquesa-700 active:bg-turquesa-800 disabled:opacity-50"
+                className="inline-flex min-h-11 flex-1 items-center justify-center gap-1.5 rounded-xl bg-turquesa-600 px-4 py-3 text-sm font-bold text-white hover:bg-turquesa-700 active:bg-turquesa-800 disabled:opacity-50"
               >
                 <CheckCircle2 className="h-4 w-4" aria-hidden />
                 {joining ? 'Uniéndome...' : 'Unirme con mis litros'}
@@ -219,7 +219,7 @@ export function JoinOrderPage() {
               <button
                 type="button"
                 onClick={() => setDeclined(true)}
-                className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-line bg-surface-raised px-4 py-3 text-sm font-bold text-ink-muted hover:bg-error/10 hover:text-error"
+                className="inline-flex min-h-11 items-center justify-center gap-1.5 rounded-xl border border-line bg-surface-raised px-4 py-3 text-sm font-bold text-ink-muted hover:bg-error/10 hover:text-error"
               >
                 <XCircle className="h-4 w-4" aria-hidden />
                 No me interesa

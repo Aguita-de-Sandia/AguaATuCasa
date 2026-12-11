@@ -6,6 +6,7 @@ import type {
   Order,
   ReportCategory,
   ReportResponse,
+  ReverseAddress,
   Weather,
 } from '../types'
 import type { useApi } from './client'
@@ -36,6 +37,11 @@ export function saveBankAccount(request: Request, input: BankAccountInput) {
 /** Clima del punto (ajuste de precio que se le muestra al cliente). */
 export function getWeather(request: Request, lat: number, lng: number) {
   return request<Weather>(`/api/weather?lat=${lat.toFixed(4)}&lng=${lng.toFixed(4)}`)
+}
+
+/** Dirección del punto (geocodificación inversa). 404 si no hay resultado. */
+export function reverseGeocode(request: Request, lat: number, lng: number) {
+  return request<ReverseAddress>(`/api/geocode/reverse?lat=${lat.toFixed(6)}&lng=${lng.toFixed(6)}`)
 }
 
 /** Crea un pedido con oferta propia (mode = 'bid'). */

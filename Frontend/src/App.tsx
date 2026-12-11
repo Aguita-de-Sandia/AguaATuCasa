@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react'
 import { HashRouter, Navigate, Route, Routes, useLocation } from 'react-router-dom'
+import { SsoCallback } from './components/auth/SsoCallback'
 import { Layout } from './components/Layout'
 import { AppAuthProvider } from './context/AuthContext'
 import { getHomePathForSide, rememberNext, takeNext, useAppAuth } from './context/authState'
@@ -80,6 +81,7 @@ export default function App() {
       <HashRouter>
         <Routes>
           <Route path="/login" element={<LoginPage />} />
+          <Route path="/sso-callback" element={<SsoCallback />} />
           <Route path="/onboarding" element={<OnboardingPage />} />
           <Route
             path="/"

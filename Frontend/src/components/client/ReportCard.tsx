@@ -105,7 +105,7 @@ export function ReportCard({ order, onReported }: { order: Order; onReported: ()
         <button
           type="button"
           onClick={() => setOpen(true)}
-          className="inline-flex items-center gap-1.5 rounded-xl border border-error/30 bg-surface-raised px-4 py-2.5 text-xs font-bold text-error hover:bg-error/10"
+          className="inline-flex min-h-11 items-center gap-1.5 rounded-xl border border-error/30 bg-surface-raised px-4 py-2.5 text-xs font-bold text-error hover:bg-error/10"
         >
           <AlertTriangle className="h-4 w-4" aria-hidden />
           Reportar un problema
@@ -121,7 +121,7 @@ export function ReportCard({ order, onReported }: { order: Order; onReported: ()
               id="rep-cat"
               value={category}
               onChange={(e) => setCategory(e.target.value as ReportCategory)}
-              className="mt-1 w-full rounded-xl border border-line-strong bg-surface-raised px-3 py-2"
+              className="min-h-11 mt-1 w-full rounded-xl border border-line-strong bg-surface-raised px-3 py-2.5"
             >
               {REPORT_CATEGORIES.map((c) => (
                 <option key={c.value} value={c.value}>
@@ -140,7 +140,7 @@ export function ReportCard({ order, onReported }: { order: Order; onReported: ()
               maxLength={1000}
               value={description}
               onChange={(e) => setDescription(e.target.value)}
-              className="mt-1 w-full resize-none rounded-xl border border-line-strong bg-surface-raised px-3 py-2"
+              className="min-h-11 mt-1 w-full resize-none rounded-xl border border-line-strong bg-surface-raised px-3 py-2.5"
             />
           </div>
           <p className="nota text-ink-subtle">

@@ -26,9 +26,10 @@ import { PinLayer } from '../components/map/PinLayer'
 import { ProviderReputation } from '../components/TierBadge'
 import { IZTAPALAPA, syncServerClock } from '../fleet/sim'
 import { useFleet } from '../hooks/useFleet'
+import { useAddressSuggestion } from '../hooks/useAddressSuggestion'
 import { useLocate } from '../hooks/useLocate'
 import { mxn } from '../lib/format'
-import { composeAddress, isAddressValid, nudge, type ConfirmedLocation } from '../lib/location'
+import { composeAddress, isAddressValid, type ConfirmedLocation } from '../lib/location'
 import { clientBlockedMessage } from '../lib/penalties'
 import type { FleetTruck, LatLngTuple, Order, Quote, QuotesResponse, TooSmallQuote, Weather } from '../types'
 
@@ -95,7 +96,7 @@ function slotsFor(day: Date, workHours: string | undefined): string[] {
 }
 
 const PRIMARY =
-  'inline-flex w-full items-center justify-center gap-2 rounded-xl bg-turquesa-600 px-4 py-3 text-sm font-bold text-white hover:bg-turquesa-700 active:bg-turquesa-800 disabled:opacity-50'
+  'inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-xl bg-turquesa-600 px-4 py-3 text-sm font-bold text-white hover:bg-turquesa-700 active:bg-turquesa-800 disabled:opacity-50'
 
 // ---------------------------------------------------------------- página
 
@@ -152,10 +153,19 @@ export function PedirPipaPage() {
     setFocus({ lat, lng, seq: focusSeq.current })
   }
 
+  const { lookup, loading: loadingAddress, suggestion, useSuggestion } = useAddressSuggestion(street, setStreet)
+
+  /** Pin movido a mano (toque o arrastre): se completa la dirección de ese punto. */
+  function movePin(p: LatLngTuple) {
+    setPos(p)
+    lookup(p[0], p[1])
+  }
+
   const { note: geoNote, locate } = useLocate((here) => {
     if (loc) return
     setPos(here)
     focusOn(here[0], here[1])
+    lookup(here[0], here[1])
   })
 
   const locLat = loc?.lat
@@ -432,31 +442,33 @@ export function PedirPipaPage() {
   const stepTitle = ['¿Dónde te entregamos?', '¿Cuántos litros?', 'Elige tu pipa o tu precio', 'Revisa y pide'][step]
 
   return (
-    <div className="relative h-full w-full overflow-hidden lg:flex">
-      {/* Mapa */}
-      <div className="absolute inset-0 isolate lg:static lg:flex-1">
+    <div className="flex h-full min-h-0 w-full flex-col overflow-hidden lg:flex-row">
+      {/* Mapa: arriba (~40 % de la altura) en móvil y tableta; a la derecha, a toda la altura, en escritorio */}
+      <div
+        className={`isolate min-h-32 lg:h-auto lg:flex-1 ${collapsed ? 'flex-1' : 'h-[40dvh] shrink-0'}`}
+      >
         <MapBase center={pos} zoom={14} label="Mapa de pipas disponibles">
-          <PinLayer pos={pos} onMove={setPos} draggable={!loc} focus={focus} />
+          <PinLayer pos={pos} onMove={movePin} draggable={!loc} focus={focus} />
           <FleetMarkers trucks={trucks} selectedId={selectedId} onSelect={setSelectedId} />
         </MapBase>
       </div>
 
-      {/* Panel lateral (escritorio) / hoja inferior (móvil) */}
+      {/* Panel de pasos: debajo del mapa (móvil/tableta) o columna izquierda con scroll propio (escritorio) */}
       <aside
         aria-label="Pedir pipa"
-        className={`absolute inset-x-0 bottom-0 z-10 flex flex-col rounded-t-3xl border-t border-line bg-surface-raised shadow-[0_-8px_30px_rgba(11,37,69,0.18)] lg:static lg:order-first lg:max-h-none lg:w-[420px] lg:shrink-0 lg:rounded-none lg:border-r lg:border-t-0 lg:shadow-none ${
-          collapsed ? '' : 'max-h-[66%]'
+        className={`relative z-10 flex min-h-0 flex-col border-t border-line bg-surface-raised shadow-[0_-6px_20px_rgba(11,37,69,0.12)] lg:order-first lg:w-[26rem] lg:flex-none lg:border-r lg:border-t-0 lg:shadow-none xl:w-[30rem] ${
+          collapsed ? 'shrink-0' : 'flex-1'
         }`}
       >
-        <div className="px-4 pt-3 pb-2">
-          <div className="mb-2 flex items-center justify-between gap-2">
+        <div className="px-4 pt-2 pb-2">
+          <div className="mb-1 flex items-center justify-between gap-2">
             <div className="flex min-w-0 items-center gap-1">
               {step > 0 && (
                 <button
                   type="button"
                   onClick={goBack}
                   aria-label={step === 1 ? 'Cambiar la ubicación' : 'Paso anterior'}
-                  className="-ml-1.5 inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-ink-muted hover:bg-surface-sunken"
+                  className="-ml-2 inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-lg text-ink-muted hover:bg-surface-sunken"
                 >
                   <ArrowLeft className="h-4 w-4" aria-hidden />
                 </button>
@@ -468,7 +480,7 @@ export function PedirPipaPage() {
               onClick={() => setCollapsed((v) => !v)}
               aria-expanded={!collapsed}
               aria-label={collapsed ? 'Mostrar panel' : 'Ocultar panel'}
-              className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-ink-muted hover:bg-surface-sunken lg:hidden"
+              className="-mr-2 inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-lg text-ink-muted hover:bg-surface-sunken lg:hidden"
             >
               {collapsed ? <ChevronUp className="h-5 w-5" aria-hidden /> : <ChevronDown className="h-5 w-5" aria-hidden />}
             </button>
@@ -477,7 +489,7 @@ export function PedirPipaPage() {
         </div>
 
         <div className={`min-h-0 flex-1 flex-col lg:flex ${collapsed ? 'hidden' : 'flex'}`}>
-          <div className="min-h-0 flex-1 space-y-3 overflow-y-auto px-4 pb-3 pt-1">
+          <div className="min-h-0 flex-1 space-y-3 overflow-y-auto overscroll-contain px-4 pb-3 pt-1">
             <PenaltyBanner />
 
             {step > 0 && loc && <ConfirmedLocationCard address={loc.address} onChange={changeLocation} compact />}
@@ -494,7 +506,9 @@ export function PedirPipaPage() {
                   onStreet={setStreet}
                   onRefs={setRefs}
                   onLocate={locate}
-                  onNudge={(n, e) => setPos((p) => nudge(p, n, e))}
+                  loadingAddress={loadingAddress}
+                  suggestion={suggestion}
+                  onUseSuggestion={useSuggestion}
                   note={geoNote}
                 />
               </>
@@ -513,7 +527,7 @@ export function PedirPipaPage() {
                       type="button"
                       onClick={() => setLiters(n)}
                       aria-pressed={liters === n}
-                      className={`rounded-xl px-2 py-3 text-sm font-bold transition ${
+                      className={`min-h-11 rounded-xl px-2 py-3 text-sm font-bold transition ${
                         liters === n
                           ? 'bg-turquesa-600 text-white'
                           : 'bg-surface-sunken text-ink-muted ring-1 ring-line hover:bg-azul-cielo-100'
@@ -556,7 +570,7 @@ export function PedirPipaPage() {
                   <button
                     type="button"
                     onClick={() => setStep(1)}
-                    className="text-xs font-semibold text-turquesa-700 hover:underline"
+                    className="inline-flex min-h-11 items-center text-xs font-semibold text-turquesa-700 hover:underline"
                   >
                     Cambiar litros
                   </button>
@@ -580,7 +594,7 @@ export function PedirPipaPage() {
                       role="radio"
                       aria-checked={mode === m}
                       onClick={() => setMode(m)}
-                      className={`inline-flex items-center justify-center gap-1.5 rounded-lg px-2 py-2 text-xs font-bold transition ${
+                      className={`inline-flex min-h-11 items-center justify-center gap-1.5 rounded-lg px-2 py-2 text-xs font-bold transition ${
                         mode === m ? 'bg-surface-raised text-turquesa-700 shadow-2xs' : 'text-ink-muted hover:text-ink'
                       }`}
                     >
@@ -623,14 +637,14 @@ export function PedirPipaPage() {
                           <button
                             type="button"
                             onClick={() => setOfferInput(String(Math.ceil(cheapest)))}
-                            className="rounded-full bg-surface-raised px-2.5 py-1 font-bold text-ink ring-1 ring-line hover:bg-azul-cielo-100"
+                            className="inline-flex min-h-11 items-center rounded-full bg-surface-raised px-3 py-1 font-bold text-ink ring-1 ring-line hover:bg-azul-cielo-100"
                           >
                             Más barata ${mxn(cheapest)}
                           </button>
                           <button
                             type="button"
                             onClick={() => setOfferInput(String(Math.ceil(medianTotal)))}
-                            className="rounded-full bg-surface-raised px-2.5 py-1 font-bold text-ink ring-1 ring-line hover:bg-azul-cielo-100"
+                            className="inline-flex min-h-11 items-center rounded-full bg-surface-raised px-3 py-1 font-bold text-ink ring-1 ring-line hover:bg-azul-cielo-100"
                           >
                             Mediana ${mxn(medianTotal)}
                           </button>
@@ -777,7 +791,7 @@ export function PedirPipaPage() {
                               <button
                                 type="button"
                                 onClick={() => setLiters(s.capacity_l)}
-                                className="mt-2 rounded-lg border border-turquesa-600 px-2.5 py-1 text-xs font-bold text-turquesa-700 hover:bg-turquesa-100"
+                                className="mt-2 min-h-11 rounded-lg border border-turquesa-600 px-3 py-1 text-left text-xs font-bold text-turquesa-700 hover:bg-turquesa-100"
                               >
                                 Pedir {s.capacity_l.toLocaleString('es-MX')} L con esta pipa
                               </button>
@@ -798,9 +812,9 @@ export function PedirPipaPage() {
                   {liveChosen ? (
                     <>
                       <div className="flex items-start justify-between gap-2">
-                        <div>
-                          <p className="text-sm font-extrabold text-ink">{liveChosen.name}</p>
-                          <p className="nota text-ink-subtle">
+                        <div className="min-w-0">
+                          <p className="break-words text-sm font-extrabold text-ink">{liveChosen.name}</p>
+                          <p className="nota break-words text-ink-subtle">
                             {liveChosen.driver} · {liveChosen.plate}
                           </p>
                         </div>
@@ -826,14 +840,14 @@ export function PedirPipaPage() {
                     </>
                   ) : (
                     <div className="flex items-start justify-between gap-2">
-                      <div>
+                      <div className="min-w-0">
                         <p className="text-sm font-extrabold text-ink">Tu oferta</p>
                         <p className="nota text-ink-subtle">Las pipas cercanas la aceptan o te contraofertan.</p>
                       </div>
                       <p className="cifra-md text-ink">${mxn(offerAmount ?? 0)}</p>
                     </div>
                   )}
-                  <p className="mt-2 border-t border-line pt-2 nota text-ink-subtle">
+                  <p className="mt-2 break-words border-t border-line pt-2 nota text-ink-subtle">
                     {liters.toLocaleString('es-MX')} L · {loc?.address}
                   </p>
                 </div>
@@ -853,7 +867,7 @@ export function PedirPipaPage() {
                         role="radio"
                         aria-checked={when === w}
                         onClick={() => setWhen(w)}
-                        className={`flex items-center gap-2 rounded-xl border px-3 py-2.5 text-left text-sm font-bold ${
+                        className={`flex min-h-11 items-center gap-2 rounded-xl border px-3 py-2.5 text-left text-sm font-bold ${
                           when === w
                             ? 'border-turquesa-600 bg-turquesa-100/60 text-ink ring-2 ring-turquesa-600/20'
                             : 'border-line bg-surface-raised text-ink-muted'
@@ -876,7 +890,7 @@ export function PedirPipaPage() {
                         id="pedir-dia"
                         value={dayIdx}
                         onChange={(e) => setDayIdx(Number(e.target.value))}
-                        className="mt-1 w-full rounded-xl border border-line-strong bg-surface-raised px-2.5 py-2"
+                        className="mt-1 min-h-11 w-full rounded-xl border border-line-strong bg-surface-raised px-2.5 py-2.5"
                       >
                         {days.map((d, i) => (
                           <option key={d.toISOString()} value={i}>
@@ -894,7 +908,7 @@ export function PedirPipaPage() {
                         value={effectiveSlot}
                         onChange={(e) => setSlot(e.target.value)}
                         disabled={slots.length === 0}
-                        className="mt-1 w-full rounded-xl border border-line-strong bg-surface-raised px-2.5 py-2 disabled:opacity-50"
+                        className="mt-1 min-h-11 w-full rounded-xl border border-line-strong bg-surface-raised px-2.5 py-2.5 disabled:opacity-50"
                       >
                         {slots.length === 0 && <option value="">Sin horarios</option>}
                         {slots.map((s) => (
@@ -923,7 +937,7 @@ export function PedirPipaPage() {
                       value={maxBudget}
                       onChange={(e) => setMaxBudget(e.target.value)}
                       placeholder={`Precio de la pipa: $${mxn(liveChosen.total)}`}
-                      className="mt-1 w-full rounded-xl border border-line-strong bg-surface-raised px-3 py-2"
+                      className="mt-1 min-h-11 w-full rounded-xl border border-line-strong bg-surface-raised px-3 py-2.5"
                     />
                     {counterOffer && (
                       <p className="mt-1.5 nota text-turquesa-700">
@@ -961,7 +975,7 @@ export function PedirPipaPage() {
             )}
           </div>
 
-          {footer && <div className="border-t border-line bg-surface-raised px-4 py-3">{footer}</div>}
+          {footer && <div className="border-t border-line bg-surface-raised px-4 py-3 lg:pb-4">{footer}</div>}
         </div>
       </aside>
     </div>

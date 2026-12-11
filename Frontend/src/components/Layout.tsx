@@ -26,12 +26,12 @@ export function Layout() {
 
   return (
     <div className="grid h-dvh grid-cols-1 grid-rows-[auto_minmax(0,1fr)_auto] overflow-hidden bg-surface md:grid-cols-[13rem_minmax(0,1fr)] md:grid-rows-[auto_minmax(0,1fr)]">
-      <header className="col-span-full flex items-center justify-between gap-2 border-b border-line bg-surface-raised px-4 py-2">
-        <Link to="/mis-pedidos" className="flex items-center gap-2" aria-label="Agua en tu Casa, ir a mis pedidos">
+      <header className="col-span-full flex items-center justify-between gap-2 border-b border-line bg-surface-raised px-4 py-1.5 md:py-2">
+        <Link to="/mis-pedidos" className="flex min-h-11 min-w-0 items-center gap-2" aria-label="Agua en tu Casa, ir a mis pedidos">
           <Logo size={30} decorative />
-          <span className="titulo-md text-ink">Agua en tu Casa</span>
+          <span className="titulo-md truncate text-ink max-[420px]:sr-only">Agua en tu Casa</span>
         </Link>
-        <div className="flex items-center gap-2">
+        <div className="flex shrink-0 items-center gap-2">
           <Show when="signed-in">
             <SideSwitcher compact />
             <UserButton />
@@ -39,13 +39,13 @@ export function Layout() {
           <Show when="signed-out">
             <Link
               to="/login"
-              className="rounded-lg border border-line bg-surface-raised px-2.5 py-1.5 text-xs font-medium text-ink-muted hover:bg-surface"
+              className="inline-flex min-h-11 items-center rounded-lg border border-line bg-surface-raised px-2.5 py-1.5 text-xs font-medium text-ink-muted hover:bg-surface"
             >
               Iniciar sesión
             </Link>
             <Link
               to="/login?modo=registro"
-              className="rounded-lg bg-turquesa-600 px-2.5 py-1.5 text-xs font-bold text-white hover:bg-turquesa-700"
+              className="inline-flex min-h-11 items-center rounded-lg bg-turquesa-600 px-2.5 py-1.5 text-xs font-bold text-white hover:bg-turquesa-700"
             >
               Crear cuenta
             </Link>
@@ -64,7 +64,7 @@ export function Layout() {
                 to={to}
                 end
                 className={({ isActive }) =>
-                  `flex flex-col items-center gap-0.5 px-1 py-2 text-[11px] font-bold md:flex-row md:gap-2.5 md:rounded-xl md:px-3 md:py-2.5 md:text-sm ${
+                  `flex min-h-14 flex-col items-center justify-center gap-0.5 px-1 py-1.5 text-[11px] font-bold md:min-h-11 md:flex-row md:justify-start md:gap-2.5 md:rounded-xl md:px-3 md:py-2.5 md:text-sm ${
                     isActive
                       ? 'text-turquesa-700 md:bg-turquesa-100'
                       : 'text-ink-muted hover:text-ink md:hover:bg-surface-sunken'
@@ -80,11 +80,11 @@ export function Layout() {
         </ul>
       </nav>
 
-      <main className={fullBleed ? 'min-h-0' : 'min-h-0 overflow-y-auto'}>
+      <main className={fullBleed ? 'min-h-0 min-w-0' : 'min-h-0 min-w-0 overflow-x-hidden overflow-y-auto overscroll-contain'}>
         {fullBleed ? (
           <Outlet />
         ) : (
-          <div className="mx-auto w-full max-w-5xl px-4 py-4 md:py-6">
+          <div className="mx-auto w-full min-w-0 max-w-5xl px-4 py-4 md:px-6 md:py-6">
             <Outlet />
           </div>
         )}

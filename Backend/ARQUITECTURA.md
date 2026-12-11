@@ -48,6 +48,7 @@ Reglas clave:
 | Tema | API | Servicio | Notas |
 |---|---|---|---|
 | Clima | `api/weather.py` | `weather_service.py` | `clients/weather_client.py` (Open-Meteo, 3 s, nunca lanza). Caché 30 min por celda de 0.1°; reloj (`fleet_logic.now`) y `fetcher` reemplazables en pruebas. |
+| Geocodificación inversa | `api/geocode.py` (`GET /api/geocode/reverse?lat=&lng=`) | `geocode_service.py` | `clients/geocode_client.py` (Nominatim, 4 s, User-Agent genérico, 1 petición/s global). Caché 24 h por coords a 4 decimales. |
 | Impuestos y comisión | `api/earnings.py` | `tax_service.py` | IVA 0 % al agua, ISR RESICO por tramo, comisión 6 % + IVA (30 días de promo, tope mensual $1,500). Solo se calcula; no se cobra. |
 | Oferta propia (bids) | `api/bids.py`, `api/requests.py` | `bid_service.py` | Pujas de las pipas; las sembradas pujan de forma perezosa y determinista en `GET /api/orders/<id>/bids`. |
 | Litros por hogar | `PATCH /api/orders/<id>/members/me` en `api/orders.py` | `order_service.reset_to_draft` | En modo `bid` delega en `bid_service.liters_changed`. |

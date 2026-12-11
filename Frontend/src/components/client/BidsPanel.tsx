@@ -171,7 +171,7 @@ export function BidsPanel({
                   type="button"
                   disabled={raising}
                   onClick={() => void raise(advice.suggested_offer)}
-                  className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl bg-turquesa-600 px-4 py-2.5 text-sm font-bold text-white hover:bg-turquesa-700 disabled:opacity-50"
+                  className="inline-flex min-h-11 w-full items-center justify-center gap-1.5 rounded-xl bg-turquesa-600 px-4 py-2.5 text-sm font-bold text-white hover:bg-turquesa-700 disabled:opacity-50"
                 >
                   <TrendingUp className="h-4 w-4" aria-hidden />
                   {raising ? 'Enviando...' : `Ofrecer $${mxn(advice.suggested_offer)}`}

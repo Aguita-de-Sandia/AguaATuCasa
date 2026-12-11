@@ -1,11 +1,11 @@
-import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, CheckCircle2, Crosshair, MapPin, Pencil } from 'lucide-react'
+import { CheckCircle2, Crosshair, Loader2, MapPin, Pencil, Sparkles } from 'lucide-react'
 import { useId } from 'react'
 import { MAX_REFS, MAX_STREET } from '../../lib/location'
 
 /**
  * Campos de la dirección de entrega: calle y número + referencias (color de
- * portón, entre calles…), "usar mi ubicación" y ajuste fino del pin con botones
- * (alternativa accesible a arrastrar).
+ * portón, entre calles…) y "usar mi ubicación". La calle se completa sola con la
+ * dirección del pin; si la persona ya escribió, solo se ofrece como sugerencia.
  */
 export function LocationFields({
   street,
@@ -13,7 +13,9 @@ export function LocationFields({
   onStreet,
   onRefs,
   onLocate,
-  onNudge,
+  loadingAddress = false,
+  suggestion = null,
+  onUseSuggestion,
   note,
 }: {
   street: string
@@ -21,13 +23,13 @@ export function LocationFields({
   onStreet: (v: string) => void
   onRefs: (v: string) => void
   onLocate: () => void
-  onNudge: (northM: number, eastM: number) => void
+  loadingAddress?: boolean
+  /** Dirección sugerida distinta de lo escrito (no se aplica sola). */
+  suggestion?: string | null
+  onUseSuggestion?: () => void
   note?: string | null
 }) {
   const id = useId()
-  const NUDGE = 15
-  const btn =
-    'inline-flex h-9 w-9 items-center justify-center rounded-lg border border-line-strong bg-surface-raised text-ink-muted hover:bg-surface-sunken'
   return (
     <div className="space-y-3">
       <p className="nota text-ink-subtle" aria-live="polite">
@@ -48,19 +50,39 @@ export function LocationFields({
               value={street}
               onChange={(e) => onStreet(e.target.value)}
               placeholder="Calle Cedro 12, Iztapalapa"
-              className="w-full rounded-xl border border-line-strong bg-surface-raised py-2.5 pr-3 pl-9"
+              aria-busy={loadingAddress}
+              className="min-h-11 w-full min-w-0 rounded-xl border border-line-strong bg-surface-raised py-2.5 pr-9 pl-9 text-ellipsis"
             />
+            {loadingAddress && (
+              <Loader2
+                className="pointer-events-none absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 animate-spin text-ink-subtle"
+                aria-hidden
+              />
+            )}
           </div>
           <button
             type="button"
             onClick={onLocate}
             aria-label="Usar mi ubicación"
             title="Usar mi ubicación"
-            className="inline-flex shrink-0 items-center justify-center rounded-xl border border-line-strong bg-surface-raised px-3 text-turquesa-700 hover:bg-surface-sunken"
+            className="inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-xl border border-line-strong bg-surface-raised px-3 text-turquesa-700 hover:bg-surface-sunken"
           >
             <Crosshair className="h-5 w-5" aria-hidden />
           </button>
         </div>
+        <p className="sr-only" role="status">
+          {loadingAddress ? 'Buscando la dirección de tu ubicación' : ''}
+        </p>
+        {suggestion && onUseSuggestion && (
+          <button
+            type="button"
+            onClick={onUseSuggestion}
+            className="mt-2 inline-flex min-h-11 max-w-full items-center gap-1.5 rounded-xl bg-turquesa-100 px-3 py-2 text-left text-xs font-bold text-turquesa-800 hover:bg-turquesa-100/70"
+          >
+            <Sparkles className="h-3.5 w-3.5 shrink-0" aria-hidden />
+            <span className="min-w-0 break-words">Usar: {suggestion}</span>
+          </button>
+        )}
       </div>
       <div>
         <label htmlFor={`${id}-refs`} className="etiqueta text-ink-muted">
@@ -73,29 +95,10 @@ export function LocationFields({
           value={refs}
           onChange={(e) => onRefs(e.target.value)}
           placeholder="Portón verde, entre Av. 5 y Calle 7"
-          className="mt-1 w-full rounded-xl border border-line-strong bg-surface-raised px-3 py-2.5"
+          className="mt-1 min-h-11 w-full rounded-xl border border-line-strong bg-surface-raised px-3 py-2.5"
         />
         <p className="mt-1 nota text-ink-subtle">Ayuda al chofer a encontrarte: color del portón, entre qué calles, cisterna a la vista…</p>
       </div>
-      <details className="rounded-xl border border-line bg-surface px-3 py-2">
-        <summary className="cursor-pointer text-xs font-semibold text-ink-muted">Ajustar el pin con botones</summary>
-        <div className="mt-2 grid w-fit grid-cols-3 gap-1" role="group" aria-label="Mover el pin 15 metros">
-          <span />
-          <button type="button" className={btn} aria-label="Mover al norte" onClick={() => onNudge(NUDGE, 0)}>
-            <ArrowUp className="h-4 w-4" aria-hidden />
-          </button>
-          <span />
-          <button type="button" className={btn} aria-label="Mover al oeste" onClick={() => onNudge(0, -NUDGE)}>
-            <ArrowLeft className="h-4 w-4" aria-hidden />
-          </button>
-          <button type="button" className={btn} aria-label="Mover al sur" onClick={() => onNudge(-NUDGE, 0)}>
-            <ArrowDown className="h-4 w-4" aria-hidden />
-          </button>
-          <button type="button" className={btn} aria-label="Mover al este" onClick={() => onNudge(0, NUDGE)}>
-            <ArrowRight className="h-4 w-4" aria-hidden />
-          </button>
-        </div>
-      </details>
     </div>
   )
 }
@@ -116,13 +119,13 @@ export function ConfirmedLocationCard({
       <CheckCircle2 className="mt-0.5 h-5 w-5 shrink-0 text-aceptado" aria-hidden />
       <div className="min-w-0 flex-1">
         <p className="etiqueta text-aceptado">Ubicación confirmada</p>
-        <p className={`text-sm font-bold text-ink ${compact ? 'truncate' : ''}`}>{address}</p>
+        <p className={`text-sm font-bold text-ink ${compact ? 'truncate' : 'break-words'}`}>{address}</p>
       </div>
       {onChange && (
         <button
           type="button"
           onClick={onChange}
-          className="inline-flex shrink-0 items-center gap-1 rounded-lg px-2 py-1 text-xs font-bold text-turquesa-700 hover:bg-aceptado/10"
+          className="inline-flex min-h-11 shrink-0 items-center gap-1 rounded-lg px-2 py-1 text-xs font-bold text-turquesa-700 hover:bg-aceptado/10"
         >
           <Pencil className="h-3.5 w-3.5" aria-hidden />
           Cambiar

@@ -336,6 +336,16 @@ export interface Weather {
   source: 'open-meteo' | 'none'
 }
 
+/** Dirección sugerida para un punto (GET /api/geocode/reverse). */
+export interface ReverseAddress {
+  address: string
+  street: string
+  number: string
+  neighborhood: string
+  borough: string
+  postcode: string
+}
+
 export interface Taxes {
   water: number
   service: number

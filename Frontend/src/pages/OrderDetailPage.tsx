@@ -413,7 +413,7 @@ export function OrderDetailPage() {
                   max={myMember!.liters}
                   value={receivedLiters}
                   onChange={(e) => setReceivedLitersInput(Number(e.target.value) || 0)}
-                  className="mt-1 w-full rounded-lg border border-line-strong bg-surface-raised px-2.5 py-1.5 font-bold"
+                  className="min-h-11 mt-1 w-full rounded-lg border border-line-strong bg-surface-raised px-2.5 py-2.5.5 font-bold"
                 />
               </div>
               <div>
@@ -426,7 +426,7 @@ export function OrderDetailPage() {
                   value={issueNote}
                   onChange={(e) => setIssueNote(e.target.value)}
                   placeholder="Ej. Faltaron 500 L en mi cisterna..."
-                  className="mt-1 w-full rounded-lg border border-line-strong bg-surface-raised px-2.5 py-1.5"
+                  className="min-h-11 mt-1 w-full rounded-lg border border-line-strong bg-surface-raised px-2.5 py-2.5.5"
                 />
               </div>
             </div>
@@ -434,7 +434,7 @@ export function OrderDetailPage() {
               type="button"
               disabled={confirmingDelivery}
               onClick={() => void handleConfirmDelivery(false)}
-              className="rounded-lg bg-error px-4 py-2 font-bold text-white hover:bg-error/90 disabled:opacity-50"
+              className="min-h-11 rounded-lg bg-error px-4 py-2 font-bold text-white hover:bg-error/90 disabled:opacity-50"
             >
               Enviar reporte de problema
             </button>
@@ -582,7 +582,7 @@ export function OrderDetailPage() {
                       step={10}
                       value={newBudget ?? suggestedBudget}
                       onChange={(e) => setNewBudget(Number(e.target.value) || null)}
-                      className="w-24 rounded-lg border border-line bg-surface-raised px-2 py-1 text-xs"
+                      className="min-h-11 w-28 rounded-lg border border-line bg-surface-raised px-2 py-1 text-xs"
                     />
                   </label>
                   <button
@@ -622,12 +622,12 @@ export function OrderDetailPage() {
 
       {/* Cabecera */}
       <header className="space-y-2">
-        <Link to="/mis-pedidos" className="inline-flex items-center gap-1 text-xs font-semibold text-turquesa-700 hover:underline">
+        <Link to="/mis-pedidos" className="inline-flex min-h-11 items-center gap-1 text-xs font-semibold text-turquesa-700 hover:underline">
           <ArrowLeft className="h-3.5 w-3.5" aria-hidden />
           Mis pedidos
         </Link>
         <div className="flex flex-wrap items-center gap-2">
-          <h1 className="titulo-xl text-ink">{order.zone || order.address || `Pedido ${order.id}`}</h1>
+          <h1 className="titulo-xl min-w-0 break-words text-ink">{order.zone || order.address || `Pedido ${order.id}`}</h1>
           <StatusBadge
             tone={
               order.status === 'funded' || order.status === 'completed'
@@ -641,14 +641,14 @@ export function OrderDetailPage() {
           </StatusBadge>
           {contractSigned && <StatusBadge tone="emerald">Contrato · {order.contract_folio}</StatusBadge>}
         </div>
-        <p className="text-xs text-ink-muted">
+        <p className="break-words text-xs text-ink-muted">
           {order.liters.toLocaleString('es-MX')} L · {order.schedule} · {isBid ? 'Tu oferta' : 'Máximo total'}:{' '}
           <strong>${order.max_budget.toLocaleString('es-MX')} MXN</strong> · Organiza: {order.organizer_name}
         </p>
         {order.address && (
           <p className="flex items-start gap-1.5 text-xs text-ink-muted">
             <MapPin className="mt-0.5 h-3.5 w-3.5 shrink-0 text-azul-cielo-400" aria-hidden />
-            <span>{order.address}</span>
+            <span className="min-w-0 break-words">{order.address}</span>
           </p>
         )}
       </header>
@@ -687,7 +687,7 @@ export function OrderDetailPage() {
                 type="button"
                 disabled={confirmingDelivery}
                 onClick={() => void handleConfirmDelivery(true)}
-                className="inline-flex items-center gap-1.5 rounded-xl bg-aceptado px-4 py-2.5 text-xs font-bold text-white hover:bg-aceptado/90 disabled:opacity-50"
+                className="inline-flex min-h-11 items-center gap-1.5 rounded-xl bg-aceptado px-4 py-2.5 text-xs font-bold text-white hover:bg-aceptado/90 disabled:opacity-50"
               >
                 <CheckCircle2 className="h-4 w-4" aria-hidden />
                 Recibí bien ({myMember!.liters.toLocaleString('es-MX')} L)
@@ -720,7 +720,7 @@ export function OrderDetailPage() {
                   href={whatsappUrl}
                   target="_blank"
                   rel="noreferrer"
-                  className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-[#25D366] px-4 py-2.5 text-xs font-bold text-white hover:brightness-95"
+                  className="inline-flex min-h-11 flex-1 items-center justify-center gap-1.5 rounded-xl bg-[#25D366] px-4 py-2.5 text-xs font-bold text-white hover:brightness-95"
                 >
                   <svg viewBox="0 0 24 24" className="h-4 w-4" fill="currentColor" aria-hidden>
                     <path d="M12 2a10 10 0 0 0-8.6 15.1L2 22l5-1.3A10 10 0 1 0 12 2Zm0 18.2a8.2 8.2 0 0 1-4.2-1.2l-.3-.2-3 .8.8-2.9-.2-.3A8.2 8.2 0 1 1 12 20.2Zm4.5-6.1c-.2-.1-1.5-.7-1.7-.8s-.4-.1-.6.1-.7.8-.8 1-.3.2-.5.1a6.7 6.7 0 0 1-3.3-2.9c-.2-.4.2-.4.7-1.3a.4.4 0 0 0 0-.4l-.8-1.8c-.2-.5-.4-.4-.6-.4h-.5a1 1 0 0 0-.7.3 3 3 0 0 0-.9 2.2 5.2 5.2 0 0 0 1.1 2.7 11.8 11.8 0 0 0 4.5 4c1.7.7 2.3.8 3.2.6a2.7 2.7 0 0 0 1.8-1.2 2.2 2.2 0 0 0 .1-1.2c0-.1-.2-.2-.5-.3Z" />
@@ -730,7 +730,7 @@ export function OrderDetailPage() {
                 <button
                   type="button"
                   onClick={() => void handleCopyInvite()}
-                  className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-turquesa-600 px-4 py-2.5 text-xs font-bold text-white hover:bg-turquesa-700 active:bg-turquesa-800"
+                  className="inline-flex min-h-11 flex-1 items-center justify-center gap-1.5 rounded-xl bg-turquesa-600 px-4 py-2.5 text-xs font-bold text-white hover:bg-turquesa-700 active:bg-turquesa-800"
                 >
                   {copied ? <Check className="h-4 w-4" aria-hidden /> : <Copy className="h-4 w-4" aria-hidden />}
                   {copied ? 'Copiado' : 'Copiar link'}
@@ -858,7 +858,7 @@ export function OrderDetailPage() {
                     type="button"
                     disabled={negotiating}
                     onClick={() => void handleNegotiate()}
-                    className="inline-flex items-center gap-1.5 rounded-xl border border-turquesa-600 px-3 py-2 text-xs font-bold text-turquesa-700 hover:bg-turquesa-100 disabled:opacity-50"
+                    className="inline-flex min-h-11 items-center gap-1.5 rounded-xl border border-turquesa-600 px-3 py-2 text-xs font-bold text-turquesa-700 hover:bg-turquesa-100 disabled:opacity-50"
                   >
                     <Search className="h-4 w-4" aria-hidden />
                     {negotiating ? 'Negociando...' : 'Volver a buscar pipa'}
@@ -902,7 +902,7 @@ export function OrderDetailPage() {
                 <button
                   type="button"
                   onClick={() => setContractDialog('view')}
-                  className="inline-flex items-center gap-1.5 rounded-xl border border-line bg-surface-raised px-3 py-2 text-xs font-bold text-ink hover:bg-surface-sunken"
+                  className="inline-flex min-h-11 items-center gap-1.5 rounded-xl border border-line bg-surface-raised px-3 py-2 text-xs font-bold text-ink hover:bg-surface-sunken"
                 >
                   <FileText className="h-4 w-4" aria-hidden />
                   Ver contrato
@@ -912,7 +912,7 @@ export function OrderDetailPage() {
                 <button
                   type="button"
                   onClick={() => setCancelOpen(true)}
-                  className="inline-flex items-center gap-1.5 rounded-xl border border-error/30 bg-surface-raised px-3 py-2 text-xs font-bold text-error hover:bg-error/10"
+                  className="inline-flex min-h-11 items-center gap-1.5 rounded-xl border border-error/30 bg-surface-raised px-3 py-2 text-xs font-bold text-error hover:bg-error/10"
                 >
                   <Ban className="h-4 w-4" aria-hidden />
                   Cancelar pedido

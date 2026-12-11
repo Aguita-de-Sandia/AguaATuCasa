@@ -56,7 +56,7 @@ export function TablaReparto({
                         </span>
                       )}
                     </p>
-                    <p className="text-[11px] text-ink-subtle">{m.address}</p>
+                    <p className="max-w-[16rem] break-words text-[11px] text-ink-subtle">{m.address}</p>
                   </td>
                   <td className="py-2.5 text-ink-muted">
                     {m.liters.toLocaleString('es-MX')} L

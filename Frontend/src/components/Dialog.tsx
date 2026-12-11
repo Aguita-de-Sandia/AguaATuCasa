@@ -1,7 +1,8 @@
 import { useEffect, useId, useRef, type ReactNode } from 'react'
 
 /**
- * Diálogo modal con el elemento nativo <dialog>: foco atrapado, Esc para cerrar
+ * Diálogo modal con el elemento nativo <dialog>: hoja inferior a todo el ancho en móvil,
+ * tarjeta centrada desde 640 px. Foco atrapado, Esc para cerrar
  * y clic en el fondo (cierre ligero). Los hijos solo se montan mientras está abierto,
  * así su estado (checkbox, textos) se reinicia en cada apertura.
  */
@@ -36,10 +37,12 @@ export function Dialog({
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose()
       }}
-      className={`m-auto max-h-[88dvh] ${wide ? 'w-[min(94vw,40rem)]' : 'w-[min(94vw,28rem)]'} overflow-y-auto rounded-2xl border border-line bg-surface-raised p-0 text-ink shadow-2xl backdrop:bg-ink/50`}
+      className={`m-0 mt-auto max-h-[92dvh] w-full max-w-none overflow-y-auto overscroll-contain rounded-b-none rounded-t-2xl border border-line bg-surface-raised p-0 pb-[env(safe-area-inset-bottom)] text-ink shadow-2xl backdrop:bg-ink/50 sm:m-auto sm:max-h-[88dvh] sm:rounded-2xl sm:pb-0 ${
+        wide ? 'sm:w-[min(94vw,40rem)]' : 'sm:w-[min(94vw,28rem)]'
+      }`}
     >
       {open && (
-        <div className="space-y-3 p-5">
+        <div className="space-y-3 break-words p-5">
           <h2 id={titleId} className="titulo-lg text-ink">
             {title}
           </h2>

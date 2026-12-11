@@ -48,8 +48,8 @@ function OrderRow({ o }: { o: MyOrderItem }) {
               <h3 className="titulo-md truncate text-ink">{o.zone ?? `Pedido ${o.id}`}</h3>
               <StatusBadge tone={label.tone}>{label.text}</StatusBadge>
             </div>
-            <p className="mt-1 flex items-center gap-1.5 text-xs text-ink-muted">
-              <MapPin className="h-3.5 w-3.5 shrink-0 text-ink-subtle" aria-hidden />
+            <p className="mt-1 flex items-start gap-1.5 break-words text-xs text-ink-muted">
+              <MapPin className="mt-0.5 h-3.5 w-3.5 shrink-0 text-ink-subtle" aria-hidden />
               {o.liters_total.toLocaleString('es-MX')} L en total · mis litros: {o.my_liters.toLocaleString('es-MX')} L
               {o.is_organizer ? ' · Organizo' : ''}
             </p>
@@ -95,7 +95,7 @@ export function MyOrdersPage() {
   const past = (orders ?? []).filter((o) => CLOSED.includes(o.status))
 
   return (
-    <div className="mx-auto max-w-2xl space-y-5">
+    <div className="mx-auto w-full min-w-0 max-w-2xl space-y-5">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <h1 className="titulo-xl text-ink">Mis pedidos</h1>
@@ -106,7 +106,7 @@ export function MyOrdersPage() {
         <div className="flex flex-wrap gap-2">
           <Link
             to="/pedir"
-            className="inline-flex items-center gap-1.5 rounded-xl bg-turquesa-600 px-4 py-2.5 text-sm font-bold text-white hover:bg-turquesa-700 active:bg-turquesa-800"
+            className="inline-flex min-h-11 items-center gap-1.5 rounded-xl bg-turquesa-600 px-4 py-2.5 text-sm font-bold text-white hover:bg-turquesa-700 active:bg-turquesa-800"
           >
             <PlusCircle className="h-4 w-4" aria-hidden />
             Pedir pipa
@@ -114,7 +114,7 @@ export function MyOrdersPage() {
           {user?.role === 'solicitante' && (
             <Link
               to="/pedido/nuevo"
-              className="inline-flex items-center gap-1.5 rounded-xl border border-line-strong bg-surface-raised px-4 py-2.5 text-sm font-bold text-ink-muted hover:bg-surface-sunken"
+              className="inline-flex min-h-11 items-center gap-1.5 rounded-xl border border-line-strong bg-surface-raised px-4 py-2.5 text-sm font-bold text-ink-muted hover:bg-surface-sunken"
             >
               <Bot className="h-4 w-4" aria-hidden />
               Con el agente

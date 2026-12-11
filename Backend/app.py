@@ -48,6 +48,7 @@ def register_blueprints(app: Flask) -> None:
     from api.delivery import bp as delivery_bp
     from api.earnings import bp as earnings_bp
     from api.fleet import bp as fleet_bp
+    from api.geocode import bp as geocode_bp
     from api.interview import bp as interview_bp
     from api.me import bp as me_bp
     from api.orders import bp as orders_bp
@@ -61,7 +62,7 @@ def register_blueprints(app: Flask) -> None:
 
     for bp in (me_bp, orders_bp, payments_bp, codi_bp, bank_account_bp, webhooks_bp,
                delivery_bp, fleet_bp, interview_bp, requests_bp, bids_bp, tariff_bp, earnings_bp,
-               weather_bp, reports_bp, admin_bp, provider_agent_bp):
+               weather_bp, geocode_bp, reports_bp, admin_bp, provider_agent_bp):
         app.register_blueprint(bp)
 
 

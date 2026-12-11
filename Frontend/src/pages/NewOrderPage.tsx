@@ -75,7 +75,7 @@ export function NewOrderPage() {
   const step = !loc ? 0 : draftOrder ? 2 : 1
 
   return (
-    <div className="mx-auto max-w-2xl space-y-5">
+    <div className="mx-auto w-full min-w-0 max-w-2xl space-y-5">
       <div>
         <h1 className="titulo-xl text-ink">Pedido con el agente</h1>
         <p className="mt-1 text-sm text-ink-muted">
@@ -117,7 +117,7 @@ export function NewOrderPage() {
                   'Necesito 2,500 litros hoy en Iztapalapa de 4 a 7pm, máximo $1,000 entre las dos casas.',
                 )
               }
-              className="rounded-lg bg-turquesa-100 px-3 py-1.5 text-xs font-semibold text-turquesa-700 hover:bg-turquesa-100"
+              className="min-h-11 rounded-lg bg-turquesa-100 px-3 py-1.5 text-left text-xs font-semibold text-turquesa-700 hover:bg-turquesa-100"
             >
               Ejemplo: 2,500 L · máx $1,000 entre dos
             </button>
@@ -126,7 +126,7 @@ export function NewOrderPage() {
               onClick={() =>
                 void handleSendPrompt('Necesito 5,000 litros hoy en Iztapalapa con presupuesto máximo de $450.')
               }
-              className="rounded-lg bg-ambar-50 px-3 py-1.5 text-xs font-semibold text-pendiente hover:bg-ambar-50"
+              className="min-h-11 rounded-lg bg-ambar-50 px-3 py-1.5 text-left text-xs font-semibold text-pendiente hover:bg-ambar-50"
             >
               Probar presupuesto bajo ($450)
             </button>
@@ -137,7 +137,7 @@ export function NewOrderPage() {
               e.preventDefault()
               void handleSendPrompt(text)
             }}
-            className="flex gap-2"
+            className="flex flex-col gap-2 min-[420px]:flex-row"
           >
             <label htmlFor="nuevo-texto" className="sr-only">
               Describe tu pedido
@@ -153,7 +153,7 @@ export function NewOrderPage() {
             <button
               type="submit"
               disabled={sending || !text.trim()}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-turquesa-600 px-4 py-2.5 text-sm font-bold text-white hover:bg-turquesa-700 active:bg-turquesa-800 disabled:opacity-50"
+              className="inline-flex min-h-11 items-center gap-1.5 rounded-xl bg-turquesa-600 px-4 py-2.5 text-sm font-bold text-white hover:bg-turquesa-700 active:bg-turquesa-800 disabled:opacity-50"
             >
               <Send className="h-4 w-4" aria-hidden />
               {sending ? 'Leyendo...' : 'Enviar'}
@@ -169,11 +169,11 @@ export function NewOrderPage() {
             <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-turquesa-100 text-turquesa-700">
               <Bot className="h-5 w-5" aria-hidden />
             </div>
-            <div className="flex-1">
+            <div className="min-w-0 flex-1">
               <h2 id="nuevo-ficha" className="text-sm font-bold text-ink">
                 3. Esto es lo que entendí de tu mensaje
               </h2>
-              <p className="mt-0.5 text-xs text-ink-subtle">
+              <p className="mt-0.5 break-words text-xs text-ink-subtle">
                 “{draftOrder.raw_text}” — Revisa y corrige cualquier campo antes de confirmar.
               </p>
             </div>
@@ -192,7 +192,7 @@ export function NewOrderPage() {
                   step={500}
                   value={liters}
                   onChange={(e) => setLiters(Number(e.target.value) || 0)}
-                  className="mt-1 w-full rounded-xl border border-line px-3 py-2 text-sm font-bold"
+                  className="min-h-11 mt-1 w-full rounded-xl border border-line px-3 py-2.5 text-sm font-bold"
                 />
               </div>
 
@@ -207,7 +207,7 @@ export function NewOrderPage() {
                   step={50}
                   value={maxBudget}
                   onChange={(e) => setMaxBudget(Number(e.target.value) || 0)}
-                  className="mt-1 w-full rounded-xl border border-line px-3 py-2 text-sm font-bold text-aceptado"
+                  className="min-h-11 mt-1 w-full rounded-xl border border-line px-3 py-2.5 text-sm font-bold text-aceptado"
                 />
               </div>
 
@@ -220,7 +220,7 @@ export function NewOrderPage() {
                   type="text"
                   value={zone}
                   onChange={(e) => setZone(e.target.value)}
-                  className="mt-1 w-full rounded-xl border border-line px-3 py-2 text-sm"
+                  className="min-h-11 mt-1 w-full rounded-xl border border-line px-3 py-2.5 text-sm"
                 />
               </div>
 
@@ -233,7 +233,7 @@ export function NewOrderPage() {
                   type="text"
                   value={schedule}
                   onChange={(e) => setSchedule(e.target.value)}
-                  className="mt-1 w-full rounded-xl border border-line px-3 py-2 text-sm"
+                  className="min-h-11 mt-1 w-full rounded-xl border border-line px-3 py-2.5 text-sm"
                 />
               </div>
             </div>
@@ -241,7 +241,7 @@ export function NewOrderPage() {
             <button
               type="submit"
               disabled={confirming}
-              className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-turquesa-600 py-3 text-sm font-bold text-white hover:bg-turquesa-700 active:bg-turquesa-800 disabled:opacity-50"
+              className="inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-xl bg-turquesa-600 py-3 text-sm font-bold text-white hover:bg-turquesa-700 active:bg-turquesa-800 disabled:opacity-50"
             >
               <CheckCircle2 className="h-4 w-4" aria-hidden />
               {confirming ? 'Confirmando...' : 'Confirmar ficha e ir al pedido'}

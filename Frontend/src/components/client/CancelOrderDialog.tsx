@@ -126,7 +126,7 @@ function CancelBody({
                   maxLength={200}
                   value={reason}
                   onChange={(e) => setReason(e.target.value)}
-                  className="mt-1 w-full rounded-xl border border-line-strong bg-surface-raised px-3 py-2 text-sm"
+                  className="min-h-11 mt-1 w-full rounded-xl border border-line-strong bg-surface-raised px-3 py-2.5 text-sm"
                 />
               </div>
             </>
