@@ -715,6 +715,8 @@ export function PedirPipaPage() {
                   </div>
                 </fieldset>
 
+                <WaterTypeSelector value={waterType} onChange={changeWaterType} />
+
                 <LitersInput
                   id="pedir-litros"
                   label={shared ? '¿Cuántos litros quieres tú?' : 'Litros que necesitas'}
@@ -749,8 +751,6 @@ export function PedirPipaPage() {
                     </p>
                   </>
                 )}
-
-                <WaterTypeSelector value={waterType} onChange={changeWaterType} />
               </>
             )}
 
