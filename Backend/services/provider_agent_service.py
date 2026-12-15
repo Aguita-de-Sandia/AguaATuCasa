@@ -202,7 +202,7 @@ def suggestions_for(intent: str) -> list:
 
 
 # ---------------------------------------------------------------- Gemini
-PROMPT = """Eres el agente de Agua en tu Casa que aconseja a un piparo (dueño de una pipa de agua) en México.
+PROMPT = """Eres el agente de Agua en tu Casa que aconseja a un pipero (dueño de una pipa de agua) en México.
 Reglas estrictas:
 - Responde en español, amable y directo, en MÁXIMO 120 palabras.
 - Usa SOLO cifras que aparezcan en el CONTEXTO. No inventes datos, precios, porcentajes ni fechas.
@@ -217,7 +217,7 @@ CONTEXTO (JSON):
 CONVERSACIÓN RECIENTE:
 {history}
 
-Pregunta del piparo: {message}
+Pregunta del pipero: {message}
 Respuesta:"""
 
 
@@ -232,7 +232,7 @@ def _numbers(text: str) -> set:
 
 def _gemini_reply(message: str, history: list, ctx: dict):
     ctx_json = json.dumps(ctx, ensure_ascii=False, default=str)
-    hist = "\n".join(f"{'Piparo' if h['role'] == 'user' else 'Agente'}: {h['text']}" for h in history) or "(vacía)"
+    hist = "\n".join(f"{'Pipero' if h['role'] == 'user' else 'Agente'}: {h['text']}" for h in history) or "(vacía)"
     try:
         txt = gemini_client.generate(PROMPT.format(ctx=ctx_json, history=hist, message=message)).strip()
     except Exception as exc:

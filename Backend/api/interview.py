@@ -1,7 +1,7 @@
-"""Entrevista del agente al piparo (GET/POST /api/provider/interview).
+"""Entrevista del agente al pipero (GET/POST /api/provider/interview).
 
 El estado vive en providers.interview (JSONB). Al terminar se guarda el precio que pidió el
-piparo tal cual (con interview_done = true) y el agente responde con su consejo (Advice).
+pipero tal cual (con interview_done = true) y el agente responde con su consejo (Advice).
 """
 
 import json

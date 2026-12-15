@@ -5,7 +5,7 @@ const RAW_API_URL = (
 ).replace(/\/$/, '')
 
 // Protección contra un error común al desplegar: poner en VITE_API_URL la URL del
-// propio front (aguaflow-web…) en lugar de la de la API (aguaflow-api…).
+// propio front (el sitio web…) en lugar de la de la API (la API…).
 function resolveApiUrl(raw: string): string {
   if (!raw || typeof window === 'undefined') return raw
   try {

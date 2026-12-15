@@ -5,6 +5,8 @@ Autenticación igual que hoy (JWT de Clerk). Errores con la forma actual `{error
 
 ## 0. Decisiones de negocio (fijas)
 
+> **Actualización (15-dic-2026):** pey respondió que, por ahora, la plataforma no cobra comisión (`COMMISSION_RATE = 0`). La comisión de 6 % + IVA descrita abajo es el diseño original, hoy **inactivo** (ver `../MODELO_NEGOCIO.md`).
+
 - **Hogares no pagan comisión.** El precio que ve el cliente es el final, **IVA incluido**.
 - **Comisión al pipero: 6 % + IVA** sobre el total sin IVA de cada pedido cobrado (status funded/delivered/settled).
   - Primeros **30 días** desde el alta de la pipa: sin comisión (promo).

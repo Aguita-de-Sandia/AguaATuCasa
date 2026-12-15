@@ -296,7 +296,7 @@ export interface ProviderOrderItem {
   scheduled_at?: string | null
 }
 
-// ------------------------------------------------- solicitudes abiertas (piparo)
+// ------------------------------------------------- solicitudes abiertas (pipero)
 
 export interface OpenRequest {
   id: number

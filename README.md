@@ -2,6 +2,8 @@
 
 # Agua en tu Casa
 
+[![CI](https://github.com/Aguita-de-Sandia/AguaATuCasa/actions/workflows/ci.yml/badge.svg)](https://github.com/Aguita-de-Sandia/AguaATuCasa/actions/workflows/ci.yml)
+
 **Marketplace de pipas de agua en la CDMX: pide una pipa, compártela con tus vecinos y paga solo tu parte con CoDi.**
 
 <img src="Frontend/src/assets/pey-codi.svg" alt="Pagos con pey | CoDi" width="220" />
@@ -129,6 +131,8 @@ pnpm build
 |---|---|
 | **José Manuel Cisneros** | Backend |
 | **Ernesto Bautista Romero** | Frontend |
+
+Los commits aparecen con el usuario de GitHub Lstrappare, que es la cuenta de José Manuel Cisneros; el equipo (José Manuel Cisneros y Ernesto Bautista Romero) subió los cambios desde esa cuenta.
 
 ## Más documentos
 

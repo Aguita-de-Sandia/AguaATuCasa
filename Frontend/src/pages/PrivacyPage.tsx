@@ -99,7 +99,16 @@ export function PrivacyPage() {
             </li>
             <li>Neon: base de datos.</li>
             <li>Render y AWS Amplify: hospedaje.</li>
-            <li>OpenStreetMap, Photon y Nominatim: mapas y búsqueda de direcciones.</li>
+            <li>
+              OpenStreetMap: mosaicos del mapa. Nominatim y Photon (OpenStreetMap y komoot): conversión de un punto del
+              mapa a dirección y búsqueda de direcciones mientras escribes. Reciben el texto que escribes o las
+              coordenadas del punto, junto con la dirección IP desde la que se consulta, sin tu nombre ni otros datos
+              personales.
+            </li>
+            <li>
+              Open-Meteo: pronóstico del clima. Recibe las coordenadas aproximadas del punto de entrega para obtener el
+              clima; no recibe datos personales.
+            </li>
             <li>
               Google Gemini: asistente y agente. Recibe el contexto del pedido o de la tarifa, no tu contraseña ni tu
               CLABE completa.

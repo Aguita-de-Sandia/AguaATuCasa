@@ -19,7 +19,7 @@ from services.bank_account_service import clabe_is_valid
 from standardwebhooks.webhooks import Webhook
 from test_flow import ARIANA, BETO, LUPITA, _accepted, _negotiated
 
-TEST_CLABE = "012180015826225713"  # CLABE de pruebas de pey (checksum válido)
+TEST_CLABE = "012180000000000015"  # CLABE sintética (ficticia), dígito verificador válido
 
 
 # ---------------------------------------------------------------- utilidades
@@ -353,9 +353,9 @@ def test_get_charge_survives_pey_failure(client, pey, monkeypatch):
 # ---------------------------------------------------------------- cuenta bancaria
 def test_clabe_check_digit():
     assert clabe_is_valid(TEST_CLABE)
-    assert not clabe_is_valid("012180015826225714")      # dígito verificador malo
+    assert not clabe_is_valid("012180000000000016")      # dígito verificador malo
     assert not clabe_is_valid("12345")
-    assert not clabe_is_valid("01218001582622571x")
+    assert not clabe_is_valid("01218000000000001x")
     assert not clabe_is_valid(None)
 
 
@@ -365,7 +365,7 @@ def test_bank_account_validation_errors(client, pey):
                                                          "entity": "X", "taxId": "ABC"}, headers=BETO)
     assert r.status_code == 400
     assert set(r.get_json()["fields"]) == {"alias", "name", "clabe", "entity", "taxId"}
-    r = client.post("/api/provider/bank-account", json={"alias": "a", "name": "n", "clabe": "012180015826225714",
+    r = client.post("/api/provider/bank-account", json={"alias": "a", "name": "n", "clabe": "012180000000000016",
                                                          "entity": "PERSON"}, headers=BETO)
     assert r.status_code == 400 and set(r.get_json()["fields"]) == {"clabe"}
     r = client.post("/api/provider/bank-account", json={"alias": "a" * 256, "name": "n", "clabe": TEST_CLABE,
@@ -385,7 +385,7 @@ def test_bank_account_register_and_refresh(client, pey, db_url):
     assert pey.registered == [{"alias": "Cuenta Beto", "name": "Roberto Pérez López", "clabe": TEST_CLABE,
                                "entity": "PERSON", "taxId": "PELR800101AB1"}]
     assert r.get_json()["bank_account"] == {
-        "id": "01BANKACCOUNTULID", "codi_status": "PENDING", "clabe_last4": "5713",
+        "id": "01BANKACCOUNTULID", "codi_status": "PENDING", "clabe_last4": "0015",
         "alias": "Cuenta Beto", "name": "Roberto Pérez López", "entity": "PERSON", "error_message": None}
     with _db(db_url) as conn:                           # la CLABE completa no se guarda
         row = conn.execute("SELECT * FROM providers WHERE clerk_user_id = 'demo_beto'").fetchone()

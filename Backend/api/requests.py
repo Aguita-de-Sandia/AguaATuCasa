@@ -1,4 +1,4 @@
-"""Solicitudes abiertas cerca de la pipa (lado del piparo).
+"""Solicitudes abiertas cerca de la pipa (lado del pipero).
 
 Un pedido queda "abierto" cuando ninguna pipa lo ha tomado: el agente no encontró
 oferta dentro del presupuesto (no_offer) o quedó en borrador con todos sus datos.

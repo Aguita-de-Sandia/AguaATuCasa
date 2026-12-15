@@ -120,7 +120,7 @@ CREATE INDEX IF NOT EXISTS idx_neglog_order ON negotiation_log (order_id);
 -- ---------------------------------------------------------------------
 -- Pipas en el mapa (contrato: API_PIPAS.md). Todo idempotente: se puede
 -- re-aplicar sobre una base con datos.
--- providers: datos del piparo, ruta simulada (route = lista cerrada de
+-- providers: datos del pipero, ruta simulada (route = lista cerrada de
 -- [lat,lng]; posición = f((t/period_s)+phase)), calificación y entrevista.
 -- ---------------------------------------------------------------------
 ALTER TABLE providers ADD COLUMN IF NOT EXISTS driver_name     TEXT;
@@ -164,7 +164,7 @@ CREATE TABLE IF NOT EXISTS ratings (
 CREATE INDEX IF NOT EXISTS idx_ratings_provider ON ratings (provider_id);
 
 -- ---------------------------------------------------------------------
--- Pagos CoDi con pey (docs: codi-pey-api.md). Idempotente.
+-- Pagos CoDi con pey (docs: https://docs.pey.mx). Idempotente.
 -- ---------------------------------------------------------------------
 -- order_members.payment_mode: 'tangem' desapareció; 'codi' lo reemplaza.
 UPDATE order_members SET payment_mode = 'simulated' WHERE payment_mode = 'tangem';
@@ -309,8 +309,8 @@ UPDATE households SET provider_at = role_locked_at
 
 -- ---------------------------------------------------------------------
 -- API v5 (API_V5.md): sin sanción antes del pago y liquidación semanal pagable. Idempotente.
--- settlements: corte semanal (lun-dom, hora de CDMX) de la pipa con la plataforma: comisión 6 % + IVA
--- y amonestaciones. status: pendiente | reportada (la pipa dice que pagó) | pagada (soporte lo verificó)
+-- settlements: corte semanal (lun-dom, hora de CDMX) de la pipa con la plataforma: amonestaciones
+-- (la comisión está en $0 por ahora; las columnas quedan por compatibilidad). status: pendiente | reportada (la pipa dice que pagó) | pagada (soporte lo verificó)
 -- | condonada. Con una 'pendiente' vencida (due_at) la pipa queda suspendida por adeudo.
 -- ---------------------------------------------------------------------
 CREATE TABLE IF NOT EXISTS settlements (

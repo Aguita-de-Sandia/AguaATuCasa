@@ -42,7 +42,7 @@ export function getHomePathForSide(side: Side): string {
   return side === 'proveedor' ? '/proveedor' : '/pedir'
 }
 
-const INTENT_KEY = 'aguaflow_intent'
+const INTENT_KEY = 'aguaencasa_intent'
 
 /** Intención elegida en el login (antes de Clerk); el onboarding la preselecciona. */
 export function getIntent(): Side | null {
@@ -62,7 +62,7 @@ export function setIntent(side: Side): void {
   }
 }
 
-const NEXT_KEY = 'aguaflow_next'
+const NEXT_KEY = 'aguaencasa_next'
 
 /** Rutas que no sirven como destino: "/" solo redirige y volver a ella deja la pantalla en blanco. */
 function isUsefulNext(path: string | null): path is string {

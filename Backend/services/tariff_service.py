@@ -262,7 +262,7 @@ def _rephrase(summary: str) -> str:
         return summary
     try:
         txt = gemini_client.generate(
-            "Redacta en español, en 1 a 3 frases cortas y amables, para un piparo, este resumen de "
+            "Redacta en español, en 1 a 3 frases cortas y amables, para un pipero, este resumen de "
             "su tarifa. No cambies, quites ni inventes ninguna cifra. Si el precio está por encima de la "
             "mediana di que es más caro que la mediana (nunca «competitivo» ni «muy competitivo»); "
             "solo si está por debajo puedes llamarlo competitivo.\nResumen: " + summary

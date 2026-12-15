@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { useApi } from '../api'
 import { chatWithAgent, type AgentTurn } from '../api/provider'
 
-const KEY = 'aguaflow_provider_agent_chat'
+const KEY = 'aguaencasa_provider_agent_chat'
 
 export const DEFAULT_SUGGESTIONS = [
   '¿Mi precio está bien?',

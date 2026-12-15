@@ -71,3 +71,7 @@ Thumbs.db
 
 # --- Ajustes locales del editor/agente ---
 .claude/
+
+# --- Documentos de terceros / archivos locales sin uso (se conservan en disco, no se versionan) ---
+codi-pey-api.md
+pey_codi_light.svg

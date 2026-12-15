@@ -1,6 +1,6 @@
 # Agua en tu Casa - imagen de producción de la API Flask.
 # Contexto de build = esta carpeta (Backend/):  docker build -t agua-en-tu-casa-api .
-# En Render se usa con rootDir=Backend (ver render.yaml).
+# En Render se usa con Root Directory = Backend (ver DEPLOY.md, sección d).
 FROM python:3.12-slim
 
 WORKDIR /app

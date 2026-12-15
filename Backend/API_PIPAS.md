@@ -1,7 +1,7 @@
 # Pipas en el mapa (tipo DiDi): contrato de la API
 
 Contrato que comparten backend y frontend para: flota en el mapa, cotizaciones,
-pedido directo con cita, rastreo, calificación y la entrevista del agente al piparo.
+pedido directo con cita, rastreo, calificación y la entrevista del agente al pipero.
 Todo se suma al flujo actual de pedidos (no lo reemplaza): un pedido directo nace
 en `offered` con la oferta de la pipa elegida y sigue con aceptar → pagar → entregar.
 
@@ -97,7 +97,7 @@ el rastreo o se paga, si el pedido ya está `funded` y la cita está a ≤ 15 mi
 `settled`, una vez por hogar (409 si repite). Recalcula `rating` / `rating_count` / `tier`.
 `serialize_order` agrega `my_rating` (null o número) y `can_rate` (bool).
 
-### Entrevista del agente al piparo
+### Entrevista del agente al pipero
 `GET /api/provider/interview` → estado. `POST /api/provider/interview` con `{ "message": "..." }`
 (el primer POST puede ir vacío para obtener la primera pregunta).
 
@@ -120,7 +120,7 @@ Al completar: `status: "done"` y `pricing` con lo que **decide el agente**:
 { "price_per_1000": 210.0, "price_per_km": 11.0, "fixed_fee": 90.0, "min_total": 600.0,
   "explanation": "Pides $0.22/L; la mediana de tu zona es $0.21/L. Te dejo en $210 por mil..." }
 ```
-El agente toma lo que pide el piparo y lo ajusta al mercado (mediana de las pipas
+El agente toma lo que pide el pipero y lo ajusta al mercado (mediana de las pipas
 activas de la zona, ±15 %) y a su nivel; usa Gemini para entender respuestas libres
 ("como 200 pesos la de mil", "de lunes a sábado de 7 a 7") con respaldo por reglas.
 Al terminar se guarda en `providers` y `interview_done = true`.

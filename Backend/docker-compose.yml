@@ -9,28 +9,28 @@
 services:
   db:
     image: postgres:16
-    container_name: aguaflow-bd
+    container_name: aguaencasa-bd
     environment:
-      POSTGRES_DB: aguaflow
-      POSTGRES_USER: aguaflow
-      POSTGRES_PASSWORD: aguaflow
+      POSTGRES_DB: aguaencasa
+      POSTGRES_USER: aguaencasa
+      POSTGRES_PASSWORD: aguaencasa
     ports:
       # 5434 en el host para no chocar con otro Postgres local (5432/5433).
       - "127.0.0.1:5434:5432"
     volumes:
-      - aguaflow-pgdata:/var/lib/postgresql/data
+      - aguaencasa-pgdata:/var/lib/postgresql/data
       - ./database/schema.sql:/docker-entrypoint-initdb.d/01-schema.sql:ro
       - ./database/seed.sql:/docker-entrypoint-initdb.d/02-seed.sql:ro
       - ./database/seed_demo.sql:/docker-entrypoint-initdb.d/03-seed_demo.sql:ro
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U aguaflow -d aguaflow"]
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U aguaencasa -d aguaencasa"]
       interval: 5s
       timeout: 5s
       retries: 10
 
   api:
     build: .
-    container_name: aguaflow-api
+    container_name: aguaencasa-api
     depends_on:
       db:
         condition: service_healthy
@@ -42,9 +42,9 @@ services:
       - path: .env
         required: false
     environment:
-      DATABASE_URL: postgresql://aguaflow:aguaflow@db:5432/aguaflow
+      DATABASE_URL: postgresql://aguaencasa:aguaencasa@db:5432/aguaencasa
       ALLOW_DEV_AUTH: "1"
       FRONTEND_URL: http://localhost:5173
 
 volumes:
-  aguaflow-pgdata:
+  aguaencasa-pgdata:

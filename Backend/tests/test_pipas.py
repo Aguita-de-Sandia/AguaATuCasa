@@ -300,7 +300,7 @@ def test_interview_flow_without_gemini(client, clock):
     s = say("Mi pipa es de 6 mil litros y trabajo en Iztapalapa")
     assert s["status"] == "done" and s["next_key"] is None
     pr = s["pricing"]
-    # el precio que pidió el piparo se guarda tal cual (ya no se recorta al mercado)
+    # el precio que pidió el pipero se guarda tal cual (ya no se recorta al mercado)
     assert pr["price_per_1000"] == 200
     assert pr["price_per_km"] == 12 and pr["fixed_fee"] > 0 and pr["min_total"] >= 300
     assert "$" in pr["explanation"]

@@ -237,7 +237,7 @@ def negotiate(providers, liters, max_budget):
 
 
 # =====================================================================
-# Entrevista al piparo: preguntas, extracción (Gemini + reglas) y precios
+# Entrevista al pipero: preguntas, extracción (Gemini + reglas) y precios
 # =====================================================================
 import math  # noqa: E402
 import statistics  # noqa: E402
@@ -421,8 +421,8 @@ def _normalize_found(d: dict) -> dict:
     return out
 
 
-_INTERVIEW_PROMPT = """Eres el asistente de Agua en tu Casa que entrevista a un piparo (dueño de una pipa de agua en la CDMX).
-Extrae SOLO lo que el piparo dijo explícitamente en su mensaje y responde un JSON con estas claves
+_INTERVIEW_PROMPT = """Eres el asistente de Agua en tu Casa que entrevista a un pipero (dueño de una pipa de agua en la CDMX).
+Extrae SOLO lo que el pipero dijo explícitamente en su mensaje y responde un JSON con estas claves
 (usa null si no lo dijo; no inventes):
 "price_per_liter": número, pesos por LITRO (si dice "200 pesos la de mil" o "200 por cada mil litros" => 0.20),
 "price_per_km": número, pesos por kilómetro,
@@ -432,7 +432,7 @@ Extrae SOLO lo que el piparo dijo explícitamente en su mensaje y responde un JS
 "capacity_l": entero, litros de la pipa,
 "zone": alcaldía o colonia donde trabaja.
 La pregunta que se le hizo fue sobre: {expected}.
-Mensaje del piparo: """
+Mensaje del pipero: """
 
 
 def _gemini_extract(text: str, expected: str | None) -> dict:
@@ -491,7 +491,7 @@ def _ack(found: dict) -> str:
 
 
 def decide_pricing(answers: dict, market: dict | None = None) -> dict:
-    """Tarifa que pidió el piparo, tal cual (sin recortarla al mercado). Solo deriva el cargo
+    """Tarifa que pidió el pipero, tal cual (sin recortarla al mercado). Solo deriva el cargo
     fijo y el mínimo por viaje, que la entrevista no pregunta. El consejo sobre el mercado
     lo da tariff_service.advise(); `market` se acepta por compatibilidad y no se usa."""
     asked = money(Decimal(str(answers["price_per_liter"])) * 1000)
@@ -506,7 +506,7 @@ def decide_pricing(answers: dict, market: dict | None = None) -> dict:
 
 
 def interview_turn(state: dict | None, message: str | None, market_fn=None, advice_fn=None) -> dict:
-    """Avanza la entrevista un turno. Al terminar guarda el precio que pidió el piparo; si hay
+    """Avanza la entrevista un turno. Al terminar guarda el precio que pidió el pipero; si hay
     `advice_fn(pricing, answers) -> Advice`, el mensaje final es su resumen y sus recomendaciones.
 
     state: {"status", "answers", "messages", "pricing"}. Devuelve el estado nuevo."""

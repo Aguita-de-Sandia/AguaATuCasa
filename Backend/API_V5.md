@@ -9,7 +9,7 @@ El viaje solo se confirma con el pedido **pagado completo** (`funded`). Si hay c
 
 ## 2. Liquidación semanal (`settlements`)
 
-Cada semana (lunes a domingo, `America/Mexico_City`) la pipa debe a la plataforma la comisión (6 % + IVA, con los 30 días de promo y el tope de $1,500 al mes de `tax_service`) más sus amonestaciones. **No se crea ningún cobro pey/CoDi ni se llama a ninguna API externa**: la pipa paga por SPEI/CoDi a la plataforma y lo reporta.
+Cada semana (lunes a domingo, `America/Mexico_City`) la pipa debe a la plataforma sus amonestaciones (la comisión de 6 % + IVA del diseño original está en $0 por ahora, respuesta de pey del 15-dic-2026). **No se crea ningún cobro pey/CoDi ni se llama a ninguna API externa**: la pipa paga por SPEI/CoDi a la plataforma y lo reporta.
 
 - Cierre perezoso: `GET /api/provider/earnings`, `GET /api/provider/settlements`, `GET /api/me` (lado pipero) y las cotizaciones (`build_quotes`) crean las filas de las semanas terminadas que aún no existen, solo con `total > 0`. `providers.settlements_closed_until` evita recalcular. Cada amonestación pendiente de la pipa se liga a su semana (`cancellations.settlement_id`).
 - Plazo: `due_at` = fin de la semana + 7 días (domingo 23:59:59 CDMX). Si la semana se cierra tarde (nadie abrió la app), `due_at` es al menos 3 días después del cierre.
