@@ -30,3 +30,12 @@ Si alguno de estos puntos fuera un giro regulado, les agradeceríamos que nos lo
 Gracias,
 Equipo "Agua en tu Casa"
 José Manuel Cisneros · Ernesto Bautista Romero
+
+---
+
+## Respuestas de pey (recibidas el 15-dic-2026)
+
+1. **Custodia del pago:** correcto, el flujo no equivale a una cuenta concentradora, siempre que se diga claramente que cada pipa tendrá su propia cuenta de pey y que la cuenta única de ahora es solo para fines demostrativos. → Lo indicamos en el aviso de demo, el contrato, la tarjeta de pago y la cuenta del pipero.
+2. **Compra conjunta entre vecinos:** cumple.
+3. **Comisión y amonestaciones:** por ahora, sin comisiones. → La comisión de la plataforma quedó en 0; las amonestaciones por cancelar se mantienen.
+4. **Reembolsos que hace la pipa:** no hay problema.

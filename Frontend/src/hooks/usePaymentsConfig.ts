@@ -2,6 +2,10 @@ import { useEffect, useState } from 'react'
 import { getPaymentsConfig, useApi } from '../api'
 import type { PaymentsConfig } from '../types'
 
+/** Mismo texto que el backend (core/config.py demo_message) por si la configuración aún no carga. */
+export const DEMO_FALLBACK_MESSAGE =
+  'En producción, cada pipa tiene su propia cuenta de pey y el pago de cada hogar llega directo a ella. Por ahora, solo con fines demostrativos, los cobros llegan a una única cuenta demo de pey (titular: Ramón).'
+
 let cached: PaymentsConfig | null = null
 
 /** Configuración de pagos (modo demo, tope de cobro, a quién llega). Se pide una vez por sesión. */

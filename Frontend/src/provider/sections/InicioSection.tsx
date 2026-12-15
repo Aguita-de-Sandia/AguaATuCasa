@@ -142,7 +142,7 @@ export function InicioSection({ justOnboarded = false }: { justOnboarded?: boole
           <p className="mt-1 text-sm text-ink-muted">
             Tu alta está completa y tu pipa ya aparece a los clientes. Revisa las{' '}
             <Link to="/proveedor/solicitudes" className="font-bold text-turquesa-700 underline">solicitudes abiertas</Link> y haz tu
-            primera oferta; tus primeros 30 días no pagas comisión.
+            primera oferta; la plataforma no cobra comisión por ahora.
           </p>
         </section>
       )}
@@ -193,7 +193,7 @@ export function InicioSection({ justOnboarded = false }: { justOnboarded?: boole
                   suspended || overdue
                     ? 'Vencida: págala para volver a recibir solicitudes'
                     : penaltyCount > 0
-                      ? `${penaltyCount} por pagar (comisión y amonestaciones)`
+                      ? `${penaltyCount} por pagar (amonestaciones)`
                       : 'Sin pendientes'
                 }
                 value={mxn(penalty)}
@@ -212,7 +212,7 @@ export function InicioSection({ justOnboarded = false }: { justOnboarded?: boole
                 label="Ganancias netas"
                 tone="text-aceptado"
                 value={earnings.data ? mxn(earnings.data.net_estimate) : earnings.loading ? '...' : '--'}
-                note={earnings.error && !earnings.data ? 'No se pudo cargar' : 'estimado, ya con comisión e impuestos'}
+                note={earnings.error && !earnings.data ? 'No se pudo cargar' : 'estimado, ya con impuestos (sin comisión por ahora)'}
               />
               <Stat
                 icon={PackageCheck}

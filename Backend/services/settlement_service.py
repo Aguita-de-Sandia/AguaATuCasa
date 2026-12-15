@@ -1,7 +1,7 @@
 """Liquidación semanal de la pipa con la plataforma (API_V5.md).
 
-Cada semana (lunes a domingo, hora de CDMX) la pipa debe a la plataforma la comisión (6 % + IVA, con
-los 30 días de promo y el tope mensual de tax_service) más sus amonestaciones. La semana se cierra
+Cada semana (lunes a domingo, hora de CDMX) la pipa debe a la plataforma sus amonestaciones (la
+plataforma no cobra comisión por ahora). Si la semana no tiene amonestaciones no se crea liquidación. La semana se cierra
 "perezosamente": al consultar ganancias o liquidaciones, o al cotizar, se crean las filas de las
 semanas ya terminadas que aún no existen (solo las de total > 0).
 
@@ -97,9 +97,7 @@ def close_weeks(conn, provider_id: int, now_ts: float) -> int:
 
 
 def _close_week(conn, prov, ws: datetime, we: datetime, now_ts: float) -> int:
-    e = tax_service.earnings(conn, prov, "week", we.timestamp() - 1, upper=we.timestamp())
-    commission = money(Decimal(str(e["commission"])))
-    iva = money(Decimal(str(e["commission_iva"])))
+    commission = iva = Decimal("0.00")   # sin comisión por ahora: solo amonestaciones
     pens = conn.execute(
         """SELECT id, penalty FROM cancellations
             WHERE by_party = 'provider' AND provider_id = %s AND penalty > 0

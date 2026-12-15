@@ -17,7 +17,7 @@ def test_config_endpoint_public(client, monkeypatch):
     assert r.status_code == 200
     assert r.get_json() == {
         "demo": True, "cap": 0.01, "receiver_label": "Cuenta demo de pey (titular: Ramón)",
-        "message": "Cobro real de $0.01 por CoDi. Llega a la cuenta demo de pey (titular: Ramón), no a la pipa."}
+        "message": "En producción, cada pipa tiene su propia cuenta de pey y el pago de cada hogar llega directo a ella. Por ahora, solo con fines demostrativos, los cobros de $0.01 llegan a una única cuenta demo de pey (titular: Ramón)."}
     for off in ("", "0"):
         monkeypatch.setenv("DEMO_CHARGE_CAP", off)
         assert client.get("/api/config/payments").get_json() == {"demo": False, "cap": None, "receiver_label": None,
@@ -33,7 +33,7 @@ def test_qr_charge_is_capped_and_json_shows_both(client, pey, cap):
     assert c["amount"] == 475 and c["charged_amount"] == 0.01
     assert c["demo"] == {
         "cap": 0.01, "receiver": "Cuenta demo de pey (titular: Ramón)",
-        "message": "Cobro real de $0.01 por CoDi. Llega a la cuenta demo de pey (titular: Ramón), no a la pipa."}
+        "message": "En producción, cada pipa tiene su propia cuenta de pey y el pago de cada hogar llega directo a ella. Por ahora, solo con fines demostrativos, los cobros de $0.01 llegan a una única cuenta demo de pey (titular: Ramón)."}
 
 
 def test_no_cap_sends_full_share(client, pey, monkeypatch):

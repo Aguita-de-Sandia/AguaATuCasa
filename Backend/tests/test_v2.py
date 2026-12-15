@@ -201,14 +201,10 @@ def test_isr_brackets(income, rate):
     assert tax_service.isr_rate(income) == Decimal(rate)
 
 
-def test_commission_promo_and_cap():
-    assert tax_service.commission_for(1000, in_promo=True) == (Decimal("0.00"), False)
-    assert tax_service.commission_for(1000, in_promo=False) == (Decimal("60.00"), False)
-    # tope mensual de $1,500 sin IVA
-    assert tax_service.commission_for(40000, in_promo=False) == (Decimal("1500.00"), True)
-    assert tax_service.commission_for(1000, in_promo=False, accrued_month=Decimal("1480")) == (Decimal("20.00"), True)
-    assert tax_service.commission_for(1000, in_promo=False, accrued_month=Decimal("1500")) == (Decimal("0.00"), True)
-    assert tax_service.promo_until(datetime(2026, 1, 1)) == datetime(2026, 1, 31)
+def test_platform_commission_is_zero():
+    assert tax_service.COMMISSION_RATE == 0
+    eco = tax_service.order_economics(1150, 1000, isr=Decimal("0.01"))
+    assert eco["commission"] == 0 and eco["commission_iva"] == 0
 
 
 def _paid_order(pid, total, paid_ts, liters=2500, status="delivered", code=None):
@@ -226,7 +222,7 @@ def _beto_row():
     return _sql("SELECT id FROM providers WHERE clerk_user_id = 'demo_beto'")[0][0]
 
 
-def test_earnings_commission_after_promo(client, clock):
+def test_earnings_have_no_commission(client, clock):
     pid = _beto_row()
     _sql("UPDATE providers SET created_at = to_timestamp(%s) WHERE id = %s", (T0 - 60 * DAY, pid))
     _paid_order(pid, 1000, T0 - 3600)
@@ -235,29 +231,22 @@ def test_earnings_commission_after_promo(client, clock):
     e = r.get_json()
     assert e["period"] == "week" and e["orders"] == 1 and e["gross"] == 1000
     assert (e["iva"], e["subtotal"]) == (68.97, 931.03)
-    assert e["commission_rate"] == 0.06 and e["commission"] == 55.86 and e["commission_iva"] == 8.94
-    assert e["promo_active"] is False and e["promo_until"] is None and e["commission_capped"] is False
+    assert e["commission_rate"] == 0 and e["commission"] == 0 and e["commission_iva"] == 0
+    assert "promo_active" not in e and "commission_capped" not in e
     assert e["isr_rate"] == 0.01 and e["isr_estimate"] == 9.31
-    assert e["net_estimate"] == pytest.approx(931.03 - 55.86 - 8.94 - 9.31, abs=0.005)
+    assert e["net_estimate"] == pytest.approx(931.03 - 9.31, abs=0.005)
     assert "contador" in e["note"]
     assert client.get("/api/provider/earnings?period=month", headers=BETO).get_json()["period"] == "month"
     assert client.get("/api/provider/earnings?period=year", headers=BETO).status_code == 400
     assert client.get("/api/provider/earnings", headers=LUPITA).status_code == 403
 
 
-def test_earnings_promo_active_and_cap(client, clock):
+def test_earnings_big_order_has_no_cap_and_isr_bracket_rises(client, clock):
     pid = _beto_row()
-    _sql("UPDATE providers SET created_at = to_timestamp(%s) WHERE id = %s", (T0 - 10 * DAY, pid))
     _paid_order(pid, 1000, T0 - 3600)
-    e = client.get("/api/provider/earnings", headers=BETO).get_json()
-    assert e["promo_active"] is True and e["promo_until"] and e["commission"] == 0 and e["commission_iva"] == 0
-    assert e["net_estimate"] == pytest.approx(931.03 - 9.31, abs=0.005)
-    # pedido grande (sin promo): la comisión topa en $1,500 y el ISR sube de tramo
-    _sql("UPDATE providers SET created_at = to_timestamp(%s) WHERE id = %s", (T0 - 90 * DAY, pid))
     _paid_order(pid, 40000, T0 - 1800, code="BIG1")
     e = client.get("/api/provider/earnings?period=month", headers=BETO).get_json()
-    assert e["orders"] == 2 and e["commission_capped"] is True
-    assert e["commission"] == 1500 and e["commission_iva"] == pytest.approx(e["commission"] * 0.16, abs=0.01)
+    assert e["orders"] == 2 and e["commission"] == 0 and e["commission_iva"] == 0
     assert e["isr_rate"] == 0.011   # ingreso mensual sin IVA entre 25,000 y 50,000
 
 
@@ -283,6 +272,8 @@ def test_tariff_get_put_advice(client, clock):
     assert adv["example"]["liters"] == 10000 and adv["example"]["distance_km"] == 5
     assert {"total", "iva", "isr_estimate", "commission", "commission_iva", "net"} <= set(adv["example"])
     assert adv["items"] and all(i["level"] in ("ok", "info", "warn") for i in adv["items"])
+    assert any("no cobra comisión por ahora" in i["text"] for i in adv["items"])
+    assert not any("6 %" in i["text"] for i in adv["items"])
     assert adv["summary"]
     assert client.get("/api/provider/tariff", headers=LUPITA).status_code == 403
 

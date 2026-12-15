@@ -185,7 +185,7 @@ export function TariffEditor() {
                 ['Total al cliente', advice.example.total],
                 ['IVA incluido', advice.example.iva],
                 ['ISR estimado', advice.example.isr_estimate],
-                ['Comisión', advice.example.commission + advice.example.commission_iva],
+                ['Comisión de la plataforma', 0],
               ].map(([l, v]) => (
                 <div key={l as string}>
                   <dt className="text-ink-subtle">{l}</dt>

@@ -1,6 +1,6 @@
 import { Landmark } from 'lucide-react'
 import { useEffect, useState, type FormEvent } from 'react'
-import { usePaymentsConfig } from '../hooks/usePaymentsConfig'
+import { DEMO_FALLBACK_MESSAGE, usePaymentsConfig } from '../hooks/usePaymentsConfig'
 import { useBankAccount } from '../hooks/useBankAccount'
 import { normalizeClabe, validateClabe } from '../lib/clabe'
 import type { BankAccount, CodiBankStatus } from '../types'
@@ -78,12 +78,14 @@ export function ProviderBankCard({ onBankChange }: { onBankChange?: (bank: BankA
         </h2>
         {info && <StatusBadge tone={info.tone}>{info.label}</StatusBadge>}
       </div>
-      <p className="mt-1 text-xs text-ink-muted">
-        Así funciona en producción: cada pipa cobra en su propia cuenta CLABE y el pago de tus clientes llega directo a ti.
-      </p>
+      {!demo?.demo && (
+        <p className="mt-1 text-xs text-ink-muted">
+          Cada pipa tiene su propia cuenta de pey (la CLABE que registras aquí) y el pago de cada hogar llega directo a ella.
+        </p>
+      )}
       {demo?.demo && (
         <p role="note" className="mt-2 rounded-xl border border-ambar-500/50 bg-ambar-50 p-2.5 text-xs text-ink">
-          <strong>En esta demo:</strong> {demo.message ?? 'los cobros llegan a la cuenta demo de pey (titular: Ramón).'} Tu cuenta
+          <strong>En esta demo:</strong> {demo.message ?? DEMO_FALLBACK_MESSAGE} Tu cuenta
           no recibe los cobros de demostración.
         </p>
       )}

@@ -62,8 +62,8 @@ export const RULES: { title: string; items: string[] }[] = [
   {
     title: 'Liquidación semanal',
     items: [
-      'Cada semana (lunes a domingo) pagas a la plataforma 6 % de comisión + IVA y tus amonestaciones.',
-      'Tus primeros 30 días no pagas comisión. La comisión tiene un tope de $1,500 al mes.',
+      'La plataforma no cobra comisión por ahora.',
+      'Cada semana (lunes a domingo) solo pagas a la plataforma tus amonestaciones, si las hay.',
       'Si una liquidación vence sin pagarse, tu pipa se suspende hasta ponerte al corriente.',
     ],
   },

@@ -94,9 +94,6 @@ export interface Earnings {
   commission_rate: number
   commission: number
   commission_iva: number
-  commission_capped: boolean
-  promo_active: boolean
-  promo_until: string | null
   isr_rate: number
   isr_estimate: number
   net_estimate: number

@@ -322,8 +322,7 @@ def _demo_clause() -> str:
     cap = config.demo_charge_cap()
     if cap is None:
         return ""
-    return (f" Durante la demostración, el cobro de ${cap:.2f} MXN de cada hogar llega a la "
-            f"{config.DEMO_RECEIVER} y no a la CLABE de la pipa.")
+    return " " + config.demo_message(cap)
 
 
 def terms(conn, order) -> list:
@@ -343,7 +342,7 @@ def terms(conn, order) -> list:
         f"Precio fijo: el total del pedido es {price} MXN por {liters:,} litros. Una vez firmado "
         "el contrato, el precio, los litros, la pipa y el reparto entre hogares ya no cambian.",
         "Cada hogar paga únicamente su parte del total, según los litros que pidió.",
-        f"Forma de pago: por CoDi, directo a la cuenta (CLABE) de {pipa}. El dinero nunca pasa por la "
+        f"Forma de pago: por CoDi, directo a la cuenta de pey de {pipa}. El dinero nunca pasa por la "
         "plataforma: no lo recibe ni lo guarda." + _demo_clause(),
         "Antes de que el pedido esté pagado completo el viaje no está confirmado: si cancela cualquiera de "
         "las partes con el contrato firmado, es sin costo y sin sanción para nadie (la pipa no recibe "

@@ -6,15 +6,11 @@ export function EarningsCard() {
   const [period, setPeriod] = useState<EarningsPeriod>('week')
   const { data, error, loading } = useProviderEarnings(period)
 
-  const rows: [string, string, string?][] = data
+  const rows: [string, string][] = data
     ? [
         ['Cobrado (bruto)', mxn(data.gross)],
         ['IVA incluido', mxn(data.iva)],
-        [
-          `Comisión ${Math.round(data.commission_rate * 100)} % + IVA`,
-          data.promo_active ? 'Gratis' : `-${mxn(data.commission + data.commission_iva)}`,
-          data.promo_active ? 'promo' : undefined,
-        ],
+        ['Comisión de la plataforma', '$0 (sin comisión por ahora)'],
         [`ISR RESICO (${(data.isr_rate * 100).toFixed(1)} %, estimado)`, `-${mxn(data.isr_estimate)}`],
         ...(data.penalties !== undefined
           ? ([['Amonestaciones (liquidación semanal)', `-${mxn(data.penalties)}`]] as [string, string][])
@@ -59,15 +55,10 @@ export function EarningsCard() {
             {fechaCorta(data.from)} a {fechaCorta(data.to)} · {data.orders} pedido(s) cobrado(s)
           </p>
           <dl className="space-y-1.5 text-sm">
-            {rows.map(([label, value, badge]) => (
+            {rows.map(([label, value]) => (
               <div key={label} className="flex items-center justify-between gap-2">
                 <dt className="text-ink-muted">{label}</dt>
                 <dd className="font-bold text-ink">
-                  {badge && (
-                    <span className="mr-1.5 rounded-full bg-aceptado/10 px-2 py-0.5 text-[11px] text-aceptado">
-                      {data.promo_until ? `hasta ${fechaCorta(data.promo_until)}` : 'promo'}
-                    </span>
-                  )}
                   {value}
                 </dd>
               </div>
@@ -77,17 +68,12 @@ export function EarningsCard() {
               <dd className="cifra-md text-aceptado">{mxn(data.net_estimate)}</dd>
             </div>
           </dl>
-          {data.commission_capped && (
-            <p className="rounded-lg bg-ambar-50 px-3 py-1.5 text-xs font-semibold text-pendiente">
-              Llegaste al tope mensual de $1,500 de comisión: ya no pagas más este mes.
-            </p>
-          )}
           <p className="nota text-ink-subtle">{data.note || 'Cálculo orientativo. Confirma con tu contador.'}</p>
         </>
       )}
       <p className="nota text-ink-muted">
-        Los hogares no pagan nada extra. Tú pagas 6 % de comisión solo sobre pedidos cobrados, los
-        primeros 30 días son gratis y el tope mensual es de $1,500.
+        Los hogares no pagan nada extra. La plataforma no cobra comisión por ahora; solo se descuentan las
+        amonestaciones, si las hay.
       </p>
     </section>
   )

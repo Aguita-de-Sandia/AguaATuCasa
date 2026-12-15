@@ -188,8 +188,9 @@ def test_recommendation_and_simulator(alta, clock):
     assert r.status_code == 200, r.get_json()
     sim = r.get_json()
     assert sim["total"] == 1150 and sim["breakdown"]["water"] == 1000
-    assert sim["commission"] > 0 and sim["isr_estimate"] > 0 and 0 < sim["net"] < sim["total"]
-    assert sim["net_in_promo"] > sim["net"]
+    assert sim["commission"] == 0 and sim["commission_iva"] == 0 and sim["commission_rate"] == 0
+    assert sim["isr_estimate"] > 0 and 0 < sim["net"] < sim["total"]
+    assert "promo_days" not in sim and "monthly_cap" not in sim
     assert alta.post("/api/provider/tariff/simulate", json={"liters": 5}, headers=NEW).status_code == 400
 
 

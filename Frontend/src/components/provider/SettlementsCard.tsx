@@ -89,7 +89,7 @@ function ReportForm({ s, onReport }: { s: Settlement; onReport: (id: number, ref
   )
 }
 
-/** Liquidación semanal con la plataforma: comisión + amonestaciones, estado, cómo pagar y "Ya pagué". */
+/** Liquidación semanal con la plataforma: solo amonestaciones, estado, cómo pagar y "Ya pagué". */
 export function SettlementsCard() {
   const { data, error, loading, report } = useProviderSettlements()
 
@@ -124,7 +124,7 @@ export function SettlementsCard() {
               )}
             </p>
             <p className="mt-1 text-ink-subtle">
-              Cada semana (lunes a domingo) pagas tu comisión de 6 % + IVA y tus amonestaciones. Tienes 7 días para
+              Cada semana (lunes a domingo) solo pagas tus amonestaciones (la plataforma no cobra comisión por ahora). Tienes 7 días para
               pagar; si vence sin pagarse, no recibes solicitudes nuevas.
             </p>
           </div>
@@ -145,10 +145,7 @@ export function SettlementsCard() {
                       <StatusBadge tone={s.overdue ? 'rose' : st.tone}>{s.overdue ? 'Vencida' : st.label}</StatusBadge>
                     </div>
                     <p className="cifra-md text-ink">{mxn(s.total)}</p>
-                    <p className="text-ink-muted">
-                      Comisión {mxn(s.commission + s.commission_iva)}
-                      {s.penalties > 0 ? ` · Amonestaciones ${mxn(s.penalties)}` : ''}
-                    </p>
+                    <p className="text-ink-muted">Amonestaciones {mxn(s.penalties)}</p>
                     {open && (
                       <p className={s.overdue ? 'font-bold text-error' : 'text-ink-muted'}>
                         Vence el {fechaCorta(s.due_at)}

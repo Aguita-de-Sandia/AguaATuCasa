@@ -72,8 +72,9 @@ DEMO_RECEIVER_LABEL = "Cuenta demo de pey (titular: Ramón)"
 def demo_message(cap) -> str:
     """Mensaje único y verdadero sobre el cobro de demostración (cap = Decimal del tope)."""
     amount = f"${cap:.2f}"
-    return (f"Cobro real de {amount} por CoDi. Llega a la cuenta demo de pey "
-            f"(titular: {DEMO_RECEIVER_HOLDER}), no a la pipa.")
+    return ("En producción, cada pipa tiene su propia cuenta de pey y el pago de cada hogar llega "
+            f"directo a ella. Por ahora, solo con fines demostrativos, los cobros de {amount} llegan a una "
+            f"única cuenta demo de pey (titular: {DEMO_RECEIVER_HOLDER}).")
 
 
 def demo_charge_cap():

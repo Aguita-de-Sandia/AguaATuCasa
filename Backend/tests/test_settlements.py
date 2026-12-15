@@ -24,9 +24,19 @@ def _reopen():
     _sql("UPDATE providers SET settlements_closed_until = NULL")
 
 
-def _paid_last_week(client, clock, total=None, old_provider=True):
-    """Un pedido de Don Beto pagado el viernes pasado (semana ya cerrada) y la pipa fuera de la promo."""
+def _provider_penalty(order_id, provider_id, ts, penalty=150):
+    _sql("""INSERT INTO cancellations (order_id, by_party, provider_id, phase, penalty, refund_total,
+                                       penalty_status, after_payment, created_at)
+            VALUES (%s, 'provider', %s, 'firmado', %s, 0, 'pendiente', true, to_timestamp(%s))""",
+         (order_id, provider_id, penalty, ts))
+
+
+def _paid_last_week(client, clock, total=None, old_provider=True, penalty=150):
+    """Un pedido de Don Beto pagado el viernes pasado (semana ya cerrada) y, si `penalty`, una
+    amonestación de la pipa de esa semana: sin comisión, solo las amonestaciones generan liquidación."""
     j = _funded(client, clock, hours=3)
+    if penalty:
+        _provider_penalty(j["id"], _beto_id(client), clock.t - 4 * DAY, penalty)
     _sql("UPDATE order_members SET paid_at = to_timestamp(%s) WHERE order_id = %s", (clock.t - 4 * DAY, j["id"]))
     if total is not None:
         _sql("UPDATE orders SET total_price = %s WHERE id = %s", (total, j["id"]))
@@ -69,7 +79,8 @@ def test_weekly_close_is_lazy_idempotent_and_has_due_date(client, clock):
     s = data["settlements"][0]
     # pagado el viernes 4/dic -> semana lun 30/nov a dom 6/dic
     assert s["period_start"] == "2026-11-30" and s["period_end"] == "2026-12-06"
-    assert s["status"] == "pendiente" and s["commission"] > 0 and s["commission_iva"] > 0
+    assert s["status"] == "pendiente" and s["commission"] == 0 and s["commission_iva"] == 0
+    assert s["penalties"] == 150 and s["total"] == 150
     assert s["total"] == pytest.approx(s["commission"] + s["commission_iva"] + s["penalties"], abs=0.011)
     assert s["due_at"].startswith("2026-12-13T23:59:59") and s["overdue"] is False
     assert data["suspended"] is False and data["pending_total"] == s["total"]
@@ -87,15 +98,20 @@ def test_earnings_call_also_closes_weeks(client, clock):
     assert _sql("SELECT COUNT(*) FROM settlements")[0][0] == 1
 
 
-def test_first_30_days_free_and_zero_weeks_are_skipped(client, clock):
-    _paid_last_week(client, clock, old_provider=False)     # pipa de 3 días: promo
+def test_no_commission_and_weeks_without_penalties_create_no_settlement(client, clock):
+    """Sin comisión: una semana con pedidos pagados pero sin amonestaciones no genera liquidación."""
+    _paid_last_week(client, clock, total=100000, penalty=0)
     assert _list(client)["settlements"] == []
+    e = client.get("/api/provider/earnings?period=month", headers=BETO).get_json()
+    assert e["commission_rate"] == 0 and e["commission"] == 0
+    assert _sql("SELECT COUNT(*) FROM settlements")[0][0] == 0
 
 
-def test_monthly_cap_applies(client, clock):
-    _paid_last_week(client, clock, total=100000)
+def test_settlement_only_charges_penalties(client, clock):
+    _paid_last_week(client, clock, total=100000, penalty=200)
     s = _list(client)["settlements"][0]
-    assert s["commission"] == 1500 and s["commission_iva"] == 240
+    assert s["commission"] == 0 and s["commission_iva"] == 0
+    assert s["penalties"] == 200 and s["total"] == 200
 
 
 def test_penalties_are_linked_and_paid_with_the_settlement(client, clock):
@@ -197,6 +213,7 @@ def test_overdue_pendiente_suspends_from_quotes_requests_and_offers(client, cloc
 
     # deuda vencida
     j = _funded_real(client, clock, REAL)
+    _provider_penalty(j["id"], pid, clock.t - 4 * DAY)
     _sql("UPDATE order_members SET paid_at = to_timestamp(%s) WHERE order_id = %s", (clock.t - 4 * DAY, j["id"]))
     _sql("UPDATE providers SET created_at = to_timestamp(%s) WHERE id = %s", (clock.t - 120 * DAY, pid))
     _reopen()
@@ -230,6 +247,7 @@ def test_suspended_provider_cannot_accept_new_orders_but_keeps_accepted_ones(cli
     _sql("UPDATE providers SET clerk_user_id = 'user_real_beto' WHERE id = %s", (_beto_id(client),))
     REAL = as_user("user_real_beto")
     accepted = _funded_real(client, clock, REAL)           # ya aceptado y pagado
+    _provider_penalty(accepted["id"], _beto_id(client), clock.t - 4 * DAY)
     new = _direct(client, clock, headers=ARIANA)            # ofrecido, la pipa aún no firma
     _sql("UPDATE order_members SET paid_at = to_timestamp(%s) WHERE order_id = %s", (clock.t - 4 * DAY, accepted["id"]))
     _sql("UPDATE providers SET created_at = to_timestamp(%s) WHERE id = %s", (clock.t - 120 * DAY, _beto_id(client)))

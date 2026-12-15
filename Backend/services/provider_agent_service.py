@@ -21,7 +21,7 @@ MAX_HISTORY = 10
 MAX_WORDS = 120
 NEAR_KM = 25.0
 
-# Cifras fijas de las reglas de la plataforma (IVA, comisión, plazos y política de cancelación).
+# Cifras fijas de las reglas de la plataforma (IVA, plazos y política de cancelación).
 KNOWN_NUMBERS = {"16", "30", "60", "25", "10", "20", "15", "7", "100", "50", "150", "250", "120"}
 _NUM = re.compile(r"\d[\d,]*\.?\d*")
 
@@ -29,7 +29,7 @@ SUGGESTIONS = {
     "precio": ["¿Cómo está mi precio frente al mercado?", "¿Qué pasa con el clima hoy?",
                "¿Cuánto me queda neto por pedido?", "¿Hay solicitudes cerca?"],
     "clima": ["¿Debo activar el ajuste por clima?", "¿Cómo está mi precio?", "¿Hay solicitudes cerca?"],
-    "impuestos": ["¿Cuánto cobra la plataforma de comisión?", "¿Cuánto llevo ganado esta semana?",
+    "impuestos": ["¿La plataforma cobra comisión?", "¿Cuánto llevo ganado esta semana?",
                   "¿Cómo está mi precio?"],
     "ganancias": ["¿Cuánto me queda de ISR?", "¿Tengo amonestaciones?", "¿Cómo está mi precio?"],
     "reputacion": ["¿Cómo subo de nivel?", "¿Hay solicitudes cerca?", "¿Tengo amonestaciones?"],
@@ -95,8 +95,8 @@ def build_context(conn, p, household: dict, now: float | None = None) -> dict:
                        "en_observacion": rep["penalized"], "strikes": rep["strikes"],
                        "observacion_hasta": rep["penalty_until"], "reportes": rep["reports"]},
         "ganancias_semana": {k: earn[k] for k in (
-            "orders", "gross", "iva", "subtotal", "commission", "commission_iva", "isr_rate",
-            "isr_estimate", "penalties", "net_estimate", "promo_active", "promo_until")},
+            "orders", "gross", "iva", "subtotal", "isr_rate",
+            "isr_estimate", "penalties", "net_estimate")},
         "solicitudes_cercanas": {
             "cantidad": len(near), "mas_cercana_km": round(near[0][0], 1) if near else None,
             "litros_totales": sum(o["liters_total"] for _, o in near)},
@@ -157,11 +157,10 @@ def rule_reply(intent: str, ctx: dict) -> str:
                 f"(RESICO, tasa {ea['isr_rate'] * 100:.1f} %) es {_fmt(ea['isr_estimate'])}. "
                 "Es orientativo: confirma con tu contador.")
     if intent == "ganancias":
-        promo = (" Estás en promo: no pagas comisión todavía." if ea["promo_active"] else "")
         pens = f", menos {_fmt(ea['penalties'])} de amonestaciones" if ea["penalties"] else ""
-        return (f"Esta semana llevas {ea['orders']} pedido(s) y {_fmt(ea['gross'])} brutos. La comisión es "
-                f"{_fmt(ea['commission'])} más {_fmt(ea['commission_iva'])} de IVA, y el ISR estimado "
-                f"{_fmt(ea['isr_estimate'])}{pens}. Te quedan unos {_fmt(ea['net_estimate'])} netos.{promo}")
+        return (f"Esta semana llevas {ea['orders']} pedido(s) y {_fmt(ea['gross'])} brutos. La plataforma no "
+                f"cobra comisión por ahora. El ISR estimado es {_fmt(ea['isr_estimate'])}{pens}. "
+                f"Te quedan unos {_fmt(ea['net_estimate'])} netos.")
     if intent == "reputacion":
         avg = f"{rp['promedio']:g}" if rp["promedio"] is not None else "sin promedio"
         obs = (f" Estás en observación hasta {rp['observacion_hasta'][:10]}." if rp["en_observacion"] else "")
@@ -192,7 +191,7 @@ def rule_reply(intent: str, ctx: dict) -> str:
                 "(mínimo $250) si vas en camino, más el reembolso del 100 % y un strike; esa amonestación se "
                 "suma a tu liquidación semanal con la plataforma. Si llegas 60 minutos tarde, el cliente "
                 f"cancela gratis y la amonestación es tuya. {pend}{liq}")
-    return ("Hola, soy tu agente. Te ayudo con tu precio y tarifa, el clima, impuestos, comisión y ganancias, "
+    return ("Hola, soy tu agente. Te ayudo con tu precio y tarifa, el clima, impuestos y ganancias (la plataforma no cobra comisión por ahora), "
             f"tu reputación, las solicitudes cercanas y las cancelaciones. Hoy llevas {_fmt(ea['gross'])} "
             f"brutos esta semana y hay {sol['cantidad']} solicitud(es) cerca. ¿Qué quieres revisar?")
 

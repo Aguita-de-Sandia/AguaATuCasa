@@ -401,7 +401,7 @@ def recommend(conn, p, goal: str, current_price=None) -> dict:
 
 # ---------------------------------------------------------------- simulador de ganancia
 def simulate(p, body: dict) -> dict:
-    """Litros -> cobro, comisión, ISR y neto con la tarifa dada (o la vigente). No guarda nada."""
+    """Litros -> cobro, ISR y neto con la tarifa dada (o la vigente). No guarda nada."""
     liters = _int(body.get("liters", 5000), "liters", "Los litros", 100, 60000)
     km = body.get("distance_km", 5)
     try:
@@ -415,13 +415,11 @@ def simulate(p, body: dict) -> dict:
                             draft["min_total"], "nuevo", 1)
     water = Decimal(str(q["breakdown"]["water"]))
     rate = tax_service.isr_rate(0)
-    eco = tax_service.order_economics(q["total"], water, isr=rate, commission_applies=True)
-    promo = tax_service.order_economics(q["total"], water, isr=rate, commission_applies=False)
+    eco = tax_service.order_economics(q["total"], water, isr=rate)
     return {"liters": liters, "distance_km": float(km), "total": num(q["total"]), "breakdown": q["breakdown"],
             "min_applied": q["total"] > sum(Decimal(str(v)) for v in q["breakdown"].values()),
-            **eco, "isr_rate": float(rate), "net_in_promo": promo["net"],
-            "promo_days": tax_service.PROMO_DAYS, "monthly_cap": num(tax_service.MONTHLY_CAP),
-            "note": "Orientativo. Agua doméstica IVA 0 %, traslado y servicio IVA 16 %; ISR RESICO estimado."}
+            **eco, "isr_rate": float(rate), "commission_rate": 0,
+            "note": "Orientativo. La plataforma no cobra comisión por ahora. Agua doméstica IVA 0 %, traslado y servicio IVA 16 %; ISR RESICO estimado."}
 
 
 def profile_context(p) -> dict:

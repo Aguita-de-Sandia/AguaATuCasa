@@ -8,7 +8,7 @@ import {
   useDemoNotice,
   type DemoNoticeApi,
 } from '../context/demoNoticeState'
-import { usePaymentsConfig } from '../hooks/usePaymentsConfig'
+import { DEMO_FALLBACK_MESSAGE, usePaymentsConfig } from '../hooks/usePaymentsConfig'
 
 function DemoNoticeDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
   const ref = useRef<HTMLDialogElement>(null)
@@ -61,8 +61,8 @@ function DemoNoticeDialog({ open, onClose }: { open: boolean; onClose: () => voi
               Todo lo que tengas que pagar se cobra como <strong>${cap.toFixed(2)} MXN</strong>
               {cap === 0.01 && ' (un centavo)'}, sin importar el precio que veas.
             </li>
-            <li>{config?.message ?? 'Es un cobro real por CoDi y llega a la cuenta demo de pey, no a la pipa.'}</li>
-            <li>La plataforma nunca tiene tu dinero: en producción cada hogar paga por CoDi directo a la cuenta de la pipa.</li>
+            <li>{config?.message ?? DEMO_FALLBACK_MESSAGE}</li>
+            <li>La plataforma nunca tiene tu dinero ni cobra comisión por ahora.</li>
             <li>Las pipas y los piperos que ves son de demostración, no son reales.</li>
             <li>Si pides una pipa, solo se simula el recorrido hasta tu casa: nadie va a ir.</li>
             <li>Puedes probar todo con confianza.</li>

@@ -50,10 +50,10 @@ function useDemoInfo(charge: CodiCharge | null, amountMxn: number) {
   const amount = charge?.amount ?? amountMxn
   const cap = demo.cap
   const charged = charge?.charged_amount ?? (cap !== null && cap !== undefined ? Math.min(amount, cap) : amount)
-  return { message: demo.message, amount, charged }
+  return { receiver: demo.receiver, amount, charged }
 }
 
-/** Aviso del modo demo: mismo texto que el resto de la app (viene del backend). */
+/** Aviso corto del modo demo; el texto completo está en DemoNotice y viene de /api/config/payments. */
 function DemoNotice({ charge, amountMxn }: { charge: CodiCharge | null; amountMxn: number }) {
   const info = useDemoInfo(charge, amountMxn)
   if (!info) return null
@@ -64,7 +64,9 @@ function DemoNotice({ charge, amountMxn }: { charge: CodiCharge | null; amountMx
     >
       <FlaskConical className="mt-0.5 h-4 w-4 shrink-0 text-pendiente" aria-hidden />
       <span>
-        <strong>Demo:</strong> {info.message ?? 'Cobro de demostración.'}{' '}
+        <strong>Demo:</strong> cobro real por CoDi a una única{' '}
+        {info.receiver ? info.receiver.charAt(0).toLowerCase() + info.receiver.slice(1) : 'cuenta demo de pey (titular: Ramón)'}.
+        En producción, cada pipa tiene su propia cuenta de pey.{' '}
         {info.charged < info.amount ? `Aunque el precio sea ${mxn(info.amount)}, solo se cobran ${mxn(info.charged)}.` : ''}
       </span>
     </p>

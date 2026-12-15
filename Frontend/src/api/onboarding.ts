@@ -67,10 +67,7 @@ export interface Simulation {
   commission: number
   commission_iva: number
   net: number
-  net_in_promo: number
   isr_rate: number
-  promo_days: number
-  monthly_cap: number
   note: string
 }
 

@@ -92,7 +92,11 @@ export function PrivacyPage() {
           <p>Usamos proveedores que tratan datos por nuestra cuenta (encargados) y servicios de terceros:</p>
           <ul className={ul}>
             <li>Clerk: autenticación e inicio de sesión.</li>
-            <li>pey: cobros CoDi.</li>
+            <li>
+              pey: cobros CoDi. En producción, cada pipa tiene su propia cuenta de pey y el pago de cada hogar llega
+              directo a ella; la plataforma no recibe ni guarda ese dinero. Por ahora, solo con fines demostrativos,
+              los cobros llegan a una única cuenta demo de pey (titular: Ramón).
+            </li>
             <li>Neon: base de datos.</li>
             <li>Render y AWS Amplify: hospedaje.</li>
             <li>OpenStreetMap, Photon y Nominatim: mapas y búsqueda de direcciones.</li>

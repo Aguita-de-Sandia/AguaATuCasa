@@ -5,7 +5,7 @@ import type { TariffDraft } from '../../api/provider'
 import { mxn } from '../../api/provider'
 import { inputCls } from './styles'
 
-/** Simulador de ganancia: litros y distancia -> cobro, IVA, comisión, ISR y lo que te queda. */
+/** Simulador de ganancia: litros y distancia -> cobro, IVA, ISR y lo que te queda. */
 export function Simulator({ tariff }: { tariff: TariffDraft }) {
   const { request } = useApi()
   const [liters, setLiters] = useState(5000)
@@ -63,8 +63,8 @@ export function Simulator({ tariff }: { tariff: TariffDraft }) {
             <dd className="text-right font-bold text-ink">{mxn(sim.total)}</dd>
             <dt className="text-ink-muted">IVA incluido (traslado y servicio)</dt>
             <dd className="text-right">{mxn(sim.iva)}</dd>
-            <dt className="text-ink-muted">Comisión 6 % + IVA</dt>
-            <dd className="text-right">−{mxn(sim.commission + sim.commission_iva)}</dd>
+            <dt className="text-ink-muted">Comisión de la plataforma</dt>
+            <dd className="text-right">$0 (sin comisión por ahora)</dd>
             <dt className="text-ink-muted">ISR estimado (RESICO)</dt>
             <dd className="text-right">−{mxn(sim.isr_estimate)}</dd>
             <dt className="font-bold text-ink">Te quedan</dt>
@@ -73,7 +73,6 @@ export function Simulator({ tariff }: { tariff: TariffDraft }) {
         )}
         {sim && !failed && (
           <p className="mt-2 text-xs text-ink-subtle">
-            Tus primeros {sim.promo_days} días no pagas comisión: te quedarían {mxn(sim.net_in_promo)}. Tope de comisión: {mxn(sim.monthly_cap)} al mes.
             {sim.min_applied ? ' Se aplicó tu mínimo por viaje.' : ''} Orientativo.
           </p>
         )}

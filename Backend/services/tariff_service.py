@@ -169,7 +169,7 @@ def advise(conn, p, draft: dict, now: float | None = None, weather: dict | None 
     q = fleet.compute_quote(liters, EXAMPLE_KM, price, km, fee, min_total, tier, wf)
     water = Decimal(str(q["breakdown"]["water"])) + q["weather_adj"]
     rate = tax_service.isr_rate(0)
-    eco = tax_service.order_economics(q["total"], water, isr=rate, commission_applies=True)
+    eco = tax_service.order_economics(q["total"], water, isr=rate)
     example = {"liters": liters, "distance_km": EXAMPLE_KM, "total": num(q["total"]), **eco}
 
     # --- recomendaciones
@@ -225,9 +225,8 @@ def advise(conn, p, draft: dict, now: float | None = None, weather: dict | None 
                                            f"{_fmt(example['total'])} con IVA incluido; el agua doméstica es IVA 0 % y solo "
                                            f"el traslado y el servicio llevan IVA ({_fmt(example['iva'])}). Reserva el ISR "
                                            f"(unos {_fmt(example['isr_estimate'])} en ese pedido, RESICO). Orientativo."})
-    items.append({"level": "info", "text": f"La plataforma cobra 6 % + IVA ({_fmt(example['commission'] + example['commission_iva'])} "
-                                           f"en ese pedido), gratis tus primeros {tax_service.PROMO_DAYS} días y con tope de "
-                                           f"{_fmt(tax_service.MONTHLY_CAP)} al mes."})
+    items.append({"level": "info", "text": "La plataforma no cobra comisión por ahora: solo "
+                                           "las amonestaciones por cancelar pedidos ya pagados."})
 
     # --- resumen
     if adj_med is None:
@@ -237,7 +236,7 @@ def advise(conn, p, draft: dict, now: float | None = None, weather: dict | None 
                 f"{'por debajo' if diff_pct < 0 else 'por encima'} de la mediana de {scope_txt} "
                 f"({_fmt(adj_med)}), así que está {verdict_phrase(diff_pct, verdict)}.")
     summary = (f"{head} Un pedido de {liters:,} L a {EXAMPLE_KM} km costaría {_fmt(example['total'])} "
-               f"y te dejaría unos {_fmt(example['net'])} netos después de comisión e ISR.")
+               f"y te dejaría unos {_fmt(example['net'])} netos después de ISR (la plataforma no cobra comisión por ahora).")
     summary = _rephrase(summary)
 
     return {
