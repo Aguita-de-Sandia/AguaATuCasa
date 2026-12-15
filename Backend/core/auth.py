@@ -18,6 +18,7 @@ Fallback para la demo: si ALLOW_DEV_AUTH=1, se acepta el header
 `X-User-Id: demo_lupita` sin token. Nunca activarlo en producción real.
 """
 
+import logging
 import os
 from functools import wraps
 
@@ -53,7 +54,8 @@ def _verify_clerk_token(token: str) -> str:
     except ApiError:
         raise
     except Exception as exc:  # token vencido, firma inválida, JWKS caído...
-        raise ApiError(401, "invalid_token", f"Token inválido: {exc}") from exc
+        logging.getLogger(__name__).info("Token rechazado: %s", type(exc).__name__)
+        raise ApiError(401, "invalid_token", "Tu sesión venció. Vuelve a iniciar sesión.") from exc
     issuer = os.environ.get("CLERK_ISSUER")
     if issuer and claims.get("iss") != issuer:
         raise ApiError(401, "invalid_token", "Emisor del token no válido")

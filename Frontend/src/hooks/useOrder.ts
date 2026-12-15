@@ -13,10 +13,16 @@ const POLL_INTERVAL_MS = 3000
  */
 export function useOrder(orderId: string | undefined) {
   const { request } = useApi()
-  const [order, setOrderState] = useState<Order | null>(null)
-  const [loading, setLoading] = useState(Boolean(orderId))
-  const [error, setError] = useState<string | null>(null)
-  const [softError, setSoftError] = useState<string | null>(null)
+  // El pedido guardado lleva su id: si la ruta cambia, nunca se devuelve el de otro id.
+  const [stored, setStored] = useState<{ id: string | undefined; order: Order | null }>({ id: orderId, order: null })
+  const order = stored.id === orderId ? stored.order : null
+  const currentId = useRef(orderId)
+  const [loadingState, setLoading] = useState(Boolean(orderId))
+  const [errorState, setError] = useState<{ id: string | undefined; msg: string | null }>({ id: orderId, msg: null })
+  const [softState, setSoftError] = useState<{ id: string | undefined; msg: string | null }>({ id: orderId, msg: null })
+  const error = errorState.id === orderId ? errorState.msg : null
+  const softError = softState.id === orderId ? softState.msg : null
+  const loading = loadingState && !order && !error
   const hasData = useRef(false)
   const alive = useRef(true)
   // Se incrementa con cada escritura local: una consulta que ya iba en vuelo (y trae el
@@ -25,8 +31,12 @@ export function useOrder(orderId: string | undefined) {
 
   const setOrder = useCallback((o: Order | null) => {
     writeSeq.current += 1
-    setOrderState(o)
+    setStored({ id: currentId.current, order: o })
   }, [])
+
+  useEffect(() => {
+    currentId.current = orderId
+  }, [orderId])
 
   useEffect(() => {
     alive.current = true
@@ -38,20 +48,21 @@ export function useOrder(orderId: string | undefined) {
   const fetchOrder = useCallback(async () => {
     if (!orderId) return
     const seq = writeSeq.current
+    const stale = () => !alive.current || currentId.current !== orderId
     try {
       const data = await request<Order>(`/api/orders/${orderId}`)
-      if (!alive.current || seq !== writeSeq.current) return
+      if (stale() || seq !== writeSeq.current) return
       hasData.current = true
-      setOrderState(data)
-      setError(null)
-      setSoftError(null)
+      setStored({ id: orderId, order: data })
+      setError({ id: orderId, msg: null })
+      setSoftError({ id: orderId, msg: null })
     } catch (err) {
-      if (!alive.current) return
+      if (stale()) return
       const msg = err instanceof Error ? err.message : 'No se pudo cargar el pedido.'
-      if (hasData.current) setSoftError(msg)
-      else setError(msg)
+      if (hasData.current) setSoftError({ id: orderId, msg })
+      else setError({ id: orderId, msg })
     } finally {
-      if (alive.current) setLoading(false)
+      if (!stale()) setLoading(false)
     }
   }, [orderId, request])
 

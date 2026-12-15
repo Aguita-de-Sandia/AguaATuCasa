@@ -99,11 +99,33 @@ function NowCard({
 function settlementLabel(s: { paid: number; released: number; held: number; refunded: number }): string {
   if (s.refunded > 0) return 'Devuelto a tu hogar'
   if (s.released > 0 && s.held <= 0) return 'Entrega confirmada'
-  if (s.held > 0) return 'Pago recibido por CoDi, falta confirmar la entrega'
-  return s.paid > 0 ? 'Pago recibido por CoDi' : 'Sin pagos todavía'
+  if (s.held > 0) return 'Pagado por CoDi, entrega por confirmar'
+  return s.paid > 0 ? 'Pagado por CoDi' : 'Sin pagos todavía'
 }
 
+function OrderDetailSkeleton() {
+  return (
+    <div className="animate-pulse space-y-4" aria-busy="true" aria-label="Cargando pedido">
+      <div className="h-16 rounded-2xl bg-surface-raised border border-line" />
+      <div className="grid gap-4 lg:grid-cols-[1fr_360px]">
+        <div className="space-y-3">
+          {[0, 1, 2, 3, 4].map((i) => (
+            <div key={i} className="h-12 rounded-xl bg-surface-raised border border-line" />
+          ))}
+        </div>
+        <div className="h-64 rounded-2xl bg-surface-raised border border-line" />
+      </div>
+    </div>
+  )
+}
+
+/** Re-monta el detalle al cambiar de pedido para que ningún estado local se filtre entre ids. */
 export function OrderDetailPage() {
+  const { id } = useParams<{ id: string }>()
+  return <OrderDetailInner key={id} />
+}
+
+function OrderDetailInner() {
   const { id } = useParams<{ id: string }>()
   const routerState = useLocation().state
   const { user } = useAppAuth()
@@ -322,11 +344,7 @@ export function OrderDetailPage() {
   }
 
   if (loading && !order) {
-    return (
-      <div className="rounded-2xl border border-line bg-surface-raised p-8 text-center text-sm text-ink-subtle">
-        Cargando pedido...
-      </div>
-    )
+    return <OrderDetailSkeleton />
   }
 
   if (error || !order) {
@@ -838,22 +856,23 @@ export function OrderDetailPage() {
         </p>
         <div className="grid grid-cols-2 gap-3">
           <div className="rounded-xl bg-surface p-3">
-            <p className="nota text-ink-subtle">Pagado</p>
+            <p className="nota text-ink-subtle">Pagado por CoDi</p>
             <p className="mt-0.5 cifra-md text-ink">${settlement.paid.toLocaleString('es-MX')}</p>
           </div>
-          <div className="rounded-xl bg-aceptado/10 p-3">
-            <p className="nota text-aceptado">Confirmado</p>
-            <p className="mt-0.5 cifra-md text-aceptado">${settlement.released.toLocaleString('es-MX')}</p>
-          </div>
-          <div className="rounded-xl bg-ambar-50 p-3">
-            <p className="nota text-pendiente">Por confirmar</p>
-            <p className="mt-0.5 cifra-md text-ink">${settlement.held.toLocaleString('es-MX')}</p>
+          <div className={`rounded-xl p-3 ${settlement.held > 0 ? 'bg-ambar-50' : 'bg-aceptado/10'}`}>
+            <p className={`nota ${settlement.held > 0 ? 'text-pendiente' : 'text-aceptado'}`}>Entrega</p>
+            <p className="mt-0.5 text-sm font-medium text-ink">
+              {settlement.held > 0 ? 'Por confirmar' : settlement.released > 0 ? 'Confirmada por tu hogar' : 'Sin entrega'}
+            </p>
           </div>
           <div className="rounded-xl bg-azul-cielo-100 p-3">
             <p className="nota text-en-entrega">Devuelto</p>
             <p className="mt-0.5 cifra-md text-ink">${settlement.refunded.toLocaleString('es-MX')}</p>
           </div>
         </div>
+        <p className="text-xs text-ink-subtle">
+          El pago ya llegó a la cuenta de cobro; confirmar solo registra que recibiste el agua.
+        </p>
       </div>
     ) : null
 

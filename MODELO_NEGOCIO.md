@@ -1,6 +1,16 @@
 # Modelo de negocio · Agua en tu Casa
 
-## La decisión: comisión baja por pedido cobrado, con tope mensual
+> **Hoy: sin comisión.** pey nos respondió el 15-dic-2026 que, por ahora, la plataforma no cobre comisiones (ver CONSULTA_LEGAL_PEY.md). La app ya cobra $0 de comisión y la liquidación semanal solo lleva amonestaciones por cancelar.
+>
+> **Cómo se sostiene mientras tanto:** el costo de operar es bajo (CoDi no cobra al pagador ni a la pipa, y la infraestructura es de planes gratuitos o de uso). Las amonestaciones cubren el soporte y la verificación de reportes.
+>
+> **Próximos pasos de ingreso**, siempre con la aprobación de pey antes de activarlos:
+> 1. Contratos B2B con condominios, escuelas y alcaldías (tarifa mensual por punto de entrega).
+> 2. Datos agregados y anónimos de demanda por colonia para SACMEX y alcaldías.
+> 3. Sello de "Pipa verificada" con inspección anual de calidad del agua.
+> 4. Más adelante, la comisión por pedido que se describe abajo (6 % + IVA con tope mensual). Es el diseño propuesto, no está activo.
+
+## Diseño propuesto a futuro (no activo): comisión baja por pedido cobrado, con tope mensual
 
 | Quién | Paga | Cuándo |
 |---|---|---|

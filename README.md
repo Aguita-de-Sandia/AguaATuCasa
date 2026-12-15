@@ -39,7 +39,7 @@ Agua en tu Casa conecta hogares con pipas (camiones cisterna) de la Ciudad de M�
 - **Cada cobro es un cobro CoDi real, con tope de $0.01 MXN** (`DEMO_CHARGE_CAP`), sin importar el monto del pedido.
 - **En producción cada pipa tendrá su propia cuenta de pey** y los pagos irán directo a ella. **Por ahora, solo para demostración**, los cobros de $0.01 llegan a una única cuenta demo de pey (titular: Ramón), porque las CLABE de los piperos de demostración aún no están activas en CoDi.
 - **La plataforma nunca recibe ni retiene dinero.** No hay cuenta concentradora.
-- **Sin comisión de la plataforma por ahora**; solo existen amonestaciones por cancelar.
+- **Sin comisión de la plataforma por ahora**; solo existen amonestaciones por cancelar. Hoy el proyecto se sostiene con costos de operación bajos. Los próximos pasos de ingreso son contratos B2B con condominios y alcaldías, datos agregados de demanda por colonia y el sello de "Pipa verificada", siempre con la aprobación de pey. El detalle está en [MODELO_NEGOCIO.md](MODELO_NEGOCIO.md).
 - Las pipas son de demostración y **las entregas son simuladas**.
 
 ## Cumplimiento: respuesta de pey

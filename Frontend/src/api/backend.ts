@@ -641,7 +641,7 @@ export async function backendApi<T>(
           : row.released > 0
             ? 'Entrega confirmada'
             : row.pending > 0
-              ? 'Pago recibido por CoDi, falta confirmar la entrega'
+              ? 'Pagado por CoDi, entrega por confirmar'
               : 'Sin pagos todavía'
     const settlement: Settlement = {
       order_id: String(o.id),
