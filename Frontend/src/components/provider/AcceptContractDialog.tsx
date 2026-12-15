@@ -3,7 +3,7 @@ import { useApi } from '../../api'
 import { acceptOrder, getContract, mxn, type ContractInfo, type ProviderOrderRow } from '../../api/provider'
 import { providerErrorMessage } from '../../provider/errors'
 import { CancelPolicyTable } from '../CancelPolicyTable'
-import { ModalDialog } from './ModalDialog'
+import { ContractSheet, ContractSheetLayout } from '../ContractSheet'
 
 interface Props {
   order: ProviderOrderRow | null
@@ -13,15 +13,25 @@ interface Props {
   onError: (message: string, order: ProviderOrderRow) => void
 }
 
-/** Muestra las cláusulas del contrato y exige marcar la casilla antes de aceptar. */
-export function AcceptContractDialog({ order, onClose, onAccepted, onError }: Props) {
+/** Cuerpo con estado propio: solo se monta con el modal abierto, así cada apertura empieza limpia. */
+function AcceptContractBody({
+  order,
+  onClose,
+  onAccepted,
+  onError,
+}: {
+  order: ProviderOrderRow
+  onClose: () => void
+  onAccepted: Props['onAccepted']
+  onError: Props['onError']
+}) {
   const { request } = useApi()
   const [info, setInfo] = useState<ContractInfo | null>(null)
   const [loadError, setLoadError] = useState<string | null>(null)
   const [checked, setChecked] = useState(false)
   const [busy, setBusy] = useState(false)
   const checkId = useId()
-  const orderId = order?.id
+  const orderId = order.id
 
   useEffect(() => {
     if (!orderId) return
@@ -41,7 +51,7 @@ export function AcceptContractDialog({ order, onClose, onAccepted, onError }: Pr
   }, [orderId, request])
 
   async function confirm() {
-    if (!order || !checked || busy) return
+    if (!checked || busy) return
     setBusy(true)
     try {
       await acceptOrder(request, order.id, order.version)
@@ -57,37 +67,17 @@ export function AcceptContractDialog({ order, onClose, onAccepted, onError }: Pr
 
   const c = info?.contract
   return (
-    <ModalDialog open={order !== null} onClose={onClose} title="Contrato del pedido">
-      {order && (
-        <div className="space-y-3 text-sm">
-          <p className="text-ink-muted">
-            {order.zone} · v{order.version} · {order.liters.toLocaleString('es-MX')} L ·{' '}
-            <strong className="text-ink">{mxn(order.total_mxn)} MXN</strong> · {order.members_count} casa(s)
-          </p>
-          {!info && !loadError && <p className="text-ink-subtle">Cargando cláusulas...</p>}
-          {loadError && <p role="alert" className="text-xs font-semibold text-error">{loadError}</p>}
-          {c && (
-            <p className="text-xs text-ink-muted">
-              Folio {c.folio}
-              {c.address ? ` · ${c.address}` : ''}
-            </p>
-          )}
-          {info && info.terms.length > 0 && (
-            <ol className="list-decimal space-y-1.5 pl-5 text-xs text-ink">
-              {info.terms.map((t, i) => (
-                <li key={i}>{t}</li>
-              ))}
-            </ol>
-          )}
-          {info?.policy && <CancelPolicyTable policy={info.policy} side="provider" />}
-          {info && (
-            <p className="rounded-xl bg-ambar-50 px-3 py-2 text-xs text-pendiente">
-              Al firmar, el precio y los litros quedan fijos. Si cancelas antes de que el pedido esté pagado
-              completo, es sin costo y sin sanción para nadie. Si cancelas con el pedido ya pagado, la
-              amonestación se suma a tu liquidación semanal con la plataforma (línea &quot;Amonestaciones&quot;) y
-              recibes un strike.
-            </p>
-          )}
+    <ContractSheetLayout
+      title="Contrato del pedido"
+      summary={
+        <>
+          {order.zone} · v{order.version} · {order.liters.toLocaleString('es-MX')} L ·{' '}
+          <strong className="text-ink">{mxn(order.total_mxn)} MXN</strong> · {order.members_count} casa(s)
+        </>
+      }
+      onClose={onClose}
+      footer={
+        <>
           <label htmlFor={checkId} className="flex items-start gap-2 text-sm font-semibold text-ink">
             <input
               id={checkId}
@@ -99,7 +89,7 @@ export function AcceptContractDialog({ order, onClose, onAccepted, onError }: Pr
             />
             He leído y acepto los términos del contrato.
           </label>
-          <div className="flex justify-end gap-2 pt-1">
+          <div className="flex justify-end gap-2">
             <button
               type="button"
               autoFocus
@@ -117,8 +107,45 @@ export function AcceptContractDialog({ order, onClose, onAccepted, onError }: Pr
               {busy ? 'Aceptando...' : 'Aceptar y firmar'}
             </button>
           </div>
-        </div>
+        </>
+      }
+    >
+      {!info && !loadError && <p className="text-sm text-ink-subtle">Cargando cláusulas...</p>}
+      {loadError && (
+        <p role="alert" className="text-xs font-semibold text-error">
+          {loadError}
+        </p>
       )}
-    </ModalDialog>
+      {c && (
+        <p className="text-xs text-ink-muted">
+          Folio {c.folio}
+          {c.address ? ` · ${c.address}` : ''}
+        </p>
+      )}
+      {info && info.terms.length > 0 && (
+        <ol className="list-decimal space-y-1.5 pl-5 text-xs text-ink">
+          {info.terms.map((t, i) => (
+            <li key={i}>{t}</li>
+          ))}
+        </ol>
+      )}
+      {info?.policy && <CancelPolicyTable policy={info.policy} side="provider" headingAs="h2" />}
+      {info && (
+        <p className="rounded-xl bg-ambar-50 px-3 py-2 text-xs text-pendiente">
+          Al firmar, el precio y los litros quedan fijos. Si cancelas antes de que el pedido esté pagado completo,
+          es sin costo y sin sanción para nadie. Si cancelas con el pedido ya pagado, la amonestación se suma a tu
+          liquidación semanal con la plataforma (línea &quot;Amonestaciones&quot;) y recibes un strike.
+        </p>
+      )}
+    </ContractSheetLayout>
+  )
+}
+
+/** Muestra las cláusulas del contrato y exige marcar la casilla antes de aceptar. */
+export function AcceptContractDialog({ order, onClose, onAccepted, onError }: Props) {
+  return (
+    <ContractSheet open={order !== null} onClose={onClose}>
+      {order && <AcceptContractBody order={order} onClose={onClose} onAccepted={onAccepted} onError={onError} />}
+    </ContractSheet>
   )
 }
