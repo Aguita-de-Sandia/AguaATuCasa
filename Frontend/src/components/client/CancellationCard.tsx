@@ -50,7 +50,13 @@ export function CancellationCard({ order, me }: { order: Order; me?: Member }) {
           )}
         </div>
       ) : (
-        <p className="mt-2 text-xs text-ink-muted">Se canceló sin costo: no había contrato firmado.</p>
+        <p className="mt-2 text-xs text-ink-muted">
+          {order.cancel_reason === 'demo_cleanup'
+            ? 'Pedido de prueba cerrado por el equipo para dejar limpia la cuenta de demostración. Se canceló sin costo y no se cobró nada.'
+            : order.contract_signed
+              ? 'Se canceló sin costo: nadie había pagado todavía, así que el viaje no estaba confirmado.'
+              : 'Se canceló sin costo: no había contrato firmado.'}
+        </p>
       )}
       {me && me.refund_due != null && me.refund_due > 0 && (
         <div className="mt-2 flex flex-wrap items-center gap-2 rounded-xl bg-surface-raised p-2.5 text-xs">

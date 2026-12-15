@@ -19,8 +19,9 @@ const ProviderApp = lazy(() => import('./provider/ProviderApp').then((m) => ({ d
 /** Esqueleto ligero mientras se baja el código de una pantalla. */
 function PageSkeleton() {
   return (
-    <div role="status" aria-label="Cargando" className="flex h-full min-h-[40vh] w-full items-center justify-center bg-surface">
-      <div className="h-10 w-10 animate-spin rounded-full border-4 border-line border-t-turquesa-600" />
+    <div role="status" className="flex h-full min-h-[40vh] w-full flex-col items-center justify-center gap-3 bg-surface">
+      <div className="h-10 w-10 animate-spin rounded-full border-4 border-line border-t-turquesa-600" aria-hidden />
+      <p className="text-sm text-ink-muted">Cargando…</p>
     </div>
   )
 }

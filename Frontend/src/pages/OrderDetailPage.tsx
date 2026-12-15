@@ -105,7 +105,9 @@ function settlementLabel(s: { paid: number; released: number; held: number; refu
 
 function OrderDetailSkeleton() {
   return (
-    <div className="animate-pulse space-y-4" aria-busy="true" aria-label="Cargando pedido">
+    <div className="space-y-4" role="status" aria-busy="true">
+      <p className="text-sm font-semibold text-ink-muted">Cargando tu pedido… si el servidor estaba dormido puede tardar unos segundos.</p>
+      <div className="animate-pulse space-y-4" aria-hidden>
       <div className="h-16 rounded-2xl bg-surface-raised border border-line" />
       <div className="grid gap-4 lg:grid-cols-[1fr_360px]">
         <div className="space-y-3">
@@ -114,6 +116,7 @@ function OrderDetailSkeleton() {
           ))}
         </div>
         <div className="h-64 rounded-2xl bg-surface-raised border border-line" />
+      </div>
       </div>
     </div>
   )

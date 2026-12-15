@@ -129,7 +129,9 @@ export function MyLitersCard({
             </>
           )}
           .{' '}
-          {locked
+          {order.status === 'cancelled'
+            ? 'El pedido se canceló, así que ya no se puede editar.'
+            : locked
             ? 'Ya hay un contrato firmado: el precio y los litros no se pueden cambiar.'
             : paid
               ? 'Ya pagaste, así que ya no se pueden cambiar.'

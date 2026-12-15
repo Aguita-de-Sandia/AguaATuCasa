@@ -16,8 +16,9 @@ const NAV_ITEMS: { to: string; label: string; short: string; icon: LucideIcon }[
 
 function RouteFallback() {
   return (
-    <div role="status" aria-label="Cargando" className="flex min-h-[40vh] items-center justify-center">
-      <div className="h-8 w-8 animate-spin rounded-full border-4 border-line border-t-turquesa-600" />
+    <div role="status" className="flex min-h-[40vh] flex-col items-center justify-center gap-3">
+      <div className="h-8 w-8 animate-spin rounded-full border-4 border-line border-t-turquesa-600" aria-hidden />
+      <p className="text-sm text-ink-muted">Cargando…</p>
     </div>
   )
 }
