@@ -14,7 +14,7 @@ import {
   Users,
 } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useLocation, useNavigate } from 'react-router-dom'
 import { ApiError, createBidOrder, getWeather, updateMyLiters, useApi } from '../api'
 import { ConfirmedLocationCard, LocationFields } from '../components/client/LocationFields'
 import { PenaltyBanner } from '../components/client/PenaltyBanner'
@@ -138,28 +138,47 @@ const PRIMARY =
  * Confirmar (pagar el precio de la pipa o proponer el mío).
  * No se manda nada al servidor hasta el último paso; mover el pin obliga a confirmar otra vez.
  */
+/** Datos para volver a buscar pipa desde un pedido con oferta (misma dirección y litros). */
+interface RetryState {
+  lat: number
+  lng: number
+  address: string | null
+  liters: number
+  shared?: boolean
+  water_type?: WaterType | null
+  step?: number
+}
+
 export function PedirPipaPage() {
   const { request } = useApi()
   const navigate = useNavigate()
-  const [waterType, setWaterType] = useState<WaterType>('potable')
+  const routeState = useLocation().state as { retry?: RetryState } | null
+  const retry = routeState?.retry && Number.isFinite(routeState.retry.lat) && Number.isFinite(routeState.retry.lng)
+    ? routeState.retry
+    : null
+  const [waterType, setWaterType] = useState<WaterType>(retry?.water_type ?? 'potable')
   const { trucks } = useFleet(20000, waterType)
 
   // Paso 1: ubicación (el pin se mueve libre hasta que se confirma)
-  const [pos, setPos] = useState<LatLngTuple>(IZTAPALAPA)
-  const [street, setStreet] = useState('')
+  const [pos, setPos] = useState<LatLngTuple>(retry ? [retry.lat, retry.lng] : IZTAPALAPA)
+  const [street, setStreet] = useState(retry?.address ?? '')
   const [refs, setRefs] = useState('')
-  const [loc, setLoc] = useState<ConfirmedLocation | null>(null)
+  const [loc, setLoc] = useState<ConfirmedLocation | null>(
+    retry
+      ? { lat: retry.lat, lng: retry.lng, street: retry.address ?? '', refs: '', address: retry.address ?? '' }
+      : null,
+  )
   const [focus, setFocus] = useState<{ lat: number; lng: number; seq: number } | null>(null)
   const focusSeq = useRef(0)
   const [outsideNote, setOutsideNote] = useState<string | null>(null)
 
-  const [step, setStep] = useState(0)
+  const [step, setStep] = useState(retry ? (retry.step ?? 2) : 0)
   const [collapsed, setCollapsed] = useState(false)
 
   // Paso 2: ¿para quién? Solo el hogar, o compartida (cada hogar paga su parte)
-  const [shared, setShared] = useState(false)
-  const [liters, setLiters] = useState(2500) // los míos (o todos, si es solo para mi casa)
-  const [groupLiters, setGroupLiters] = useState(10000) // total con vecinos
+  const [shared, setShared] = useState(Boolean(retry?.shared))
+  const [liters, setLiters] = useState(retry && !retry.shared ? retry.liters : 2500) // los míos (o todos, si es solo para mi casa)
+  const [groupLiters, setGroupLiters] = useState(retry?.shared ? retry.liters : 10000) // total con vecinos
   const totalLiters = shared ? Math.max(liters, groupLiters) : liters
   const [quotes, setQuotes] = useState<Quote[]>([])
   const [tooSmall, setTooSmall] = useState<TooSmallQuote[]>([])
@@ -181,6 +200,8 @@ export function PedirPipaPage() {
   const [chosen, setChosen] = useState<Quote | null>(null)
   const [payChoice, setPayChoice] = useState<'listed' | 'offer'>('listed')
   const [offerInput, setOfferInput] = useState('')
+  // Con pipa elegida: mandar la oferta solo a ella o a todas las cercanas.
+  const [offerTo, setOfferTo] = useState<'one' | 'all'>('one')
   const [offerError, setOfferError] = useState<string | null>(null)
   const [minSuggested, setMinSuggested] = useState<number | null>(null)
   const [offering, setOffering] = useState(false)
@@ -428,6 +449,7 @@ export function PedirPipaPage() {
         offer_total: Math.round(amount * 100) / 100,
         water_type: waterType,
         funding_hours: shared ? fundingHours : undefined,
+        provider_id: liveChosen && offerTo === 'one' ? liveChosen.provider_id : undefined,
       })
       await finish(order)
     } catch (err) {
@@ -932,7 +954,7 @@ export function PedirPipaPage() {
                   ) : (
                     <div className="min-w-0">
                       <p className="text-sm font-extrabold text-ink">Sin elegir pipa</p>
-                      <p className="nota text-ink-subtle">Las pipas cercanas aceptan tu precio o te contraofertan.</p>
+                      <p className="nota text-ink-subtle">Las pipas cercanas aceptan tu precio, te proponen otro o lo rechazan.</p>
                     </div>
                   )}
                   <dl className="mt-2 space-y-0.5 border-t border-line pt-2 text-xs text-ink-muted">
@@ -1037,7 +1059,7 @@ export function PedirPipaPage() {
                               ? `Tu parte: $${mxn(partOf(liveChosen.total))} de $${mxn(liveChosen.total)}. Se confirma sin regatear.`
                               : 'Sin regatear: la pipa lo acepta y listo.'],
                           ['offer', 'Proponer mi precio', HandCoins,
-                            'Ofrece menos y las pipas aceptan o contraofertan; tú eliges.'],
+                            'Ofrece menos: la pipa acepta, te propone otro precio o lo rechaza; tú eliges.'],
                         ] as const
                       ).map(([val, title, Icon, desc]) => (
                         <button
@@ -1093,9 +1115,34 @@ export function PedirPipaPage() {
                           className="w-full rounded-xl border border-line-strong bg-surface-raised py-2.5 pr-3 pl-7 text-lg font-extrabold"
                         />
                       </div>
+                      {liveChosen && (
+                        <div className="grid grid-cols-2 gap-2" role="radiogroup" aria-label="¿A quién le mandas tu oferta?">
+                          {(
+                            [
+                              ['one', `Proponer precio a ${liveChosen.name}`],
+                              ['all', 'Proponer a todas las pipas cercanas'],
+                            ] as const
+                          ).map(([val, label]) => (
+                            <button
+                              key={val}
+                              type="button"
+                              role="radio"
+                              aria-checked={offerTo === val}
+                              onClick={() => setOfferTo(val)}
+                              className={`min-h-11 rounded-xl px-2.5 py-2 text-left text-xs font-bold transition ${
+                                offerTo === val
+                                  ? 'bg-turquesa-600 text-white'
+                                  : 'bg-surface-raised text-ink-muted ring-1 ring-line hover:bg-azul-cielo-100'
+                              }`}
+                            >
+                              {label}
+                            </button>
+                          ))}
+                        </div>
+                      )}
                       <div id="pedir-oferta-ayuda" aria-live="polite" className="space-y-1.5 text-xs text-ink-muted">
                         <p>
-                          Si ofreces menos, las pipas pueden aceptar o contraofertar; en 3 min el agente te aconseja.
+                          Si ofreces menos, la pipa puede aceptar, proponerte otro precio o rechazar; si nadie acepta, el agente te dice cuánto ofrecer.
                         </p>
                         {quotes.length > 0 && (
                           <div className="flex flex-wrap items-center gap-1.5">
@@ -1121,8 +1168,9 @@ export function PedirPipaPage() {
                         )}
                         {counterOffer && liveChosen && (
                           <p className="text-turquesa-700">
-                            Mandaremos tu oferta de ${mxn(offerValue)} a {liveChosen.name} y a otras pipas cercanas.
-                            Pueden aceptarla o proponerte otro precio, y tú eliges.
+                            {offerTo === 'one'
+                              ? `Mandaremos tu oferta de $${mxn(offerValue)} solo a ${liveChosen.name}. Puede aceptarla, proponerte otro precio o rechazarla.`
+                              : `Mandaremos tu oferta de $${mxn(offerValue)} a ${liveChosen.name} y a otras pipas cercanas. Pueden aceptarla, proponerte otro precio o rechazarla, y tú eliges.`}
                           </p>
                         )}
                         {liveChosen && offerValue >= liveChosen.total && (

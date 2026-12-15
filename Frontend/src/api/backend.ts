@@ -459,6 +459,7 @@ export async function backendApi<T>(
         offer_total: Number(body.offer_total),
         water_type: body.water_type,
         funding_hours: body.funding_hours,
+        provider_id: body.provider_id !== undefined ? Number(body.provider_id) : undefined,
       }),
     )
     return asOrder('order' in r ? r.order : r)

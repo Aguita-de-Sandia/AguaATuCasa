@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { getBids, useApi } from '../api'
 import type { BidsResponse } from '../types'
 
@@ -7,6 +7,10 @@ export function useBids(orderId: string | undefined, enabled: boolean) {
   const { request } = useApi()
   const [data, setData] = useState<BidsResponse | null>(null)
   const [error, setError] = useState<string | null>(null)
+
+  const [tick, setTick] = useState(0)
+  /** Vuelve a pedir las pujas ya (tras una acción del cliente), sin esperar los 3 s. */
+  const reload = useCallback(() => setTick((n) => n + 1), [])
 
   useEffect(() => {
     if (!orderId || !enabled) return
@@ -28,7 +32,7 @@ export function useBids(orderId: string | undefined, enabled: boolean) {
       cancelled = true
       window.clearInterval(t)
     }
-  }, [orderId, enabled, request])
+  }, [orderId, enabled, request, tick])
 
-  return { data, error }
+  return { data, error, reload }
 }

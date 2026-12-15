@@ -439,12 +439,17 @@ def test_simulated_bid_prices(client, clock):
     clock.t += 60
     b = client.get(f"/api/orders/{rich}/bids", headers=LUPITA).get_json()
     assert {x["total"] for x in b["bids"]} == {b["offer_total"]}
-    poor = _bid(client, offer=min(quotes.values()) * 0.5)["id"]
+    poor = _bid(client, offer=min(quotes.values()) * 0.8)["id"]
     clock.t += 60
     b = client.get(f"/api/orders/{poor}/bids", headers=LUPITA).get_json()
+    assert {x["kind"] for x in b["bids"]} <= {"counter", "reject"}
     for x in b["bids"]:
         q = quotes[x["provider"]["name"]]
-        assert x["kind"] == "counter" and abs(x["total"] - q * 0.97) <= 5.01
+        if x["kind"] == "counter":    # entre la oferta y la tarifa, a $10 y nunca debajo de la oferta
+            assert 0.7 * q <= b["offer_total"] and b["offer_total"] <= x["total"] <= q + 5.01 and x["total"] % 10 == 0
+        else:                         # rechazo: muy por debajo de su tarifa; no se puede elegir
+            assert b["offer_total"] < 0.7 * q and x["status"] == "rejected" and x["reason"]
+            assert client.post(f"/api/orders/{poor}/bids/{x['id']}/choose", headers=LUPITA).status_code == 409
 
 
 def test_real_provider_bids_and_requests(client, clock):
@@ -776,16 +781,16 @@ def test_provider_brief_in_order_offer(client, clock):
 
 def test_bid_advice_after_three_minutes_and_raise_offer(client, clock):
     quotes = {q["name"]: q["total"] for q in _quotes(client)["quotes"]}
-    oid = _bid(client, offer=round(min(quotes.values()) * 0.6))["id"]
+    oid = _bid(client, offer=round(quotes["Agua Cristalina del Sur"] * 0.85))["id"]
     clock.t += 60
     b = client.get(f"/api/orders/{oid}/bids", headers=LUPITA).get_json()
-    assert b["bids"] and all(x["kind"] == "counter" for x in b["bids"])
+    assert any(x["kind"] == "counter" for x in b["bids"]) and not any(x["kind"] == "accept" for x in b["bids"])
     assert b["advice"] == {"ready": False, "wait_s": 120}
     clock.t += 125
     b = client.get(f"/api/orders/{oid}/bids", headers=LUPITA).get_json()
     adv = b["advice"]
     assert adv["ready"] and adv["suggested_offer"] > b["offer_total"]
-    assert adv["lowest_counter"] == min(x["total"] for x in b["bids"])
+    assert adv["lowest_counter"] == min(x["total"] for x in b["bids"] if x["kind"] == "counter")
     assert adv["tips"] and "Nadie aceptó" in adv["message"]
     # solo el organizador sube la oferta; muy baja -> 400
     assert client.post(f"/api/orders/{oid}/offer", json={"offer_total": adv["suggested_offer"]},

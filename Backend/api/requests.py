@@ -65,6 +65,7 @@ def _item(conn, o, p, view):
         "scheduled_at": o["scheduled_at"].isoformat() if o["scheduled_at"] else None,
         "funding_hours": o["funding_hours"] or funding_service.default_hours(conn, o["id"]),
         "funding_deadline": o["funding_deadline"].isoformat() if o["funding_deadline"] else None,
+        "targeted": o.get("target_provider_id") is not None,
         "client_offer": budget if o["mode"] == "bid" else None,
         "my_bid": bid_service.my_bid(conn, o["id"], p["id"]) if o["mode"] == "bid" else None,
     }
@@ -86,8 +87,9 @@ def open_requests():
         rows = conn.execute(
             OPEN_SQL + """ AND NOT EXISTS (SELECT 1 FROM order_members m
                                             WHERE m.order_id = o.id AND m.household_id = %s)
+                           AND (o.target_provider_id IS NULL OR o.target_provider_id = %s)
                            ORDER BY o.updated_at DESC LIMIT 50""",
-            (g.household["id"],),
+            (g.household["id"], g.provider["id"]),
         ).fetchall()
         items = [_item(conn, o, p, view) for o in rows if fleet.water_ok(o["water_type"], p)]
     items = [i for i in items if i["distance_km"] <= MAX_KM]

@@ -417,13 +417,15 @@ export interface ProviderBrief {
   penalized: boolean
 }
 
-export type BidKind = 'accept' | 'counter'
+export type BidKind = 'accept' | 'counter' | 'reject'
 
 export interface Bid {
   id: number
   provider: ProviderBrief
   total: number
   kind: BidKind
+  /** Motivo corto cuando la pipa rechazó el precio. */
+  reason?: string | null
   distance_km: number
   eta_min: number
   status: 'open' | 'chosen' | 'rejected'
@@ -451,6 +453,17 @@ export interface BidsResponse {
   advice_after_s?: number
   /** null cuando ya hay una pipa que aceptó tu precio (o el pedido ya no está abierto). */
   advice?: BidAdvice | null
+  /** Si la oferta es para una sola pipa. */
+  target_provider_id?: number | null
+  target_provider?: { id: number; name: string } | null
+  /** Pipas que aún no responden. */
+  pending?: number
+  /** Nadie quiere el precio: todas rechazaron o descartaste sus contraofertas. */
+  all_rejected?: boolean
+  /** Precio que el agente recomienda para que una pipa lo acepte. */
+  recommended_offer?: number | null
+  /** Ninguna pipa carga estos litros. */
+  no_capacity?: { max_liters: number; liters: number } | null
 }
 
 export type ReportCategory =

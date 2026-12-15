@@ -458,3 +458,13 @@ UPDATE orders SET funded_at = updated_at
 
 -- Aviso visible cuando el total del pedido cambió por los litros realmente juntados.
 ALTER TABLE orders ADD COLUMN IF NOT EXISTS total_adjustment JSONB;
+
+-- ---------------------------------------------------------------------
+-- Oferta estilo DiDi: las pipas pueden rechazar el precio ('reject', con motivo) y la oferta
+-- puede dirigirse a una sola pipa (orders.target_provider_id). Idempotente.
+-- ---------------------------------------------------------------------
+ALTER TABLE bids ADD COLUMN IF NOT EXISTS reason TEXT;
+ALTER TABLE bids ADD COLUMN IF NOT EXISTS quote  NUMERIC(12,2);   -- tarifa de la pipa simulada usada para decidir
+ALTER TABLE bids DROP CONSTRAINT IF EXISTS bids_kind_check;
+ALTER TABLE bids ADD CONSTRAINT bids_kind_check CHECK (kind IN ('accept','counter','reject'));
+ALTER TABLE orders ADD COLUMN IF NOT EXISTS target_provider_id INTEGER REFERENCES providers(id);

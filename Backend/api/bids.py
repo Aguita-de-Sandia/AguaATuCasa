@@ -42,6 +42,11 @@ def create_bid():
     address = body.get("address")
     address = address.strip()[:200] if isinstance(address, str) and address.strip() else None
     funding_hours = funding_service.parse_hours(body.get("funding_hours"))
+    provider_id = body.get("provider_id")
+    if provider_id in ("", None):
+        provider_id = None
+    elif isinstance(provider_id, bool) or not isinstance(provider_id, int) or provider_id <= 0:
+        raise ApiError(400, "invalid_provider_id", "provider_id debe ser un entero positivo")
     t = fleet.now()
     sched_ts = None
     if body.get("scheduled_at") not in (None, ""):
@@ -51,7 +56,8 @@ def create_bid():
     with get_conn() as conn:
         contract_service.require_not_blocked(conn, g.household["id"])
         order_id = bid_service.create_bid_order(conn, g.household["id"], liters, lat, lng, address,
-                                                offer, sched_ts, t, water, funding_hours)
+                                                offer, sched_ts, t, water, funding_hours,
+                                                provider_id)
         out = serialize_order(conn, order_id, g.household["id"])
     return jsonify(out), 201
 
@@ -90,5 +96,29 @@ def choose_bid(order_id, bid_id):
         if order["organizer_id"] != g.household["id"]:
             raise ApiError(403, "not_organizer", "Solo el organizador puede hacer esto")
         bid_service.choose(conn, order, bid_id)
+        out = serialize_order(conn, order_id, g.household["id"])
+    return jsonify(out)
+
+
+@bp.post("/api/orders/<int:order_id>/bids/<int:bid_id>/reject")
+@require_client
+def reject_bid(order_id, bid_id):
+    with get_conn() as conn:
+        order = lock_order(conn, order_id)
+        if order["organizer_id"] != g.household["id"]:
+            raise ApiError(403, "not_organizer", "Solo el organizador puede hacer esto")
+        bid_service.reject_bid(conn, order, bid_id)
+        out = serialize_order(conn, order_id, g.household["id"])
+    return jsonify(out)
+
+
+@bp.post("/api/orders/<int:order_id>/open-to-all")
+@require_client
+def open_to_all(order_id):
+    with get_conn() as conn:
+        order = lock_order(conn, order_id)
+        if order["organizer_id"] != g.household["id"]:
+            raise ApiError(403, "not_organizer", "Solo el organizador puede hacer esto")
+        bid_service.open_to_all(conn, order, fleet.now())
         out = serialize_order(conn, order_id, g.household["id"])
     return jsonify(out)

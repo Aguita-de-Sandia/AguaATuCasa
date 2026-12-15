@@ -7,6 +7,7 @@ import statistics
 from datetime import datetime
 from decimal import ROUND_HALF_UP, Decimal
 
+from core import config
 from core.errors import ApiError
 from core.utils import money, new_invite_code, num, split
 from services import contract_service
@@ -20,9 +21,12 @@ from services.fleet_service import (active_trips, auto_accept, record_adjustment
 MIN_RATIO = Decimal("0.5")        # oferta mínima: 50 % de la cotización más barata
 SIM_MAX_BIDS = 4
 SIM_RANGE_KM = 25.0
+SIM_FALLBACK_KM = 60.0            # en el demo, si hay pocas pipas cerca, responden las más cercanas hasta aquí
+SIM_MIN_STRICT = 3                # con menos de 3 candidatas "estrictas" se completa con las cercanas
 SIM_BASE_S, SIM_STEP_S = 3, 4     # la pipa i puja a los 3 + 4*i segundos
-SIM_ACCEPT_RATIO = Decimal("0.92")
-SIM_COUNTER_RATIO = Decimal("0.97")
+SIM_ACCEPT_RATIO = Decimal("0.92")   # oferta >= 92 % de su tarifa: acepta
+SIM_REJECT_BELOW = Decimal("0.70")   # oferta < 70 % de su tarifa: rechaza; entre 70 y 92 %: contraoferta
+DEMO_AUTO_ANSWER_S = 20           # pipa con cuenta real, en demo: responde sola a los 20 s
 ADVICE_AFTER_S = 180              # si en 3 min nadie acepta tu precio, el agente te aconseja
 
 
@@ -40,7 +44,9 @@ def _window_text(sched_ts):
 
 # ---------------------------------------------------------------- crear
 def create_bid_order(conn, household_id, liters, lat, lng, address, offer_total, sched_ts, t,
-                     water_type=None, funding_hours=None) -> int:
+                     water_type=None, funding_hours=None, provider_id=None) -> int:
+    if provider_id is not None:
+        _check_target(conn, household_id, provider_id, liters, water_type, t)
     quotes = build_quotes(conn, liters, lat, lng, t, water_type=water_type)
     if quotes:
         cheapest = min(Decimal(str(q["total"])) for q in quotes)
@@ -59,14 +65,14 @@ def create_bid_order(conn, household_id, liters, lat, lng, address, offer_total,
             f"""INSERT INTO orders (organizer_id, raw_text, liters_total, time_window, max_budget,
                                     status, version, invite_code, lat, lng, address, scheduled_at,
                                     mode, created_at, updated_at, offer_at, water_type,
-                                    funding_hours, delivery_mode)
+                                    funding_hours, delivery_mode, target_provider_id)
                 VALUES (%s, %s, %s, %s, %s, 'draft', 0, %s, %s, %s, %s, {sched_sql}, 'bid',
-                        to_timestamp(%s), to_timestamp(%s), to_timestamp(%s), %s, %s, %s)
+                        to_timestamp(%s), to_timestamp(%s), to_timestamp(%s), %s, %s, %s, %s)
                 ON CONFLICT (invite_code) DO NOTHING RETURNING id""",
             (household_id, f"Oferta propia: {liters:,} L por ${offer_total:,.2f}", liters,
              _window_text(sched_ts), offer_total, new_invite_code(), lat, lng, address, sched_ts,
              t, t, t, water_type, funding_hours,
-             "scheduled" if sched_ts is not None else "asap"),
+             "scheduled" if sched_ts is not None else "asap", provider_id),
         ).fetchone()
         if row:
             order_id = row["id"]
@@ -80,34 +86,80 @@ def create_bid_order(conn, household_id, liters, lat, lng, address, offer_total,
     return order_id
 
 
+def _check_target(conn, household_id, provider_id, liters, water_type, t) -> None:
+    p = conn.execute("SELECT * FROM providers WHERE id = %s", (provider_id,)).fetchone()
+    if not p or not p["active"] or p["onboarding_completed_at"] is None:
+        raise ApiError(404, "provider_not_found", "Esa pipa no está disponible")
+    me = conn.execute("SELECT clerk_user_id FROM households WHERE id = %s", (household_id,)).fetchone()
+    if me and p["clerk_user_id"] and p["clerk_user_id"] == me["clerk_user_id"]:
+        raise ApiError(403, "own_provider", "No puedes ofertarle a tu propia pipa")
+    if is_excluded(p, t) or p["id"] in settlement_service.suspended_ids(conn, t):
+        raise ApiError(403, "provider_penalized", "Esa pipa no está recibiendo ofertas por ahora")
+    require_water_match(water_type, p)
+    if liters > p["capacity_l"]:
+        raise capacity_error(p, liters)
+
+
 # ---------------------------------------------------------------- pipas simuladas
 def _round10(x: Decimal) -> Decimal:
     return max(Decimal("10"), (x / 10).quantize(Decimal("1"), rounding=ROUND_HALF_UP) * 10)
 
 
+def decide(offer: Decimal, quote: Decimal) -> tuple:
+    """Respuesta de una pipa simulada a una oferta, según su tarifa (quote).
+
+    >= 92 % de la tarifa -> ("accept", oferta); entre 70 % y 92 % -> ("counter", punto medio entre la
+    oferta y la tarifa, a $10, nunca menos que la oferta); < 70 % -> ("reject", tarifa, motivo)."""
+    offer, quote = Decimal(str(offer)), Decimal(str(quote))
+    if offer >= quote * SIM_ACCEPT_RATIO:
+        return "accept", money(offer), None
+    if offer >= quote * SIM_REJECT_BELOW:
+        mid = _round10((offer + quote) / 2)
+        if mid < offer:
+            mid = _round10_up(offer)
+        return "counter", money(min(mid, _round10_up(quote))), None
+    return "reject", money(quote), "Muy por debajo de su tarifa"
+
+
 def _simulated_candidates(conn, order, t):
-    """Pipas sembradas que pujan: abiertas, con capacidad y a 25 km o menos, de la más cercana
-    a la más lejana (la posición es la del momento en que se creó la orden: determinista)."""
+    """Pipas sembradas que responden, de la más cercana a la más lejana (la posición es la del
+    momento en que se creó la orden: determinista).
+
+    Estricto: abiertas, con capacidad, dentro de horario y a 25 km o menos. Si pasan menos de 3,
+    se completa (hasta SIM_MAX_BIDS) con las más cercanas, hasta 60 km y sin importar el horario:
+    en el demo siempre debe haber respuestas. La capacidad nunca se relaja (no hay multiviaje).
+    Orden dirigida a una pipa: solo esa pipa, si es simulada."""
     created = order["created_at"].timestamp()
     lat, lng = order_point(order)
-    rows = conn.execute(
-        "SELECT * FROM providers WHERE active AND onboarding_completed_at IS NOT NULL AND capacity_l >= %s ORDER BY id",
-        (order["liters_total"],),
-    ).fetchall()
-    out = []
+    target = order.get("target_provider_id")
     suspended = settlement_service.suspended_ids(conn, t)
+    if target:
+        rows = conn.execute("SELECT * FROM providers WHERE id = %s", (target,)).fetchall()
+    else:
+        rows = conn.execute(
+            "SELECT * FROM providers WHERE active AND onboarding_completed_at IS NOT NULL "
+            "AND capacity_l >= %s ORDER BY id", (order["liters_total"],)).fetchall()
+    strict, loose = [], []
     for p in rows:
         if (not is_simulated(p) or is_excluded(p, t) or p["id"] in suspended
                 or not fleet.water_ok(order.get("water_type"), p)):
             continue
         v = provider_view(p, None, created)
-        if v["status"] == "fuera_de_horario":
-            continue
         dist = fleet.haversine_km(v["lat"], v["lng"], lat, lng)
-        if dist <= SIM_RANGE_KM:
-            out.append((dist, p["id"], p, v))
+        item = (dist, p["id"], p, v)
+        if target:
+            strict.append(item)
+        elif v["status"] != "fuera_de_horario" and dist <= SIM_RANGE_KM:
+            strict.append(item)
+        elif dist <= SIM_FALLBACK_KM:
+            loose.append(item)
+    strict.sort(key=lambda c: (c[0], c[1]))
+    loose.sort(key=lambda c: (c[0], c[1]))
+    out = strict[:SIM_MAX_BIDS]
+    if not target and len(out) < SIM_MIN_STRICT:
+        out += loose[:SIM_MAX_BIDS - len(out)]
     out.sort(key=lambda c: (c[0], c[1]))
-    return out[:SIM_MAX_BIDS]
+    return out
 
 
 def offer_base(order) -> float:
@@ -116,35 +168,73 @@ def offer_base(order) -> float:
     return ts.timestamp()
 
 
-def ensure_simulated(conn, order, t) -> None:
+def ensure_simulated(conn, order, t) -> int:
+    """Inserta (de forma perezosa y determinista) las respuestas de las pipas simuladas.
+    Devuelve cuántas candidatas aún no responden."""
     if order["status"] != "draft" or order["max_budget"] is None:
-        return
+        return 0
     created = offer_base(order)
     elapsed = t - created
+    cands = _simulated_candidates(conn, order, t)
+    have = {r["provider_id"] for r in conn.execute(
+        "SELECT provider_id FROM bids WHERE order_id = %s", (order["id"],)).fetchall()}
+    pending = sum(1 for c in cands if c[1] not in have)
     if elapsed < SIM_BASE_S:
-        return
+        return pending
     lat, lng = order_point(order)
     weather = weather_service.get_weather(lat, lng)
     offer = Decimal(str(order["max_budget"]))
-    for i, (_, _, p, v) in enumerate(_simulated_candidates(conn, order, t)):
+    for i, (_, _, p, v) in enumerate(cands):
         at = SIM_BASE_S + SIM_STEP_S * i
         if elapsed < at:
             break
+        if p["id"] in have:
+            continue
         quote = quote_for(p, v, order["liters_total"], lat, lng, weather)["_total"]
-        if offer >= quote * SIM_ACCEPT_RATIO:
-            kind, total = "accept", money(offer)
-        else:
-            kind, total = "counter", money(_round10(quote * SIM_COUNTER_RATIO))
-        conn.execute(
-            """INSERT INTO bids (order_id, provider_id, total, kind, created_at)
-               VALUES (%s, %s, %s, %s, to_timestamp(%s)) ON CONFLICT (order_id, provider_id) DO NOTHING""",
-            (order["id"], p["id"], total, kind, created + at),
-        )
+        kind, total, reason = decide(offer, quote)
+        _insert_answer(conn, order, p["id"], total, kind, reason, created + at, quote)
+        pending -= 1
+    return pending
+
+
+def _insert_answer(conn, order, provider_id, total, kind, reason, ts, quote) -> None:
+    conn.execute(
+        """INSERT INTO bids (order_id, provider_id, total, kind, status, reason, quote, created_at)
+           VALUES (%s, %s, %s, %s, %s, %s, %s, to_timestamp(%s)) ON CONFLICT (order_id, provider_id) DO NOTHING""",
+        (order["id"], provider_id, total, kind, "rejected" if kind == "reject" else "open", reason,
+         money(quote), ts),
+    )
+
+
+def demo_auto_answer(conn, order, t) -> int:
+    """Solo en demo (tope de cobro activo): la pipa con cuenta real a la que se dirigió la oferta
+    responde sola a los 20 s con la misma lógica que las simuladas, para que nadie espere de más.
+    Devuelve 1 si aún está pendiente de responder, 0 si ya respondió o no aplica."""
+    target = order.get("target_provider_id")
+    if not target or order["status"] != "draft" or order["max_budget"] is None:
+        return 0
+    if conn.execute("SELECT 1 FROM bids WHERE order_id = %s AND provider_id = %s",
+                    (order["id"], target)).fetchone():
+        return 0
+    p = conn.execute("SELECT * FROM providers WHERE id = %s", (target,)).fetchone()
+    if not p or is_simulated(p):
+        return 0
+    if config.demo_charge_cap() is None:
+        return 1          # producción: la pipa real responde cuando quiera
+    base = offer_base(order)
+    if t - base < DEMO_AUTO_ANSWER_S:
+        return 1
+    lat, lng = order_point(order)
+    view = provider_view(p, active_trips(conn).get(p["id"]), t)
+    quote = quote_for(p, view, order["liters_total"], lat, lng, weather_service.get_weather(lat, lng))["_total"]
+    kind, total, reason = decide(Decimal(str(order["max_budget"])), quote)
+    _insert_answer(conn, order, p["id"], total, kind, reason, base + DEMO_AUTO_ANSWER_S, quote)
+    return 0
 
 
 # ---------------------------------------------------------------- consulta
 def list_bids(conn, order, t) -> dict:
-    ensure_simulated(conn, order, t)
+    pending = ensure_simulated(conn, order, t) + demo_auto_answer(conn, order, t)
     lat, lng = order_point(order)
     rows = conn.execute("SELECT * FROM bids WHERE order_id = %s", (order["id"],)).fetchall()
     trips = active_trips(conn)
@@ -156,18 +246,52 @@ def list_bids(conn, order, t) -> dict:
             provider_view(p, trips.get(p["id"]), t)
         dist = fleet.haversine_km(v["lat"], v["lng"], lat, lng)
         bids.append({
+            "_quote": b.get("quote"),
             "id": b["id"], "provider": provider_brief(p, t), "total": num(b["total"]),
-            "kind": b["kind"], "distance_km": round(dist, 2), "eta_min": fleet.eta_min(dist),
+            "kind": b["kind"], "reason": b.get("reason"), "distance_km": round(dist, 2), "eta_min": fleet.eta_min(dist),
             "status": b["status"], "created_at": b["created_at"].isoformat(),
         })
-    bids.sort(key=lambda x: (x["total"], x["eta_min"], x["id"]))
+    bids.sort(key=lambda x: (x["kind"] == "reject", x["total"], x["eta_min"], x["id"]))
     totals = [q["total"] for q in build_quotes(conn, order["liters_total"], lat, lng, t)]
     suggested = {"low": min(totals), "median": num(money(statistics.median(totals)))} if totals \
         else {"low": None, "median": None}
     out = {"offer_total": num(order["max_budget"]), "status": order["status"],
-           "suggested": suggested, "bids": bids}
+           "suggested": suggested, "bids": bids,
+           "target_provider_id": order.get("target_provider_id"), "pending": pending,
+           "target_provider": _target_brief(conn, order, t)}
+    out.update(_guidance(conn, order, bids, totals, pending, t))
     out.update(_advice(conn, order, bids, t))
+    for b in bids:
+        b.pop("_quote", None)
     return out
+
+
+def _target_brief(conn, order, t):
+    if not order.get("target_provider_id"):
+        return None
+    p = conn.execute("SELECT * FROM providers WHERE id = %s", (order["target_provider_id"],)).fetchone()
+    return {"id": p["id"], "name": p["name"]} if p else None
+
+
+def _guidance(conn, order, bids, totals, pending, t) -> dict:
+    """Qué hacer cuando nadie quiere el precio: todas rechazaron (o el cliente rechazó las
+    contraofertas), el precio que el agente recomienda y, si ninguna pipa carga los litros, el máximo."""
+    if order["status"] != "draft":
+        return {"all_rejected": False, "recommended_offer": None, "no_capacity": None}
+    offer = Decimal(str(order["max_budget"]))
+    refs = [Decimal(str(b["_quote"])) for b in bids if b.get("_quote") is not None]
+    base = min(refs) if refs else (min(Decimal(str(x)) for x in totals) if totals else None)
+    rec = _round10_up(base * SIM_ACCEPT_RATIO) if base is not None else _round10_up(offer * Decimal("1.15"))
+    rec = max(rec, _round10_up(offer + 10))
+    all_rejected = bool(bids) and pending == 0 and not any(b["status"] == "open" for b in bids)
+    no_capacity = None
+    if not bids and pending == 0 and not order.get("target_provider_id"):
+        row = conn.execute(
+            "SELECT MAX(capacity_l) AS m FROM providers WHERE active AND onboarding_completed_at IS NOT NULL").fetchone()
+        mx = row["m"] if row else None
+        if mx and order["liters_total"] > mx:
+            no_capacity = {"max_liters": int(mx), "liters": int(order["liters_total"])}
+    return {"all_rejected": all_rejected, "recommended_offer": num(rec), "no_capacity": no_capacity}
 
 
 # ---------------------------------------------------------------- consejo del agente
@@ -196,8 +320,9 @@ def _advice(conn, order, bids, t) -> dict:
     quotes = build_quotes(conn, liters, lat, lng, t, weather=weather)
     counters = sorted(Decimal(str(b["total"])) for b in open_bids if b["kind"] == "counter")
     lowest = counters[0] if counters else None
-    if lowest is not None:
-        target = _round10_up(lowest * Decimal("0.95"))
+    refs = [Decimal(str(b["_quote"])) for b in bids if b.get("_quote") is not None]
+    if refs:       # el precio que aceptaría la pipa que respondió con la tarifa más baja
+        target = _round10_up(min(refs) * SIM_ACCEPT_RATIO)
     elif quotes:
         target = _round10_up(min(Decimal(str(q["total"])) for q in quotes) * SIM_ACCEPT_RATIO)
     else:
@@ -257,12 +382,17 @@ def raise_offer(conn, order, offer, t) -> None:
         (offer, t, order["id"]),
     )
     # Las pipas demo vuelven a pujar con el precio nuevo; las reales conservan su puja.
+    # Incluye las que rechazaron (o el cliente rechazó): con precio nuevo vuelven a responder.
     sims = [r["id"] for r in conn.execute(
         "SELECT p.* FROM bids b JOIN providers p ON p.id = b.provider_id "
-        "WHERE b.order_id = %s AND b.status = 'open'", (order["id"],)).fetchall() if is_simulated(r)]
+        "WHERE b.order_id = %s AND b.status IN ('open', 'rejected')", (order["id"],)).fetchall()
+        if is_simulated(r)]
+    target = order.get("target_provider_id")
+    if target and config.demo_charge_cap() is not None:
+        sims.append(target)       # la pipa real dirigida también responde sola otra vez (demo)
     if sims:
-        conn.execute("DELETE FROM bids WHERE order_id = %s AND status = 'open' AND provider_id = ANY(%s)",
-                     (order["id"], sims))
+        conn.execute("DELETE FROM bids WHERE order_id = %s AND status IN ('open', 'rejected') "
+                     "AND provider_id = ANY(%s)", (order["id"], sims))
 
 
 
@@ -284,6 +414,8 @@ def my_bid(conn, order_id, provider_id):
 def place_provider_bid(conn, order, p, total, t) -> dict:
     if order["status"] != "draft":
         raise ApiError(409, "request_taken", "Esta solicitud ya la tomó otra pipa o se canceló")
+    if order.get("target_provider_id") and order["target_provider_id"] != p["id"]:
+        raise ApiError(403, "not_targeted", "Esta oferta se le hizo a otra pipa")
     settlement_service.require_not_suspended(conn, p["id"], t)
     if is_excluded(p, t):
         raise ApiError(403, "provider_penalized",
@@ -303,6 +435,36 @@ def place_provider_bid(conn, order, p, total, t) -> dict:
     ).fetchone()
     return {"id": b["id"], "total": num(b["total"]), "kind": b["kind"], "status": b["status"],
             "created_at": b["created_at"].isoformat()}
+
+
+# ---------------------------------------------------------------- rechazar / abrir a todas
+def _require_editable_bid_order(order) -> None:
+    contract_service.require_unlocked(order)
+    if order["mode"] != "bid":
+        raise ApiError(409, "not_a_bid_order", "Esta orden no es de oferta propia")
+    if order["status"] != "draft":
+        raise ApiError(409, "order_not_editable", "Ya elegiste una pipa: la oferta no se puede cambiar")
+
+
+def reject_bid(conn, order, bid_id) -> None:
+    """El cliente descarta una contraoferta (o aceptación): deja de poder elegirse."""
+    _require_editable_bid_order(order)
+    bid = conn.execute("SELECT * FROM bids WHERE id = %s AND order_id = %s", (bid_id, order["id"])).fetchone()
+    if not bid:
+        raise ApiError(404, "bid_not_found", "No existe esa puja")
+    if bid["status"] != "open":
+        raise ApiError(409, "bid_not_open", "Esa puja ya no está disponible")
+    conn.execute("UPDATE bids SET status = 'rejected' WHERE id = %s", (bid_id,))
+
+
+def open_to_all(conn, order, t) -> None:
+    """Convierte una oferta dirigida a una sola pipa en oferta abierta a las pipas cercanas.
+    La respuesta de la pipa original (si ya dio una) se conserva."""
+    _require_editable_bid_order(order)
+    if not order.get("target_provider_id"):
+        raise ApiError(409, "not_targeted", "Esta oferta ya está abierta a todas las pipas cercanas")
+    conn.execute("UPDATE orders SET target_provider_id = NULL, offer_at = to_timestamp(%s), "
+                 "updated_at = now() WHERE id = %s", (t, order["id"]))
 
 
 # ---------------------------------------------------------------- elegir

@@ -110,6 +110,8 @@ export function createBidOrder(
     offer_total: number
     funding_hours?: number
     water_type?: WaterType
+    /** Oferta dirigida a una sola pipa. */
+    provider_id?: number
   },
 ) {
   return request<Order>('/api/orders/bid', { method: 'POST', body: input })
@@ -130,6 +132,16 @@ export function getBids(request: Request, orderId: string) {
 /** Solo el organizador: elige la puja y el pedido pasa a oferta lista. */
 export function chooseBid(request: Request, orderId: string, bidId: number) {
   return request<Order>(`/api/orders/${orderId}/bids/${bidId}/choose`, { method: 'POST' })
+}
+
+/** Solo el organizador: descarta una contraoferta; ya no se puede elegir. */
+export function rejectBid(request: Request, orderId: string, bidId: number) {
+  return request<unknown>(`/api/orders/${orderId}/bids/${bidId}/reject`, { method: 'POST' })
+}
+
+/** Solo el organizador: convierte una oferta dirigida a una pipa en oferta a todas las cercanas. */
+export function openOfferToAll(request: Request, orderId: string) {
+  return request<unknown>(`/api/orders/${orderId}/open-to-all`, { method: 'POST' })
 }
 
 /** Cambia MIS litros (solo si el pedido es editable y no he pagado). */
