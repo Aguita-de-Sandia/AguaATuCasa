@@ -637,11 +637,11 @@ export async function backendApi<T>(
       row.refunded > 0
         ? 'Devuelto a tu hogar'
         : row.retained > 0
-          ? 'Retenido: en mediación por tu reporte'
+          ? 'Reporte en revisión'
           : row.released > 0
-            ? 'Liberado al proveedor'
+            ? 'Entrega confirmada'
             : row.pending > 0
-              ? 'En custodia hasta confirmar la entrega'
+              ? 'Pago recibido por CoDi, falta confirmar la entrega'
               : 'Sin pagos todavía'
     const settlement: Settlement = {
       order_id: String(o.id),

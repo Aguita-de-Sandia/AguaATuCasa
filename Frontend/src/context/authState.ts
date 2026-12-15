@@ -9,7 +9,7 @@ export interface AuthContextValue {
   isSignedIn: boolean
   user: UserProfile | null
   hasCompletedOnboarding: boolean
-  getToken: () => Promise<string | null>
+  getToken: (opts?: { skipCache?: boolean }) => Promise<string | null>
   /** Modo activo de esta pestaña, o null si aún no elige (o tiene dos perfiles y no escoge). */
   side: Side | null
   /** Perfiles registrados de la cuenta: [], ['cliente'], ['proveedor'] o los dos. */

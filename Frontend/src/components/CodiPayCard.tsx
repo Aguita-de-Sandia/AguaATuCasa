@@ -120,7 +120,7 @@ export function CodiPayCard({ orderId, paid, amountMxn, disabled, onPaid, onOrde
           ))}
         </dl>
         <p className="mt-2 text-xs text-ink-muted">
-          Tu parte ({mxn(charge?.amount ?? amountMxn)}) quedó en resguardo hasta que confirmes la entrega.
+          Tu parte ({mxn(charge?.amount ?? amountMxn)}) ya se pagó. El dinero no pasa por la plataforma; confirma la entrega para cerrar el pedido.
         </p>
       </div>
     )

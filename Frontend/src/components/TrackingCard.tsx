@@ -13,7 +13,7 @@ function mmss(totalS: number): string {
  * (la posición viene de /api/orders/:id/tracking y se interpola entre consultas).
  * Solo aparece con la pipa programada, en camino o ya llegó.
  */
-export function TrackingCard({ live }: { live: LiveTracking }) {
+export function TrackingCard({ live, arrived = false }: { live: LiveTracking; arrived?: boolean }) {
   const { tracking, truck, remainingS, progress } = live
   if (!tracking || !['programada', 'en_camino', 'llego'].includes(tracking.phase)) return null
 
@@ -23,7 +23,9 @@ export function TrackingCard({ live }: { live: LiveTracking }) {
     tracking.distance_km != null ? Math.max(0, tracking.distance_km * (1 - progress)) : null
 
   const headline =
-    tracking.phase === 'en_camino'
+    arrived && tracking.phase === 'en_camino'
+      ? 'Llegó la pipa'
+      : tracking.phase === 'en_camino'
       ? remainingS !== null && remainingS > 1
         ? `Llega en ${mmss(remainingS)}`
         : 'Llegando'
@@ -46,7 +48,7 @@ export function TrackingCard({ live }: { live: LiveTracking }) {
             {headline}
           </h2>
         </div>
-        {tracking.phase === 'en_camino' && (
+        {tracking.phase === 'en_camino' && !arrived && (
           <div className="flex items-center gap-3 text-xs font-semibold text-ink-muted">
             {tracking.eta_min !== null && (
               <span className="inline-flex items-center gap-1">

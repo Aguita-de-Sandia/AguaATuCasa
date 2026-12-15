@@ -41,9 +41,10 @@ function ClerkAuthBridge({ children }: { children: ReactNode }) {
 
   const uid = clerkUser?.id
 
-  const getToken = useCallback(async () => {
+  // Siempre se pide a Clerk en cada llamada (nunca se guarda en una variable).
+  const getToken = useCallback(async (opts?: { skipCache?: boolean }) => {
     try {
-      return await clerkGetToken()
+      return await clerkGetToken(opts?.skipCache ? { skipCache: true } : undefined)
     } catch {
       return null
     }

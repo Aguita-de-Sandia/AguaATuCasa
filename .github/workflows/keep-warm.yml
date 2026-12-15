@@ -1,12 +1,13 @@
 # Mantiene despierta la API en Render Free (se duerme tras 15 min sin tráfico; el arranque en frío
-# tarda 30-60 s). Pega a /api/health cada 10 min de 12:00 a 05:59 UTC (6:00-23:59 CDMX).
+# tarda 30-60 s). Pega a /api/health cada 5 min, todo el día, durante la evaluación (15-dic a 31-ene):
+# el jurado puede revisar a cualquier hora. Un servicio 24/7 cabe en las 750 h/mes del plan Free.
 # Nota: GitHub puede retrasar los cron de Actions unos minutos y los pausa si el repo está
 # 60 días sin actividad.
 name: keep-warm
 
 on:
   schedule:
-    - cron: '*/10 12-23,0-5 * * *'
+    - cron: '*/5 * * * *'
   workflow_dispatch:
 
 permissions: {}

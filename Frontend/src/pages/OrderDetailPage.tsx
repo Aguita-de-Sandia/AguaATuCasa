@@ -28,6 +28,7 @@ import { TrackingCard } from '../components/TrackingCard'
 import { StatusBadge } from '../components/StatusBadge'
 import { TablaReparto } from '../components/TablaReparto'
 import { CodiPayCard } from '../components/CodiPayCard'
+import { RetryNotice } from '../components/RetryNotice'
 import { BidsPanel } from '../components/client/BidsPanel'
 import { MyLitersCard } from '../components/client/MyLitersCard'
 import { CancelOrderDialog } from '../components/client/CancelOrderDialog'
@@ -95,12 +96,19 @@ function NowCard({
   )
 }
 
+function settlementLabel(s: { paid: number; released: number; held: number; refunded: number }): string {
+  if (s.refunded > 0) return 'Devuelto a tu hogar'
+  if (s.released > 0 && s.held <= 0) return 'Entrega confirmada'
+  if (s.held > 0) return 'Pago recibido por CoDi, falta confirmar la entrega'
+  return s.paid > 0 ? 'Pago recibido por CoDi' : 'Sin pagos todavía'
+}
+
 export function OrderDetailPage() {
   const { id } = useParams<{ id: string }>()
   const routerState = useLocation().state
   const { user } = useAppAuth()
   const { request } = useApi()
-  const { order, setOrder, loading, error, refresh } = useOrder(id)
+  const { order, setOrder, loading, error, softError, refresh } = useOrder(id)
 
   const [toast, setToast] = useState<{ tone: 'info' | 'warn' | 'ok'; text: string } | null>(null)
   const [copied, setCopied] = useState(false)
@@ -180,6 +188,7 @@ export function OrderDetailPage() {
         body: { max_budget: value },
       })
       setOrder(updated)
+      void refresh()
       setNewBudget(null)
       if (updated.mode !== 'direct') {
         // El agente vuelve a buscar con el nuevo máximo; mientras, las pipas
@@ -233,6 +242,7 @@ export function OrderDetailPage() {
         method: 'POST',
       })
       setOrder(updated)
+      void refresh()
       if (updated.status === 'no_offer') {
         showToast('warn', 'Nadie aceptó tus condiciones, no se cobró nada.')
       } else {
@@ -254,6 +264,7 @@ export function OrderDetailPage() {
         body: { version: order.offer.version, accept_contract: true },
       })
       setOrder(updated)
+      void refresh()
       setContractDialog(null)
       showToast('ok', 'Firmaste el contrato. Paga tu parte para que quede vigente.')
     } catch (err) {
@@ -295,12 +306,13 @@ export function OrderDetailPage() {
         },
       })
       setOrder(updated)
+      void refresh()
       setShowIssueForm(false)
       showToast(
         ok ? 'ok' : 'warn',
         ok
           ? 'Entrega confirmada para tu hogar.'
-          : 'Problema reportado: lo controvertido queda retenido bajo revisión.',
+          : 'Problema reportado: tu reporte quedó en revisión.',
       )
     } catch (err) {
       showToast('warn', err instanceof Error ? err.message : 'Error al registrar confirmación.')
@@ -319,9 +331,7 @@ export function OrderDetailPage() {
 
   if (error || !order) {
     return (
-      <div className="rounded-2xl border border-error/30 bg-error/10 p-6 text-sm text-error">
-        {error ?? 'Pedido no encontrado.'}
-      </div>
+      <RetryNotice message={error ?? 'Pedido no encontrado.'} onRetry={() => void refresh()} />
     )
   }
 
@@ -354,7 +364,21 @@ export function OrderDetailPage() {
   const offerStage = Boolean(order.offer) && !biddingOpen && !deliveryOpen && !finished && !isCancelled && Boolean(myMember)
   // El horario ("¿Cuándo la quieres?") va dentro de la tarjeta "Te toca a ti"; si no hay tarjeta de pago, en la barra del grupo.
   const scheduleInCard = offerStage
-  const scheduleNode = (
+  // Con el pedido pagado y entrega inmediata no hay nada que elegir ni "esperar": se muestra el estado real.
+  const hideSchedule = paidStatus && order.delivery_mode !== 'scheduled'
+  const fundedLine =
+    order.status === 'completed'
+      ? 'Pagado al 100%. Entrega confirmada. Pedido cerrado.'
+      : order.status === 'disputed'
+        ? 'Pagado al 100%. Entrega con reporte en revisión.'
+        : arrived
+          ? 'Pagado al 100%. La pipa llegó: confirma que recibiste el agua.'
+          : phase === 'en_camino'
+            ? 'Pagado al 100%. La pipa va en camino.'
+            : phase === 'programada'
+              ? 'Pagado al 100%. La pipa está programada.'
+              : 'Pagado al 100%. La pipa está por salir.'
+  const scheduleNode = hideSchedule ? null : (
     <ScheduleChooser
       order={order}
       isOrganizer={isOrganizer}
@@ -399,8 +423,8 @@ export function OrderDetailPage() {
       >
         <p>
           {order.status === 'completed'
-            ? 'Todos los hogares confirmaron. Tu pago ya se liberó a la pipa.'
-            : 'Un hogar reportó un problema: lo controvertido queda retenido bajo revisión.'}
+            ? 'Entrega confirmada. Pedido cerrado.'
+            : 'Un hogar reportó un problema: el reporte está en revisión.'}
         </p>
       </NowCard>
     )
@@ -415,7 +439,7 @@ export function OrderDetailPage() {
           Acordados: <strong className="text-ink">{myMember!.liters.toLocaleString('es-MX')} L</strong>
           {myMember!.driver_delivered_liters !== null &&
             ` · El repartidor registró ${myMember!.driver_delivered_liters.toLocaleString('es-MX')} L`}
-          . Al confirmar se libera tu pago a la pipa.
+          . Confirma que recibiste el agua para cerrar el pedido.
         </p>
         {myMember!.driver_photo_url && (
           <img
@@ -584,7 +608,7 @@ export function OrderDetailPage() {
           </div>
           {iPaid ? (
             <p>
-              Tu parte está en resguardo. La pipa sale cuando el grupo complete el total ({fundingPercent} % pagado).
+              Pago recibido por CoDi. El dinero no pasa por la plataforma. La pipa sale cuando el grupo complete el total ({fundingPercent} % pagado).
             </p>
           ) : (
             contractNote
@@ -596,7 +620,8 @@ export function OrderDetailPage() {
             amountMxn={myMember.amount_mxn}
             onPaid={(updated) => {
               setOrder(updated)
-              showToast('ok', 'Pago CoDi recibido. Tu parte quedó en resguardo.')
+      void refresh()
+              showToast('ok', 'Pago recibido por CoDi. El dinero no pasa por la plataforma.')
               void refresh()
             }}
             onOrder={setOrder}
@@ -809,7 +834,7 @@ export function OrderDetailPage() {
     settlement && (settlement.paid > 0 || settlement.refunded > 0) ? (
       <div className="space-y-2 rounded-2xl border border-line bg-surface-raised p-4 shadow-2xs">
         <p className="text-xs text-ink-subtle">
-          {settlement.member_name} · {settlement.status_label}
+          {settlement.member_name} · {settlementLabel(settlement)}
         </p>
         <div className="grid grid-cols-2 gap-3">
           <div className="rounded-xl bg-surface p-3">
@@ -817,11 +842,11 @@ export function OrderDetailPage() {
             <p className="mt-0.5 cifra-md text-ink">${settlement.paid.toLocaleString('es-MX')}</p>
           </div>
           <div className="rounded-xl bg-aceptado/10 p-3">
-            <p className="nota text-aceptado">Liberado</p>
+            <p className="nota text-aceptado">Confirmado</p>
             <p className="mt-0.5 cifra-md text-aceptado">${settlement.released.toLocaleString('es-MX')}</p>
           </div>
           <div className="rounded-xl bg-ambar-50 p-3">
-            <p className="nota text-pendiente">Retenido</p>
+            <p className="nota text-pendiente">Por confirmar</p>
             <p className="mt-0.5 cifra-md text-ink">${settlement.held.toLocaleString('es-MX')}</p>
           </div>
           <div className="rounded-xl bg-azul-cielo-100 p-3">
@@ -870,9 +895,9 @@ export function OrderDetailPage() {
   if (liquidSection) {
     sideTabs.push({
       key: 'liquidacion',
-      label: 'Liquidación',
+      label: 'Pagos',
       icon: <Receipt className="h-4 w-4" aria-hidden />,
-      summary: settlement?.status_label,
+      summary: settlement ? settlementLabel(settlement) : undefined,
       node: liquidSection,
     })
   }
@@ -901,9 +926,7 @@ export function OrderDetailPage() {
         />
       </div>
       <p className="mt-1.5 text-xs text-ink-subtle">
-        {fundingPercent >= 100
-          ? 'Pagado al 100%: la pipa ya puede salir a entregar.'
-          : 'La pipa sale cuando el grupo complete el pago.'}
+        {fundingPercent >= 100 ? fundedLine : 'La pipa sale cuando el grupo complete el pago.'}
         {contractSigned && ' Precio y litros bloqueados por el contrato firmado.'}
       </p>
       {pendingFunding && (
@@ -925,12 +948,18 @@ export function OrderDetailPage() {
           )}
         </div>
       )}
-      {!scheduleInCard && !isCancelled && !finished && <div className="mt-2">{scheduleNode}</div>}
+      {!scheduleInCard && !isCancelled && !finished && scheduleNode && <div className="mt-2">{scheduleNode}</div>}
     </section>
   ) : null
 
   return (
     <div className="flex flex-col gap-3 lg:h-full lg:min-h-0">
+      {softError && (
+        <RetryNotice
+          message="No pudimos actualizar tu pedido. Mostramos lo último que tenemos."
+          onRetry={() => void refresh()}
+        />
+      )}
       {toast && (
         <div
           role="status"
@@ -1039,7 +1068,7 @@ export function OrderDetailPage() {
         <div className="min-w-0 space-y-3 lg:min-h-0 lg:overflow-y-auto lg:pr-1">
           {now}
           {!isDesktop && fundingSection}
-          {showTracking && <TrackingCard live={live} />}
+          {showTracking && <TrackingCard live={live} arrived={arrived} />}
           {raiseBudget}
 
           {order.offer && (order.can_rate || order.my_rating) && (

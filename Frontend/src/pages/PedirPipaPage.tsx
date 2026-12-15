@@ -7,6 +7,7 @@ import {
   Droplets,
   HandCoins,
   Home,
+  Loader2,
   Navigation,
   Route,
   Truck,
@@ -164,6 +165,16 @@ export function PedirPipaPage() {
   const [tooSmall, setTooSmall] = useState<TooSmallQuote[]>([])
   const [loadingQuotes, setLoadingQuotes] = useState(false)
   const [quotesError, setQuotesError] = useState<string | null>(null)
+  // Tras ~4 s buscando, avisamos que el servidor puede estar despertando.
+  const [slowQuotes, setSlowQuotes] = useState(false)
+  useEffect(() => {
+    if (!loadingQuotes) return
+    const id = window.setTimeout(() => setSlowQuotes(true), 4000)
+    return () => {
+      window.clearTimeout(id)
+      setSlowQuotes(false)
+    }
+  }, [loadingQuotes])
   const [selectedId, setSelectedId] = useState<number | null>(null)
 
   // Paso 4: confirmar; ¿cuánto quieres pagar? El precio de la pipa o el mío (estilo DiDi)
@@ -747,7 +758,12 @@ export function PedirPipaPage() {
                       Pipas cerca de ti{quotes.length > 0 && ` (${quotes.length})`}
                     </h2>
                     {loadingQuotes && quotes.length === 0 && (
-                      <p className="mt-2 text-sm text-ink-subtle">Buscando pipas...</p>
+                      <p role="status" className="mt-2 flex items-center gap-2 text-sm text-ink-subtle">
+                        <Loader2 className="h-4 w-4 shrink-0 animate-spin" aria-hidden />
+                        {slowQuotes
+                          ? 'El servidor está despertando, puede tardar unos segundos…'
+                          : 'Buscando pipas...'}
+                      </p>
                     )}
                     {quotesError && (
                       <p className="mt-2 rounded-xl border border-error/30 bg-error/10 px-3 py-2 text-xs font-semibold text-error">

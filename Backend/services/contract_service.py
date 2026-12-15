@@ -20,6 +20,7 @@ import json
 from datetime import timedelta
 from decimal import Decimal
 
+from core import config
 from core.errors import ApiError
 from core.utils import money, num
 from services import fleet_logic as fleet
@@ -317,6 +318,14 @@ def cancel_quotes(conn, order, now: float) -> dict:
 
 
 # ---------------------------------------------------------------- cláusulas
+def _demo_clause() -> str:
+    cap = config.demo_charge_cap()
+    if cap is None:
+        return ""
+    return (f" Durante la demostración, el cobro de ${cap:.2f} MXN de cada hogar llega a la "
+            f"{config.DEMO_RECEIVER} y no a la CLABE de la pipa.")
+
+
 def terms(conn, order) -> list:
     c = json_value(order["contract"]) or {}
     prov = c.get("provider")
@@ -334,8 +343,8 @@ def terms(conn, order) -> list:
         f"Precio fijo: el total del pedido es {price} MXN por {liters:,} litros. Una vez firmado "
         "el contrato, el precio, los litros, la pipa y el reparto entre hogares ya no cambian.",
         "Cada hogar paga únicamente su parte del total, según los litros que pidió.",
-        f"Forma de pago: por CoDi, a la cuenta (CLABE) de {pipa}. La plataforma no recibe ni "
-        "retiene tu dinero.",
+        f"Forma de pago: por CoDi, directo a la cuenta (CLABE) de {pipa}. El dinero nunca pasa por la "
+        "plataforma: no lo recibe ni lo guarda." + _demo_clause(),
         "Antes de que el pedido esté pagado completo el viaje no está confirmado: si cancela cualquiera de "
         "las partes con el contrato firmado, es sin costo y sin sanción para nadie (la pipa no recibe "
         "strike y al cliente no le cuenta para el bloqueo). Quien ya pagó recibe el 100 %. Con el pedido "
@@ -354,7 +363,7 @@ def terms(conn, order) -> list:
         "Retraso: si la pipa no llega 60 minutos después de la hora pactada" +
         (f" ({when})" if when else "") + " o de su tiempo estimado de llegada, puedes cancelar "
         "gratis, recibes el 100 % y la amonestación se carga a la pipa.",
-        "Reembolsos: como la plataforma no tiene una cuenta concentradora, los reembolsos los hace "
+        "Reembolsos: como el dinero nunca pasa por la plataforma, los reembolsos los hace "
         "la pipa directamente a cada hogar; quedan registrados como pendientes hasta que la pipa los "
         "marque como hechos.",
         "Las amonestaciones no se cobran por CoDi desde la plataforma: la del cliente se descuenta de "
