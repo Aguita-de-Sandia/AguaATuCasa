@@ -1019,7 +1019,7 @@ export function OrderDetailPage() {
         {/* Columna principal: lo que sigue (contrato, pago, seguimiento) */}
         <div className="min-w-0 space-y-3 lg:min-h-0 lg:overflow-y-auto lg:pr-1">
           {now}
-          {fundingSection}
+          {!isDesktop && fundingSection}
           {showTracking && <TrackingCard live={live} />}
           {raiseBudget}
 
@@ -1058,6 +1058,7 @@ export function OrderDetailPage() {
         <div className={`min-w-0 lg:flex lg:min-h-0 lg:flex-col ${justShared ? 'order-first lg:order-none' : ''}`}>
           {isDesktop ? (
             <>
+              {fundingSection && <div className="mb-3 shrink-0">{fundingSection}</div>}
               <div
                 role="tablist"
                 aria-label="Detalles del pedido"

@@ -1,9 +1,10 @@
 import { Droplets, Truck } from 'lucide-react'
 import { useState } from 'react'
-import { Navigate, useLocation } from 'react-router-dom'
+import { Link, Navigate, useLocation } from 'react-router-dom'
 import { getHomePathForSide, getIntent, setIntent, takeNext, useAppAuth } from '../context/authState'
 import { SignInForm } from '../components/auth/SignInForm'
 import { SignUpForm } from '../components/auth/SignUpForm'
+import { useDemoNotice } from '../context/demoNoticeState'
 import type { Side } from '../types'
 
 const CHOICES: Array<{ side: Side; title: string; subtitle: string; icon: typeof Droplets }> = [
@@ -13,6 +14,7 @@ const CHOICES: Array<{ side: Side; title: string; subtitle: string; icon: typeof
 
 export function LoginPage() {
   const { isLoaded, isSignedIn, side } = useAppAuth()
+  const { openDemoNotice } = useDemoNotice()
   const location = useLocation()
   const [intent, setIntentState] = useState<Side | null>(() => getIntent())
   // Clerk manda aquí con ?modo=registro (p. ej. desde el botón "Crear cuenta")
@@ -138,6 +140,14 @@ export function LoginPage() {
           )}
 
         </div>
+        <p className="flex flex-wrap items-center justify-center gap-x-4 text-xs text-white/70 md:col-span-2">
+          <button type="button" onClick={openDemoNotice} className="inline-flex min-h-11 items-center font-bold underline hover:text-white">
+            Aviso de demostración
+          </button>
+          <Link to="/privacidad" className="inline-flex min-h-11 items-center font-bold underline hover:text-white">
+            Aviso de privacidad
+          </Link>
+        </p>
       </div>
     </div>
   )

@@ -1,8 +1,10 @@
 import { Show, UserButton } from '@clerk/react'
-import { ClipboardList, MapPin, type LucideIcon } from 'lucide-react'
+import { ClipboardList, Info, MapPin, ShieldCheck, type LucideIcon } from 'lucide-react'
 import { Suspense } from 'react'
-import { Link, NavLink, Outlet, useLocation } from 'react-router-dom'
+import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
 import { useAppAuth } from '../context/authState'
+import { DemoNoticeChip } from './DemoNotice'
+import { useDemoNotice } from '../context/demoNoticeState'
 import { Logo } from './Logo'
 import { SideSwitcher } from './SideSwitcher'
 
@@ -27,6 +29,8 @@ function RouteFallback() {
 export function Layout() {
   const { user } = useAppAuth()
   const { pathname } = useLocation()
+  const navigate = useNavigate()
+  const { openDemoNotice } = useDemoNotice()
   // Pantalla de mapa: ocupa todo el panel, sin márgenes ni scroll propio.
   const fullBleed = pathname === '/pedir'
   // Detalle de pedido: en escritorio ocupa el alto del panel (sin scroll de página).
@@ -42,9 +46,19 @@ export function Layout() {
           <span className="titulo-md truncate text-ink max-[420px]:sr-only">Agua en tu Casa</span>
         </Link>
         <div className="flex shrink-0 items-center gap-2">
+          <DemoNoticeChip />
           <Show when="signed-in">
             <SideSwitcher compact />
-            <UserButton />
+            <UserButton>
+              <UserButton.MenuItems>
+                <UserButton.Action label="Aviso de demostración" labelIcon={<Info className="h-4 w-4" />} onClick={openDemoNotice} />
+                <UserButton.Action
+                  label="Aviso de privacidad"
+                  labelIcon={<ShieldCheck className="h-4 w-4" />}
+                  onClick={() => navigate('/privacidad')}
+                />
+              </UserButton.MenuItems>
+            </UserButton>
           </Show>
           <Show when="signed-out">
             <Link
@@ -88,6 +102,13 @@ export function Layout() {
             </li>
           ))}
         </ul>
+        <Link
+          to="/privacidad"
+          className="mx-2 mt-2 hidden min-h-9 items-center gap-2 rounded-lg px-3 text-xs font-bold text-ink-subtle hover:bg-surface-sunken hover:text-ink md:flex"
+        >
+          <ShieldCheck className="h-4 w-4" aria-hidden />
+          Aviso de privacidad
+        </Link>
       </nav>
 
       <main className={fullBleed ? 'min-h-0 min-w-0' : 'min-h-0 min-w-0 overflow-x-hidden overflow-y-auto overscroll-contain'}>

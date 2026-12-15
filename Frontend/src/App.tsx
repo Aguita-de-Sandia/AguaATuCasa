@@ -1,5 +1,6 @@
 import { lazy, Suspense, type ReactNode } from 'react'
 import { HashRouter, Navigate, Route, Routes, useLocation } from 'react-router-dom'
+import { DemoNoticeProvider } from './components/DemoNotice'
 import { Layout } from './components/Layout'
 import { AppAuthProvider } from './context/AuthContext'
 import { getHomePathForSide, rememberNext, takeNext, useAppAuth } from './context/authState'
@@ -7,6 +8,7 @@ import type { Side } from './types'
 
 // Cada pantalla se baja solo cuando se visita (los exports son nombrados, de ahí el .then).
 const LoginPage = lazy(() => import('./pages/LoginPage').then((m) => ({ default: m.LoginPage })))
+const PrivacyPage = lazy(() => import('./pages/PrivacyPage').then((m) => ({ default: m.PrivacyPage })))
 const OnboardingPage = lazy(() => import('./pages/OnboardingPage').then((m) => ({ default: m.OnboardingPage })))
 const PedirPipaPage = lazy(() => import('./pages/PedirPipaPage').then((m) => ({ default: m.PedirPipaPage })))
 const MyOrdersPage = lazy(() => import('./pages/MyOrdersPage').then((m) => ({ default: m.MyOrdersPage })))
@@ -88,9 +90,11 @@ export default function App() {
   return (
     <AppAuthProvider>
       <HashRouter>
+        <DemoNoticeProvider>
         <Suspense fallback={<PageSkeleton />}>
         <Routes>
           <Route path="/login" element={<LoginPage />} />
+          <Route path="/privacidad" element={<PrivacyPage />} />
           <Route path="/onboarding" element={<OnboardingPage />} />
           <Route
             path="/"
@@ -129,6 +133,7 @@ export default function App() {
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
         </Suspense>
+        </DemoNoticeProvider>
       </HashRouter>
     </AppAuthProvider>
   )

@@ -1,8 +1,10 @@
 import { UserButton } from '@clerk/react'
-import { Bot, House, Inbox, Tags, Truck, UserRound, type LucideIcon } from 'lucide-react'
+import { Bot, House, Inbox, Info, ShieldCheck, Tags, Truck, UserRound, type LucideIcon } from 'lucide-react'
 import { lazy, Suspense, useEffect, type ReactNode } from 'react'
-import { NavLink, Route, Routes, useNavigate } from 'react-router-dom'
+import { Link, NavLink, Route, Routes, useNavigate } from 'react-router-dom'
+import { DemoNoticeChip } from '../components/DemoNotice'
 import { Logo } from '../components/Logo'
+import { useDemoNotice } from '../context/demoNoticeState'
 import { SideSwitcher } from '../components/SideSwitcher'
 import { useProviderOnboarding } from '../hooks/useProviderOnboarding'
 import { OnboardingWizard } from './onboarding/OnboardingWizard'
@@ -29,6 +31,7 @@ const NAV: { to: string; label: string; icon: LucideIcon; end?: boolean }[] = [
 export function ProviderApp() {
   const onboarding = useProviderOnboarding()
   const navigate = useNavigate()
+  const { openDemoNotice } = useDemoNotice()
   // Al terminar el alta se vuelve a Inicio (donde está la bienvenida), no a la sección donde se quedó.
   useEffect(() => {
     if (onboarding.justFinished) navigate('/proveedor', { replace: true })
@@ -55,8 +58,18 @@ export function ProviderApp() {
           </span>
         </div>
         <div className="flex items-center gap-2">
+          <DemoNoticeChip />
           <SideSwitcher compact />
-          <UserButton />
+          <UserButton>
+            <UserButton.MenuItems>
+              <UserButton.Action label="Aviso de demostración" labelIcon={<Info className="h-4 w-4" />} onClick={openDemoNotice} />
+              <UserButton.Action
+                label="Aviso de privacidad"
+                labelIcon={<ShieldCheck className="h-4 w-4" />}
+                onClick={() => navigate('/privacidad')}
+              />
+            </UserButton.MenuItems>
+          </UserButton>
         </div>
       </header>
 
@@ -84,6 +97,13 @@ export function ProviderApp() {
             </li>
           ))}
         </ul>
+        <Link
+          to="/privacidad"
+          className="mx-2 mt-2 hidden min-h-9 items-center gap-2 rounded-lg px-3 text-xs font-bold text-ink-subtle hover:bg-surface-sunken hover:text-ink md:flex"
+        >
+          <ShieldCheck className="h-4 w-4" aria-hidden />
+          Aviso de privacidad
+        </Link>
       </nav>
 
       <main className="@container min-h-0 overflow-y-auto md:overflow-hidden">

@@ -1,5 +1,6 @@
 import { useSignUp } from '@clerk/react'
 import { useState, type FormEvent } from 'react'
+import { Link } from 'react-router-dom'
 import { goHome, inputClass, primaryBtn, spanishError } from './authUtils'
 
 /** Crear cuenta: correo + contraseña + código de verificación (todo dentro de la app). */
@@ -8,6 +9,7 @@ export function SignUpForm() {
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [code, setCode] = useState('')
+  const [accepted, setAccepted] = useState(false)
   const [sent, setSent] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const busy = fetchStatus === 'fetching'
@@ -66,7 +68,27 @@ export function SignUpForm() {
             className={inputClass}
             placeholder="Mínimo 8 caracteres"
           />
-          <button type="submit" disabled={busy || !email || password.length < 8} className={primaryBtn}>
+          <div className="flex items-start gap-2 pt-1">
+            <input
+              id="su-privacy"
+              type="checkbox"
+              required
+              checked={accepted}
+              onChange={(e) => setAccepted(e.target.checked)}
+              className="mt-0.5 h-5 w-5 shrink-0 accent-turquesa-600"
+            />
+            <label htmlFor="su-privacy" className="text-xs text-ink">
+              Leí y acepto el Aviso de privacidad
+            </label>
+          </div>
+          <p className="text-xs text-ink-muted">
+            Al crear tu cuenta aceptas el{' '}
+            <Link to="/privacidad" className="font-bold text-turquesa-700 underline">
+              Aviso de privacidad
+            </Link>
+            .
+          </p>
+          <button type="submit" disabled={busy || !email || password.length < 8 || !accepted} className={primaryBtn}>
             Crear cuenta
           </button>
         </form>
