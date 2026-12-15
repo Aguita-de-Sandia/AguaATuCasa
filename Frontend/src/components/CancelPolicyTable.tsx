@@ -50,14 +50,44 @@ function build(policy: CancelPolicy, side: 'client' | 'provider') {
 const ROWS = ['Antes de pagar', 'Ya pagado, antes de salir', 'En camino']
 
 /** Tabla "Si se cancela": qué pasa, quién lo recibe y cómo se cobra según la fase y quién cancela. */
-export function CancelPolicyTable({ policy, side }: { policy: CancelPolicy; side: 'client' | 'provider' }) {
+export function CancelPolicyTable({
+  policy,
+  side,
+  headingAs: Heading = 'h3',
+}: {
+  policy: CancelPolicy
+  side: 'client' | 'provider'
+  headingAs?: 'h2' | 'h3'
+}) {
   const { mine, other } = build(policy, side)
   const otherName = side === 'client' ? 'la pipa' : 'el cliente'
   return (
     <section aria-label="Si se cancela" className="space-y-1.5">
-      <h3 className="etiqueta text-ink-muted">Si se cancela</h3>
-      <div className="overflow-x-auto rounded-xl border border-line">
-        <table className="w-full min-w-[34rem] border-collapse text-left text-xs">
+      <Heading className="etiqueta text-ink-muted">Si se cancela</Heading>
+      {/* Móvil: una tarjeta por momento, sin desplazamiento horizontal. */}
+      <ul className="space-y-2 md:hidden">
+        {ROWS.map((label, i) => (
+          <li key={label} className="rounded-xl border border-line bg-surface-raised p-3 text-xs">
+            <p className="font-bold text-ink">{label}</p>
+            <dl className="mt-2 space-y-2">
+              {[
+                ['Cancelas tú', mine[i]],
+                [`Cancela ${otherName}`, other[i]],
+              ].map(([who, cell]) => (
+                <div key={who as string} className="rounded-lg bg-surface px-2.5 py-2">
+                  <dt className="font-semibold text-ink-muted">{who as string}</dt>
+                  <dd className="mt-0.5 text-ink">
+                    <strong>{(cell as Cell).main}</strong>
+                    <span className="mt-0.5 block text-ink-muted">{(cell as Cell).detail}</span>
+                  </dd>
+                </div>
+              ))}
+            </dl>
+          </li>
+        ))}
+      </ul>
+      <div className="hidden overflow-x-auto rounded-xl border border-line md:block">
+        <table className="w-full min-w-[32rem] border-collapse text-left text-xs">
           <thead className="bg-surface text-ink-muted">
             <tr>
               <th scope="col" className="px-2.5 py-2 font-bold">

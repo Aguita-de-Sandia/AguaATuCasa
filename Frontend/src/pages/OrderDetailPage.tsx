@@ -1184,6 +1184,13 @@ function OrderDetailInner() {
         orderId={order.id}
         mode={contractDialog ?? 'view'}
         accepting={accepting}
+        myShareMxn={myMember?.amount_mxn ?? null}
+        myLiters={myMember?.liters ?? null}
+        fallback={
+          order.offer
+            ? { provider: order.offer.provider.name, liters: order.liters, total: order.offer.total_mxn }
+            : null
+        }
         onAccept={() => void handleAcceptMyShare()}
         onClose={() => setContractDialog(null)}
       />

@@ -99,3 +99,18 @@ input, select, textarea {
 .af-pin svg { transform: rotate(45deg); }
 .leaflet-container { font-family: var(--font-sans); background: var(--color-surface-sunken); }
 .leaflet-container .leaflet-popup-content { margin: 10px 12px; font-size: 13px; line-height: 18px; }
+
+/* Zona con scroll siempre visible (los diálogos largos no deben esconder la barra). */
+.scroll-visible { scrollbar-gutter: stable; overscroll-behavior: contain; }
+.scroll-visible::-webkit-scrollbar { width: 10px; }
+.scroll-visible::-webkit-scrollbar-track { background: var(--color-surface-sunken); }
+.scroll-visible::-webkit-scrollbar-thumb {
+  background: var(--color-ink-subtle);
+  border-radius: 9999px;
+  border: 2px solid var(--color-surface-sunken);
+}
+@supports not selector(::-webkit-scrollbar) {
+  .scroll-visible { scrollbar-width: thin; scrollbar-color: var(--color-ink-subtle) var(--color-surface-sunken); }
+}
+dialog:modal { overscroll-behavior: contain; }
+dialog::backdrop { overflow: hidden; overscroll-behavior: contain; }
