@@ -1,6 +1,7 @@
 import { Show, UserButton } from '@clerk/react'
 import { ClipboardList, Info, MapPin, ShieldCheck, type LucideIcon } from 'lucide-react'
 import { Suspense } from 'react'
+import peyCodiLogo from '../assets/pey-codi.svg'
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
 import { useAppAuth } from '../context/authState'
 import { DemoNoticeChip } from './DemoNotice'
@@ -109,6 +110,9 @@ export function Layout() {
           <ShieldCheck className="h-4 w-4" aria-hidden />
           Aviso de privacidad
         </Link>
+        <div className="mx-2 mb-2 mt-1 hidden items-center gap-2 px-3 text-[11px] text-ink-subtle md:flex">
+          Pagos con <img src={peyCodiLogo} alt="pey | CoDi" className="h-5 w-auto" />
+        </div>
       </nav>
 
       <main className={fullBleed ? 'min-h-0 min-w-0' : 'min-h-0 min-w-0 overflow-x-hidden overflow-y-auto overscroll-contain'}>

@@ -1,4 +1,6 @@
-# Borrador: consulta a legal@pey.mx
+# Consulta a legal@pey.mx — RESPONDIDA
+
+> **Estado: respondida por pey el 15-dic-2026.** Las cuatro respuestas están al final de este documento y ya se aplicaron en la app.
 
 **Para:** legal@pey.mx
 **Asunto:** Consulta de cumplimiento – proyecto "Agua en tu Casa" (Hackatón México 2026)

@@ -1,4 +1,5 @@
 import { Landmark } from 'lucide-react'
+import peyCodiLogo from '../assets/pey-codi.svg'
 import { useEffect, useState, type FormEvent } from 'react'
 import { DEMO_FALLBACK_MESSAGE, usePaymentsConfig } from '../hooks/usePaymentsConfig'
 import { useBankAccount } from '../hooks/useBankAccount'
@@ -76,7 +77,10 @@ export function ProviderBankCard({ onBankChange }: { onBankChange?: (bank: BankA
           <Landmark className="h-5 w-5 text-turquesa-600" aria-hidden />
           Cuenta para cobrar con CoDi
         </h2>
-        {info && <StatusBadge tone={info.tone}>{info.label}</StatusBadge>}
+        <div className="flex items-center gap-2">
+          <img src={peyCodiLogo} alt="pey | CoDi" className="h-6 w-auto" />
+          {info && <StatusBadge tone={info.tone}>{info.label}</StatusBadge>}
+        </div>
       </div>
       {!demo?.demo && (
         <p className="mt-1 text-xs text-ink-muted">

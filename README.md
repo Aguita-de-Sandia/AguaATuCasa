@@ -1,163 +1,141 @@
 <div align="center">
 
-<img src="Frontend/public/brand/aguaflow-gota-color-claro.svg" alt="Agua en tu Casa" width="88" />
-
 # Agua en tu Casa
 
-**Pide una pipa de agua como pides un auto, coopera con tus vecinos y paga tu parte con CoDi en segundos.**
+**Marketplace de pipas de agua en la CDMX: pide una pipa, compártela con tus vecinos y paga solo tu parte con CoDi.**
 
-React 19 · Flask · PostgreSQL · Clerk · **API CoDi de pey** · AWS Amplify
+<img src="Frontend/src/assets/pey-codi.svg" alt="Pagos con pey | CoDi" width="220" />
+
+*Pagos con pey | CoDi*
+
+Hackatón México 2026
 
 </div>
 
 ---
 
-## El problema
+## Qué es
 
-En muchas colonias de México el agua no llega por la llave: llega en pipa. Pedirla es un proceso a ciegas:
+Agua en tu Casa conecta hogares con pipas (camiones cisterna) de la Ciudad de México.
 
-- **No sabes quién viene ni cuándo.** Se llama por teléfono a un número conocido y se espera.
-- **Una pipa completa es cara para una sola casa**, y repartirla entre vecinos significa juntar efectivo, perseguir a cada quien y confiar en que alguien guarde el dinero.
-- **El efectivo es riesgoso** para el piparo y para las familias, y no deja ningún registro.
-- **El precio se negocia a gritos**, sin referencia y sin comparar.
+- **Marketplace de pipas**: ves las pipas disponibles, su tarifa y su reputación, y pides la tuya.
+- **Compra compartida**: varios vecinos juntan una pipa; **cada hogar paga su propia parte** con CoDi, por **QR** o por **notificación push** al celular, generado con la API de **pey**.
+- **Agente de IA** que negocia el precio entre el hogar y la pipa.
+- **Tipo de agua**: potable o tratada.
 
-El resultado: hogares que pagan de más, piperos que pierden viajes y vecinos que no se organizan aunque quieran.
+## Demo en vivo
 
-## La solución
+| Parte | URL | Servicio |
+|---|---|---|
+| Frontend | https://aguaatucasa.amplify.app | AWS Amplify |
+| API | https://agua-en-tu-casa-api.onrender.com | Render (plan Free) |
+| Base de datos | Neon Postgres | Neon |
+| Autenticación | Clerk: correo y contraseña; recuperación con código enviado por correo | Clerk |
 
-**Agua en tu Casa** junta en una sola app lo que hoy pasa en cinco llamadas y un grupo de WhatsApp:
+**Acceso para el jurado:** la cuenta de demostración se entrega en las instrucciones de prueba de la postulación (no se publica aquí).
 
-1. **Ves las pipas en el mapa**, con nivel por calificación, precio y tiempo estimado de llegada.
-2. **Armas un pedido de grupo** e invitas a tus vecinos por WhatsApp con un enlace.
-3. **Un agente de IA negocia por ti** con la pipa y reparte el total de forma justa entre los hogares.
-4. **Cada hogar paga solo su parte con CoDi**: escanea el QR desde la app de su banco y listo.
-5. **La pipa sale en cuanto el grupo junta el 100 %**, y la sigues en vivo hasta tu puerta.
-6. **Calificas el servicio** y la pipa sube o baja de nivel.
+## Aviso de demostración
 
-> Nadie guarda el dinero de nadie. Cada vecino le paga **directo a la cuenta del piparo**, sin intermediarios, sin comisión y en tiempo real.
+- **Cada cobro es un cobro CoDi real, con tope de $0.01 MXN** (`DEMO_CHARGE_CAP`), sin importar el monto del pedido.
+- **En producción cada pipa tendrá su propia cuenta de pey** y los pagos irán directo a ella. **Por ahora, solo para demostración**, los cobros de $0.01 llegan a una única cuenta demo de pey (titular: Ramón), porque las CLABE de los piperos de demostración aún no están activas en CoDi.
+- **La plataforma nunca recibe ni retiene dinero.** No hay cuenta concentradora.
+- **Sin comisión de la plataforma por ahora**; solo existen amonestaciones por cancelar.
+- Las pipas son de demostración y **las entregas son simuladas**.
 
-## Por qué CoDi es el corazón del proyecto
+## Cumplimiento: respuesta de pey
 
-CoDi no es un botón decorativo aquí: **es el mecanismo que hace posible la cooperación entre vecinos.**
+Consultamos a legal@pey.mx y respondieron el 15-dic-2026 (detalle en [CONSULTA_LEGAL_PEY.md](CONSULTA_LEGAL_PEY.md)):
 
-| Lo que CoDi aporta | Cómo lo usamos |
-|---|---|
-| **Sin comisión** | Una cooperación de $150 por casa no pierde dinero en tarjetas ni en terminales. |
-| **Inmediatez (SPEI 24/7)** | El pago se confirma en segundos y la pipa se despacha en automático al completar el 100 %. |
-| **QR desde cualquier banco** | Cualquier vecino con app bancaria puede pagar: no hace falta otra cartera ni otra cuenta. |
-| **Pago directo al beneficiario** | Cada piparo registra **su propia CLABE** y el QR cobra a su cuenta, no a la nuestra. |
+1. **Custodia del pago**: el flujo no equivale a una cuenta concentradora, siempre que se diga con claridad que cada pipa tendrá su propia cuenta de pey y que la cuenta única actual es solo demostrativa. Lo indicamos en el aviso de demo, el contrato, la tarjeta de pago y la cuenta del pipero.
+2. **Compra conjunta entre vecinos**: cumple.
+3. **Comisión y amonestaciones**: por ahora sin comisiones (la comisión de la plataforma quedó en 0); las amonestaciones por cancelar se mantienen.
+4. **Reembolsos hechos por la pipa**: sin problema.
 
-### Flujo de cobro con la API de pey
+## Flujos principales
 
-```
-Vecino toca "Pagar con CoDi"
-      │
-      ▼
-Backend calcula SU parte (nunca confía en el monto del navegador)
-      │  POST /codi/qr  { amount, concept, numRef, expiration: 900,
-      │                   bankAccountId: <CLABE del piparo>, metadata }
-      ▼
-QR en pantalla: monto, quién recibe, concepto y cuenta regresiva
-      │
-      ▼
-El vecino paga desde la app de su banco
-      │
-      ├──► Webhook firmado  codi.qr.payment_received  (Standard Webhooks)
-      │       verificación de firma · idempotencia por webhook-id
-      │
-      └──► Conciliación de respaldo  GET /transaction/codi/qr/:id
-      │
-      ▼
-Se registra el pago (único por transactionId) → al llegar al 100 % el pedido
-queda "fondeado" y la pipa se despacha sola
-```
+### Cliente
 
-Endpoints de pey que usamos: `POST /codi/qr`, `GET /transaction/codi/qr/:id`, `POST /bank-account`, `GET /bank-account/:id` y los webhooks `codi.qr.payment_received` y `bank.account.updated`.
+1. Pide una pipa **solo o en grupo** (tipo de agua, litros por hogar, ubicación) y deja que el agente negocie.
+2. Invita a vecinos con un enlace `#/unirse/<código>`.
+3. **Firma y paga en un solo paso**, eligiendo QR o notificación CoDi. Cada hogar paga su parte.
+4. **Plazo para juntar el pago** (2, 6, 12, 24 o 48 h; 24 h en compra conjunta y 2 h si es solo). Si no se junta, el pedido se **cancela solo, sin sanción**, y la pipa reembolsa a quien ya pagó. El organizador puede ampliar el plazo una vez, 24 h.
+5. **Agenda la entrega** (lo antes posible o programada) al pagar.
+6. Seguimiento en el mapa, **confirmación de entrega**, calificación o reporte.
 
-**Decisiones de solidez:**
+### Pipero
 
-- El monto siempre lo calcula el servidor a partir de la parte de cada hogar.
-- Un QR vigente se reutiliza; no se crean cobros duplicados si el usuario recarga.
-- El webhook se verifica sobre el cuerpo crudo y se deduplica en la misma transacción que aplica el pago.
-- Si el webhook no llega, la app concilia sola consultando las transacciones del QR.
-- Los pagos parciales se acumulan y los sobrepagos quedan marcados para revisión.
-- Nunca guardamos la CLABE completa (solo los últimos 4 dígitos) ni escribimos datos sensibles en logs.
-- La API key y el secreto del webhook viven solo en el backend, como variables de entorno.
-
-## Para quién es
-
-- **Familias en colonias con servicio intermitente**, que hoy compran agua por pipa.
-- **Grupos de vecinos, unidades habitacionales y edificios**, que comparten cisterna o tinaco.
-- **Piperos independientes**, que ganan clientes, llenan rutas completas y cobran al instante sin manejar efectivo.
-
-## Qué lo hace distinto
-
-- **Compra colectiva + pago dividido**: cada hogar paga su parte y la pipa sale cuando el grupo completa.
-- **Un agente que negocia**: entrevista al piparo para fijar sus tarifas y negocia el pedido por el grupo.
-- **Confianza visible**: niveles por calificación, rastreo en vivo y comprobante bancario de cada pago.
-- **Cumplimiento desde el diseño**: el dinero va directo a la cuenta de cada piparo, sin cuenta concentradora.
+1. **Alta paso a paso** (onboarding).
+2. **Tarifa** fijada por el pipero, con consejo del agente (el agente aconseja; no cambia cifras).
+3. **Registro de su CLABE en CoDi** a través de pey.
+4. **Acepta o contraoferta** solicitudes.
+5. **Ganancias y amonestaciones**; reembolsa a los hogares cuando un pedido pagado se cancela.
 
 ## Arquitectura
 
 ```
-┌──────────────────────┐   HTTPS + JWT (Clerk)   ┌───────────────────────────┐
-│ Frontend (Amplify)   │ ──────────────────────► │ Backend Flask (por capas) │
-│ React 19 · Vite · TS │                         │  api/  → services/        │
-│ Tailwind · Leaflet   │ ◄────────────────────── │  → repositories/ → clients│
-└──────────────────────┘                         └──────┬─────────────┬──────┘
-                                                        │             │
-                                          PostgreSQL (Neon)     API CoDi de pey
-                                                                (QR, cuentas, webhooks)
+Frontend (Amplify)  --HTTPS + JWT de Clerk-->  Backend Flask (Render)  -->  Postgres (Neon)
+React 19 / Vite / TS                           api -> services ->          API CoDi de pey
+Tailwind v4 / HashRouter                       repositories -> clients     Gemini (agente)
+                                               (+ core)
 ```
 
-| Carpeta | Contenido |
-|---|---|
-| [`Frontend/`](Frontend/README.md) | SPA en React 19 + Vite + TypeScript + Tailwind v4 (pnpm). |
-| [`Backend/`](Backend/ARQUITECTURA.md) | API Flask por capas: `api/` (HTTP), `services/` (negocio), `repositories/` (SQL), `clients/` (pey y Gemini), `core/` (configuración, base de datos y autenticación). |
-| [`Backend/DEPLOY.md`](Backend/DEPLOY.md) | Ejecución local, Neon, despliegue y configuración de pey. |
-| [`amplify.yml`](amplify.yml) | Build del frontend en AWS Amplify (monorepo, pnpm). |
+- **Backend** (Flask, en capas): `api/` (HTTP) → `services/` (reglas de negocio) → `repositories/` (SQL) → `clients/` (pey, Gemini, clima, geocodificación), más `core/` (config, base de datos, errores, auth). Detalle en [Backend/ARQUITECTURA.md](Backend/ARQUITECTURA.md).
+- **Frontend**: React 19, Vite, TypeScript y Tailwind v4, con **HashRouter** para que Amplify no responda 404 al recargar. Ver [Frontend/README.md](Frontend/README.md).
+- **Webhooks de pey** (`POST /api/webhooks/pey`): firma Standard Webhooks verificada sobre el cuerpo crudo y pago idempotente. Un pago solo se confirma con un webhook verificado o con una transacción consultada a pey.
+- **El monto lo calcula el servidor** a partir de la parte de cada hogar, nunca el navegador.
+- **QR con vigencia de 15 minutos**, con expiración perezosa; el frontend consulta el estado por *polling*.
+- **Keep-warm**: una GitHub Action (`.github/workflows/keep-warm.yml`) llama a `/api/health` cada 5 minutos para que Render Free no se duerma durante la evaluación.
+- Despliegue y configuración de pey: [Backend/DEPLOY.md](Backend/DEPLOY.md). Contratos de API: `Backend/API_V2.md` a `API_V8.md` y `API_PIPAS.md`.
 
-## Cómo probarlo
+## Ejecutar en local
 
-**Demo pública:** _(URL de Amplify)_
-**Credenciales de prueba:** _(correo y contraseña de la cuenta de prueba)_
-
-1. Inicia sesión y elige el rol **Solicitante**.
-2. En el mapa elige una pipa y arma un pedido; invita a un vecino con el enlace (o paga tú solo).
-3. Acepta la oferta y toca **Pagar con CoDi**.
-4. Escanea el QR desde la app de tu banco (**CoDi → Escanear**) y paga.
-5. Mira cómo el pedido pasa a **fondeado** y la pipa sale hacia tu casa.
-
-> Para pruebas usa montos simbólicos. Mientras un piparo no tenga su CLABE activa ante Banxico, la app indica claramente que el cobro va a la **cuenta de pruebas de pey** y que esos pagos no son reembolsables.
-
-### Correr en local
+### Backend
 
 ```bash
-# Backend
 cd Backend
-python3.12 -m venv .venv && .venv/bin/pip install -r requirements-dev.txt
-cp .env.example .env              # DATABASE_URL, CLERK_*, PEY_API_KEY, PEY_WEBHOOK_SECRET
-.venv/bin/python scripts/init_db.py --demo
-.venv/bin/flask --app app run --port 8000
-.venv/bin/python -m pytest -q     # 60 pruebas, sin llamadas reales a pey
+python3.12 -m venv .venv && source .venv/bin/activate
+pip install -r requirements-dev.txt
+cp .env.example .env            # llena los valores en tu archivo local; no se versiona
+python scripts/init_db.py --demo
+flask --app app run --port 8000
+```
 
-# Frontend
+Variables de entorno (solo nombres): `DATABASE_URL`, `INIT_DB_ON_START`, `SEED_DEMO`, `CLERK_JWKS_URL`, `CLERK_ISSUER`, `ALLOW_DEV_AUTH`, `DEMO_CLAIM_PROVIDERS`, `FRONTEND_URL`, `GEMINI_API_KEY`, `GEMINI_MODEL`, `PEY_API_KEY`, `PEY_WEBHOOK_SECRET`, `DEMO_CHARGE_CAP`, `ALLOW_SIMULATED_PAYMENTS`, `ADMIN_TOKEN`, `PLATFORM_CLABE`. Su descripción está en [Backend/DEPLOY.md](Backend/DEPLOY.md).
+
+También hay `docker compose up --build` (ver DEPLOY.md).
+
+### Pruebas
+
+```bash
+cd Backend && .venv/bin/python -m pytest -q
+```
+
+Usan Postgres embebido (`pgserver`), simulan siempre el cliente de pey y bloquean cualquier llamada HTTP real. **pey no tiene sandbox**: nunca apuntes pruebas manuales a producción con montos reales.
+
+### Frontend
+
+```bash
 cd Frontend
 pnpm install
-cp .env.example .env              # VITE_CLERK_PUBLISHABLE_KEY, VITE_API_URL
+cp .env.example .env            # VITE_CLERK_PUBLISHABLE_KEY, VITE_API_URL
 pnpm dev
+pnpm lint
+pnpm build
 ```
 
 ## Equipo
 
 | Integrante | Rol |
 |---|---|
-| **José Manuel Cisneros** | Backend: API, base de datos e integración CoDi con pey |
-| **Ernesto Bautista Romero** | Frontend: experiencia de usuario, mapa y momento de pago |
+| **José Manuel Cisneros** | Backend |
+| **Ernesto Bautista Romero** | Frontend |
 
-## Componentes previos y de terceros
+## Más documentos
 
-Ver [COMPONENTES_PREVIOS.md](COMPONENTES_PREVIOS.md).
+- [CONSULTA_LEGAL_PEY.md](CONSULTA_LEGAL_PEY.md): consulta y respuestas de pey.
+- [MODELO_NEGOCIO.md](MODELO_NEGOCIO.md): modelo de negocio.
+- [COMPONENTES_PREVIOS.md](COMPONENTES_PREVIOS.md): componentes previos y de terceros.
+- [amplify.yml](amplify.yml): build del frontend en Amplify (monorepo, pnpm).
 
 ---
 

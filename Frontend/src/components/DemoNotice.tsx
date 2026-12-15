@@ -1,6 +1,7 @@
 import { Info } from 'lucide-react'
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
+import peyCodiLogo from '../assets/pey-codi.svg'
 import {
   DemoNoticeContext,
   isDemoNoticeHidden,
@@ -73,6 +74,9 @@ function DemoNoticeDialog({ open, onClose }: { open: boolean; onClose: () => voi
               Aviso de privacidad
             </Link>
             .
+          </p>
+          <p className="flex items-center gap-2 text-xs text-ink-muted">
+            Pagos con <img src={peyCodiLogo} alt="pey | CoDi" className="h-5 w-auto" />
           </p>
           <div className="flex items-center gap-2">
             <input

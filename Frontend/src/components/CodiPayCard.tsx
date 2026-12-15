@@ -1,5 +1,6 @@
 import { AlertTriangle, BellRing, CheckCircle2, FlaskConical, Info, Loader2, QrCode, RefreshCw, Smartphone } from 'lucide-react'
 import { QRCodeSVG } from 'qrcode.react'
+import peyCodiLogo from '../assets/pey-codi.svg'
 import { useEffect, useState } from 'react'
 import { useCodiCharge } from '../hooks/useCodiCharge'
 import { usePaymentsConfig } from '../hooks/usePaymentsConfig'
@@ -93,6 +94,13 @@ export function CodiPayCard({ orderId, paid, amountMxn, disabled, onPaid, onOrde
   const left = useSecondsLeft(charge?.expires_at ?? null, phase === 'pending')
   const [pick, setPick] = useState<Method>('qr')
   const [phone, setPhone] = useState('')
+  // Lo que de verdad se cobra (tope demo): nunca anunciar la parte completa como cobro.
+  const pay = useDemoInfo(charge, amountMxn)
+  const chargeText = !pay
+    ? mxn(charge?.charged_amount ?? charge?.amount ?? amountMxn)
+    : pay.charged < pay.amount
+      ? `${mxn(pay.charged)} (demo; tu parte es ${mxn(pay.amount)})`
+      : mxn(pay.charged)
 
   useEffect(() => {
     if (phase === 'pending' && left === 0) void markExpired()
@@ -145,7 +153,7 @@ export function CodiPayCard({ orderId, paid, amountMxn, disabled, onPaid, onOrde
   const pushForm = (
     <div className="mt-3 space-y-2.5">
       <p className="text-xs text-ink-muted">
-        Te mandamos un cobro CoDi de {mxn(charge?.amount ?? amountMxn)} a tu celular. Lo aceptas desde la app de tu banco,
+        Te mandamos un cobro CoDi de {chargeText} a tu celular. Lo aceptas desde la app de tu banco,
         sin escanear nada.
       </p>
       <div>
@@ -184,7 +192,10 @@ export function CodiPayCard({ orderId, paid, amountMxn, disabled, onPaid, onOrde
 
   return (
     <div className="w-full rounded-2xl border border-line bg-surface-raised p-4 shadow-2xs">
-      <h3 className="titulo-md text-ink">Elige cómo pagar tu parte</h3>
+      <div className="flex items-center justify-between gap-3">
+        <h3 className="titulo-md text-ink">Elige cómo pagar tu parte</h3>
+        <img src={peyCodiLogo} alt="pey | CoDi" className="h-6 w-auto shrink-0" />
+      </div>
       <ChargeLegend charge={charge} amountMxn={amountMxn} />
 
       <div className="mt-2 space-y-3">
@@ -226,7 +237,7 @@ export function CodiPayCard({ orderId, paid, amountMxn, disabled, onPaid, onOrde
       {method === 'qr' && !hasCharge && (
         <>
           <p className="mt-3 text-xs text-ink-muted">
-            Generamos un QR de cobro CoDi por tu parte ({mxn(amountMxn)}). Pagas desde la app de tu banco, sin comisión y
+            Generamos un QR de cobro CoDi por {chargeText}. Pagas desde la app de tu banco, sin comisión y
             al instante.
           </p>
           <button
