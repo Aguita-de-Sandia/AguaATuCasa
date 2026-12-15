@@ -9,13 +9,14 @@ from core.auth import require_client, require_user
 from core.db import get_conn
 from core.errors import ApiError
 from core.utils import money, new_invite_code, num, split
+from repositories import codi_repo
 from repositories.orders_repo import get_my_member, lock_order, touch
 from services import agent_service as agent
 from services import contract_service, funding_service
 from services import fleet_logic as fleet
 from services.fleet_service import capacity_error, parse_water_filter
 from services.order_service import recalc_liters, reset_to_draft, upsert_member
-from services.order_view import serialize_order
+from services.order_view import public_name, serialize_order
 
 bp = Blueprint("orders", __name__)
 
@@ -380,7 +381,7 @@ def invite_preview(code):
         "time_window": r["time_window"],
         "liters_total": r["liters_total"],
         "members_count": r["members_count"],
-        "organizer_name": r["organizer_name"],
+        "organizer_name": public_name(r["organizer_name"], True),
         "status": r["status"],
         "lat": r["lat"],
         "lng": r["lng"],
@@ -407,6 +408,7 @@ def get_order(order_id):
             ).fetchone())
         if not allowed:
             raise ApiError(403, "forbidden", "No tienes acceso a esta orden")
+        codi_repo.expire_due_for_order(conn, order_id)   # QR vencidos: no dependen de la pantalla abierta
         out = serialize_order(conn, order_id, g.household["id"])
     return jsonify(out)
 

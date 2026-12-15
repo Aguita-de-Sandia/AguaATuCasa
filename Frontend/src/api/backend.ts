@@ -95,6 +95,7 @@ interface BOrder {
   can_report?: boolean
   contract_signed?: boolean
   contract_folio?: string | null
+  total_adjustment?: { from_liters: number; to_liters: number; from_total: number; to_total: number; at?: string } | null
   cancellation?: Cancellation | null
   water_type?: WaterType | null
   funding_deadline?: string | null
@@ -304,7 +305,7 @@ export function mapOrder(o: BOrder, me: UserProfile | null): Order {
     id: String(o.id),
     invite_code: o.invite_code,
     organizer_id: organizer ? userIdFor(organizer, me) : `hh-${o.organizer_id}`,
-    organizer_name: organizer?.name ?? '',
+    organizer_name: organizer?.name || 'Vecino organizador',
     raw_text: o.raw_text ?? '',
     liters: o.liters_total,
     zone: o.zone ?? '',
@@ -329,6 +330,7 @@ export function mapOrder(o: BOrder, me: UserProfile | null): Order {
     can_report: Boolean(o.can_report),
     contract_signed: Boolean(o.contract_signed),
     contract_folio: o.contract_folio ?? null,
+    total_adjustment: o.total_adjustment ?? null,
     cancellation: o.cancellation ?? null,
     water_type: o.water_type ?? null,
     funding_deadline: o.funding_deadline ?? null,
@@ -360,6 +362,7 @@ function mapProviderItem(o: BOrder): ProviderOrderItem {
   const extras = {
     contract_signed: Boolean(o.contract_signed),
     contract_folio: o.contract_folio ?? null,
+    total_adjustment: o.total_adjustment ?? null,
     cancellation: o.cancellation ?? null,
     members: o.members.map((m) => ({
       id: m.id,
@@ -373,7 +376,7 @@ function mapProviderItem(o: BOrder): ProviderOrderItem {
     ...extras,
     id: String(o.id),
     zone: o.zone ?? '',
-    organizer_name: organizer?.name ?? '',
+    organizer_name: organizer?.name || 'Vecino organizador',
     liters: o.liters_total,
     schedule: o.time_window ?? '',
     total_mxn: o.offer?.total ?? 0,
@@ -510,7 +513,7 @@ export async function backendApi<T>(
       id: String(p.order_id),
       invite_code: decodeURIComponent(m[1]).toUpperCase(),
       organizer_id: '',
-      organizer_name: p.organizer_name ?? '',
+      organizer_name: p.organizer_name || 'Vecino organizador',
       raw_text: '',
       liters: p.liters_total,
       zone: p.zone ?? '',

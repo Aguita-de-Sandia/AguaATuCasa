@@ -58,11 +58,15 @@ def test_push_create_normalizes_phone_and_masks(client, pey):
     assert body["order"]["id"] == oid and pey.created == []
 
 
-def test_push_reuse_and_coexists_with_qr(client, pey):
+def test_push_reuse_and_coexists_with_qr(client, pey, db_url):
     oid = _accepted(client)
     first = _push(client, oid)["charge"]
     again = _push(client, oid, expect=200)["charge"]
     assert again["id"] == first["id"] and len(pey.pushes) == 1
+    r = client.post(f"/api/orders/{oid}/codi/push", json={"phone": "55 9999 0000"}, headers=LUPITA)
+    assert r.status_code == 429 and len(pey.pushes) == 1             # ráfaga: otro teléfono, antes de 30 s
+    with _db(db_url) as c:
+        c.execute("UPDATE codi_charges SET created_at = now() - interval '1 minute'")
     other = _push(client, oid, "55 9999 0000")["charge"]            # otro teléfono -> nueva solicitud
     assert other["id"] != first["id"] and len(pey.pushes) == 2
     r = client.post(f"/api/orders/{oid}/codi/charge", headers=LUPITA)  # QR con push pendiente: permitido

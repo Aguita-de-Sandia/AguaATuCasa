@@ -1,5 +1,6 @@
 import { Landmark } from 'lucide-react'
 import { useEffect, useState, type FormEvent } from 'react'
+import { usePaymentsConfig } from '../hooks/usePaymentsConfig'
 import { useBankAccount } from '../hooks/useBankAccount'
 import { normalizeClabe, validateClabe } from '../lib/clabe'
 import type { BankAccount, CodiBankStatus } from '../types'
@@ -9,12 +10,12 @@ const STATUS_INFO: Record<CodiBankStatus, { tone: 'amber' | 'sky' | 'emerald' | 
   PENDING: {
     tone: 'amber',
     label: 'Pendiente',
-    text: 'Recibimos tu cuenta y falta enviarla a CoDi. Mientras no esté activa, los cobros de demostración llegan a la cuenta de prueba de pey.',
+    text: 'Recibimos tu cuenta y falta enviarla a CoDi.',
   },
   PROCESSING: {
     tone: 'sky',
     label: 'En proceso',
-    text: 'Banxico está activando tu cuenta para CoDi; puede tardar hasta 5 días hábiles. Mientras no esté ACTIVA, los cobros de demostración llegan a la cuenta de prueba de pey.',
+    text: 'Banxico está activando tu cuenta para CoDi; puede tardar hasta 5 días hábiles.',
   },
   ACTIVE: {
     tone: 'emerald',
@@ -33,6 +34,7 @@ const inputCls =
 
 export function ProviderBankCard({ onBankChange }: { onBankChange?: (bank: BankAccount | null) => void } = {}) {
   const { bank, loading, saving, error, save } = useBankAccount()
+  const demo = usePaymentsConfig()
   useEffect(() => {
     if (!loading) onBankChange?.(bank)
   }, [bank, loading, onBankChange])
@@ -77,8 +79,14 @@ export function ProviderBankCard({ onBankChange }: { onBankChange?: (bank: BankA
         {info && <StatusBadge tone={info.tone}>{info.label}</StatusBadge>}
       </div>
       <p className="mt-1 text-xs text-ink-muted">
-        Cada pipa cobra en su propia cuenta CLABE: así el pago de tus clientes llega directo a ti.
+        Así funciona en producción: cada pipa cobra en su propia cuenta CLABE y el pago de tus clientes llega directo a ti.
       </p>
+      {demo?.demo && (
+        <p role="note" className="mt-2 rounded-xl border border-ambar-500/50 bg-ambar-50 p-2.5 text-xs text-ink">
+          <strong>En esta demo:</strong> {demo.message ?? 'los cobros llegan a la cuenta demo de pey (titular: Ramón).'} Tu cuenta
+          no recibe los cobros de demostración.
+        </p>
+      )}
 
       {loading && <p className="mt-3 text-xs text-ink-subtle">Cargando…</p>}
 
@@ -170,8 +178,7 @@ export function ProviderBankCard({ onBankChange }: { onBankChange?: (bank: BankA
             )}
           </div>
           <p className="text-xs text-ink-subtle sm:col-span-2">
-            La activación en Banxico puede tardar hasta 5 días hábiles. Mientras no esté ACTIVA, los cobros de demostración
-            llegan a la cuenta de prueba de pey.
+            La activación en Banxico puede tardar hasta 5 días hábiles.
           </p>
         </form>
       )}

@@ -13,6 +13,8 @@ interface Props {
   amountMxn: number
   disabled?: boolean
   onPaid: (order: Order) => void
+  /** Pedido fresco en cada consulta del cobro (avance del grupo). */
+  onOrder?: (order: Order) => void
 }
 
 const mxn = (n: number) =>
@@ -22,8 +24,12 @@ function useSecondsLeft(expiresAt: string | null, active: boolean): number | nul
   const [now, setNow] = useState(() => Date.now())
   useEffect(() => {
     if (!active || !expiresAt) return
+    const t0 = window.setTimeout(() => setNow(Date.now()), 0)
     const t = window.setInterval(() => setNow(Date.now()), 1000)
-    return () => window.clearInterval(t)
+    return () => {
+      window.clearTimeout(t0)
+      window.clearInterval(t)
+    }
   }, [active, expiresAt])
   if (!expiresAt) return null
   return Math.max(0, Math.ceil((new Date(expiresAt).getTime() - now) / 1000))
@@ -34,21 +40,23 @@ function fmtClock(s: number): string {
   return `${m}:${String(s % 60).padStart(2, '0')}`
 }
 
-/** "Cuenta de Ramón · demo" o "Ramón (cuenta demo)" → "Ramón". */
-function receiverName(raw: string | null | undefined): string {
-  const name = (raw ?? '').replace(/^cuenta de\s+/i, '').replace(/\s*[·(|-].*$/, '').trim()
-  return name || 'Ramón'
-}
-
-/** Aviso del modo demo: a quién llega el pago y cuánto se cobra de verdad. */
-function DemoNotice({ charge, amountMxn }: { charge: CodiCharge | null; amountMxn: number }) {
+/** Datos del modo demo (cobro tope, destino y mensaje): salen del cobro o de /api/config/payments. */
+function useDemoInfo(charge: CodiCharge | null, amountMxn: number) {
   const config = usePaymentsConfig()
-  const demo = charge?.demo ?? (config?.demo ? { cap: config.cap, receiver: config.receiver_label } : null)
+  const demo =
+    charge?.demo ??
+    (config?.demo ? { cap: config.cap, receiver: config.receiver_label ?? '', message: config.message ?? undefined } : null)
   if (!demo) return null
-  const receiver = receiverName(demo.receiver)
   const amount = charge?.amount ?? amountMxn
   const cap = demo.cap
   const charged = charge?.charged_amount ?? (cap !== null && cap !== undefined ? Math.min(amount, cap) : amount)
+  return { message: demo.message, amount, charged }
+}
+
+/** Aviso del modo demo: mismo texto que el resto de la app (viene del backend). */
+function DemoNotice({ charge, amountMxn }: { charge: CodiCharge | null; amountMxn: number }) {
+  const info = useDemoInfo(charge, amountMxn)
+  if (!info) return null
   return (
     <p
       role="note"
@@ -56,19 +64,30 @@ function DemoNotice({ charge, amountMxn }: { charge: CodiCharge | null; amountMx
     >
       <FlaskConical className="mt-0.5 h-4 w-4 shrink-0 text-pendiente" aria-hidden />
       <span>
-        <strong>Demo:</strong> el pago llega a la cuenta de {receiver} (cuenta de prueba).{' '}
-        {charged < amount
-          ? `Aunque el precio sea ${mxn(amount)}, solo se cobran ${mxn(charged)}.`
-          : `Se cobran ${mxn(charged)}.`}
+        <strong>Demo:</strong> {info.message ?? 'Cobro de demostración.'}{' '}
+        {info.charged < info.amount ? `Aunque el precio sea ${mxn(info.amount)}, solo se cobran ${mxn(info.charged)}.` : ''}
       </span>
     </p>
   )
 }
 
+/** Leyenda siempre visible en el paso de pago: cuánto se cobrará de verdad. */
+function ChargeLegend({ charge, amountMxn }: { charge: CodiCharge | null; amountMxn: number }) {
+  const info = useDemoInfo(charge, amountMxn)
+  if (!info) return null
+  return <p className="text-sm font-extrabold text-ink">Se cobrará {mxn(info.charged)} (demo)</p>
+}
+
+function fmtDateTime(iso: string | null | undefined): string {
+  const d = iso ? new Date(iso) : new Date()
+  return d.toLocaleString('es-MX', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'America/Mexico_City' })
+}
+
 type Method = 'qr' | 'push'
 
-export function CodiPayCard({ orderId, paid, amountMxn, disabled, onPaid }: Props) {
-  const { charge, phase, error, start, startPush, markExpired, lastPhone4 } = useCodiCharge(orderId, onPaid)
+export function CodiPayCard({ orderId, paid, amountMxn, disabled, onPaid, onOrder }: Props) {
+  const { charge, phase, error, start, startPush, markExpired, lastPhone4, retryAt } = useCodiCharge(orderId, onPaid, onOrder)
+  const cooldown = useSecondsLeft(retryAt ? new Date(retryAt).toISOString() : null, retryAt !== null) ?? 0
   const left = useSecondsLeft(charge?.expires_at ?? null, phase === 'pending')
   const [pick, setPick] = useState<Method>('qr')
   const [phone, setPhone] = useState('')
@@ -80,15 +99,28 @@ export function CodiPayCard({ orderId, paid, amountMxn, disabled, onPaid }: Prop
   const done = paid || phase === 'paid'
 
   if (done) {
+    const real = charge?.paid_amount || charge?.charged_amount || charge?.amount || amountMxn
+    const rows: [string, string][] = [
+      ['Folio', charge?.folio ?? `Pedido #${orderId}`],
+      ['Monto cobrado', mxn(charge?.charged_amount ?? real)],
+      ['Fecha y hora', fmtDateTime(charge?.paid_at)],
+    ]
     return (
       <div role="status" className="w-full rounded-2xl border border-aceptado/30 bg-aceptado/10 p-4">
         <p className="flex items-center gap-2 text-sm font-bold text-aceptado">
           <CheckCircle2 className="h-5 w-5" aria-hidden />
           Pago recibido por CoDi
         </p>
-        <p className="mt-1 text-xs text-ink-muted">
-          Tu parte ({mxn(charge?.paid_amount || charge?.amount || amountMxn)}) quedó en resguardo hasta que confirmes la
-          entrega.
+        <dl className="mt-2 grid grid-cols-[auto_1fr] gap-x-3 gap-y-0.5 text-xs">
+          {rows.map(([k, v]) => (
+            <div key={k} className="contents">
+              <dt className="text-ink-muted">{k}</dt>
+              <dd className="font-semibold tabular-nums text-ink">{v}</dd>
+            </div>
+          ))}
+        </dl>
+        <p className="mt-2 text-xs text-ink-muted">
+          Tu parte ({mxn(charge?.amount ?? amountMxn)}) quedó en resguardo hasta que confirmes la entrega.
         </p>
       </div>
     )
@@ -102,7 +134,7 @@ export function CodiPayCard({ orderId, paid, amountMxn, disabled, onPaid }: Prop
 
   const countdown =
     left !== null ? (
-      <span className="font-normal text-ink-muted">
+      <span className="font-semibold text-ink">
         · vence en <span className="tabular-nums" aria-hidden>{fmtClock(left)}</span>
         <span className="sr-only">{Math.ceil(left / 60)} minutos</span>
       </span>
@@ -139,11 +171,11 @@ export function CodiPayCard({ orderId, paid, amountMxn, disabled, onPaid }: Prop
       <button
         type="button"
         onClick={() => void startPush(phone)}
-        disabled={disabled || busy || !phoneOk}
+        disabled={disabled || busy || !phoneOk || cooldown > 0}
         className="inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-xl bg-turquesa-600 px-4 py-3 text-sm font-bold text-white hover:bg-turquesa-700 active:bg-turquesa-800 disabled:cursor-not-allowed disabled:opacity-60 sm:w-auto"
       >
         {busy ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> : <BellRing className="h-4 w-4" aria-hidden />}
-        {busy ? 'Enviando…' : 'Enviarme la notificación'}
+        {busy ? 'Enviando…' : cooldown > 0 ? `Espera ${cooldown} s` : 'Enviarme la notificación'}
       </button>
     </div>
   )
@@ -151,6 +183,7 @@ export function CodiPayCard({ orderId, paid, amountMxn, disabled, onPaid }: Prop
   return (
     <div className="w-full rounded-2xl border border-line bg-surface-raised p-4 shadow-2xs">
       <h3 className="titulo-md text-ink">Elige cómo pagar tu parte</h3>
+      <ChargeLegend charge={charge} amountMxn={amountMxn} />
 
       <div className="mt-2 space-y-3">
         <DemoNotice charge={charge} amountMxn={amountMxn} />
@@ -197,11 +230,11 @@ export function CodiPayCard({ orderId, paid, amountMxn, disabled, onPaid }: Prop
           <button
             type="button"
             onClick={() => void start()}
-            disabled={disabled || busy}
+            disabled={disabled || busy || cooldown > 0}
             className="mt-3 inline-flex w-full items-center justify-center gap-2 rounded-xl bg-turquesa-600 px-4 py-3 text-sm font-bold text-white hover:bg-turquesa-700 active:bg-turquesa-800 disabled:cursor-not-allowed disabled:opacity-60 sm:w-auto"
           >
             {busy ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> : <QrCode className="h-4 w-4" aria-hidden />}
-            {busy ? 'Generando QR…' : 'Pagar con CoDi'}
+            {busy ? 'Generando QR…' : cooldown > 0 ? `Espera ${cooldown} s` : 'Pagar con CoDi'}
           </button>
         </>
       )}
@@ -219,13 +252,14 @@ export function CodiPayCard({ orderId, paid, amountMxn, disabled, onPaid }: Prop
                 size={224}
                 className="h-auto w-full max-w-48"
                 role="img"
-                aria-label={`Código QR CoDi por ${mxn(charge.charged_amount ?? charge.amount)}`}
+                aria-label={`Código QR CoDi por ${mxn(charge.charged_amount ?? charge.amount)} para ${charge.payee.name}, referencia ${charge.concept}`}
+                aria-describedby="codi-qr-text"
               />
             </div>
           </div>
 
           <div className="min-w-0 flex-1 space-y-3">
-            <div>
+            <div id="codi-qr-text">
               <p className="cifra-lg text-ink">{mxn(charge.charged_amount ?? charge.amount)}</p>
               {charge.charged_amount != null && charge.charged_amount < charge.amount && (
                 <p className="text-xs text-ink-muted">de tu parte de {mxn(charge.amount)} (demo)</p>
@@ -234,6 +268,7 @@ export function CodiPayCard({ orderId, paid, amountMxn, disabled, onPaid }: Prop
                 Recibe: <span className="font-semibold text-ink">{charge.payee.name}</span>
               </p>
               <p className="text-xs text-ink-muted">Concepto: {charge.concept}</p>
+              {charge.folio && <p className="text-xs text-ink-muted">Referencia: {charge.folio}</p>}
             </div>
 
             {charge.payee.kind === 'platform_test' && !charge.demo && (
@@ -261,11 +296,11 @@ export function CodiPayCard({ orderId, paid, amountMxn, disabled, onPaid }: Prop
               <button
                 type="button"
                 onClick={() => void start()}
-                disabled={busy}
+                disabled={busy || cooldown > 0}
                 className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-turquesa-600 px-4 py-2.5 text-sm font-bold text-white hover:bg-turquesa-700 disabled:opacity-60 sm:w-auto"
               >
                 <RefreshCw className="h-4 w-4" aria-hidden />
-                Generar nuevo QR
+                {cooldown > 0 ? `Espera ${cooldown} s` : 'Generar nuevo QR'}
               </button>
             ) : (
               <>

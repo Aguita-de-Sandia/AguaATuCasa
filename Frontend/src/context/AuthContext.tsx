@@ -99,7 +99,6 @@ function ClerkAuthBridge({ children }: { children: ReactNode }) {
         clerkUser?.fullName ||
         clerkUser?.firstName ||
         clerkUser?.username ||
-        clerkUser?.primaryEmailAddress?.emailAddress?.split('@')[0] ||
         undefined
       const token = await getToken()
       // 'cliente' se guarda como 'solicitante' en el backend.
@@ -141,12 +140,11 @@ function ClerkAuthBridge({ children }: { children: ReactNode }) {
       isSignedIn && clerkUser && side
         ? {
             id: clerkUser.id,
-            // Si la cuenta no tiene nombre, se usa el usuario o la parte local del correo.
+            // Si la cuenta no tiene nombre se usa un alias neutro (nunca parte del correo).
             name:
               clerkUser.fullName ||
               clerkUser.firstName ||
               clerkUser.username ||
-              clerkUser.primaryEmailAddress?.emailAddress?.split('@')[0] ||
               'Mi cuenta',
             email: clerkUser.primaryEmailAddress?.emailAddress || '',
             role: side === 'proveedor' ? 'proveedor' : 'solicitante',

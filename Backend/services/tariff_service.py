@@ -87,6 +87,24 @@ def verdict_for(diff_pct) -> str:
     return "muy_alto"
 
 
+def verdict_phrase(diff_pct, verdict: str) -> str:
+    """Califica la tarifa por el SIGNO de la diferencia contra la mediana: arriba = más cara, nunca «competitiva»."""
+    d = Decimal(str(diff_pct))
+    if d == 0:
+        return "igual a la mediana"
+    if d > 0:
+        if verdict == "muy_alto":
+            return "mucho más cara que la mediana"
+        if verdict == "alto":
+            return "más cara que la mediana (precio alto)"
+        return "algo más cara que la mediana, aunque dentro del rango del mercado"
+    if verdict == "muy_bajo":
+        return "mucho más barata que la mediana"
+    if verdict == "bajo":
+        return "más barata que la mediana (precio bajo)"
+    return "algo más barata que la mediana, dentro del rango del mercado"
+
+
 def market_for(conn, p, zone, tier) -> dict:
     """Medianas de las demás pipas activas: de la zona si hay al menos 2, si no global."""
     rows = conn.execute(
@@ -217,13 +235,14 @@ def advise(conn, p, draft: dict, now: float | None = None, weather: dict | None 
     else:
         head = (f"Pones {_fmt(price)} por mil litros: {abs(diff_pct):g} % "
                 f"{'por debajo' if diff_pct < 0 else 'por encima'} de la mediana de {scope_txt} "
-                f"({_fmt(adj_med)}), así que es {verdict.replace('_', ' ')}.")
+                f"({_fmt(adj_med)}), así que está {verdict_phrase(diff_pct, verdict)}.")
     summary = (f"{head} Un pedido de {liters:,} L a {EXAMPLE_KM} km costaría {_fmt(example['total'])} "
                f"y te dejaría unos {_fmt(example['net'])} netos después de comisión e ISR.")
     summary = _rephrase(summary)
 
     return {
         "verdict": verdict, "diff_pct": diff_pct,
+        "position": verdict_phrase(diff_pct, verdict) if mk["median_1000"] else None,
         "market": {"median_1000": num(money(mk["median_1000"])) if mk["median_1000"] else None,
                    "median_km": num(money(med_km)) if med_km else None,
                    "scope": mk["scope"], "providers": mk["providers"]},
@@ -245,7 +264,9 @@ def _rephrase(summary: str) -> str:
     try:
         txt = gemini_client.generate(
             "Redacta en español, en 1 a 3 frases cortas y amables, para un piparo, este resumen de "
-            "su tarifa. No cambies, quites ni inventes ninguna cifra.\nResumen: " + summary
+            "su tarifa. No cambies, quites ni inventes ninguna cifra. Si el precio está por encima de la "
+            "mediana di que es más caro que la mediana (nunca «competitivo» ni «muy competitivo»); "
+            "solo si está por debajo puedes llamarlo competitivo.\nResumen: " + summary
         ).strip()
     except Exception as exc:
         log.warning("Gemini falló al redactar el resumen: %s", exc)

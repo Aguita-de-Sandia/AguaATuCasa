@@ -5,6 +5,7 @@ solo se une con la base de datos. Lo usan api/fleet.py, api/requests.py y los pa
 """
 
 import json
+from datetime import datetime, timezone
 from decimal import Decimal
 
 from core.errors import ApiError
@@ -268,9 +269,24 @@ def build_too_small(conn, liters, lat, lng, t, weather=None, water_type=None) ->
     return out
 
 
+def record_adjustment(conn, order_id: int, from_liters, to_liters, from_total, to_total) -> None:
+    """Guarda por qué cambió el total (litros y total anteriores vs. nuevos) para mostrarlo al usuario."""
+    if from_total is None or to_total is None or from_liters is None or to_liters is None:
+        return
+    if int(from_liters) == int(to_liters) and Decimal(str(from_total)) == Decimal(str(to_total)):
+        return
+    conn.execute(
+        "UPDATE orders SET total_adjustment = %s WHERE id = %s",
+        (json.dumps({"from_liters": int(from_liters), "to_liters": int(to_liters),
+                     "from_total": float(from_total), "to_total": float(to_total),
+                     "at": datetime.now(timezone.utc).isoformat()}), order_id),
+    )
+
+
 def requote_direct(conn, order) -> None:
     """Un pedido directo ofrecido cambió de litros: se vuelve a cotizar con la misma pipa."""
     t = fleet.now()
+    old_liters, old_total = order["liters_total"], order["total_price"]
     liters = conn.execute(
         "SELECT COALESCE(SUM(liters), 0) AS s FROM order_members WHERE order_id = %s", (order["id"],)
     ).fetchone()["s"]
@@ -302,5 +318,6 @@ def requote_direct(conn, order) -> None:
         (order["id"], p["id"], nxt, total,
          f"Pedido actualizado a {liters:,} L con {p['name']}: total ${total:,.2f}"),
     )
+    record_adjustment(conn, order["id"], old_liters, liters, old_total, total)
     auto_accept(conn, order["id"], p)
 

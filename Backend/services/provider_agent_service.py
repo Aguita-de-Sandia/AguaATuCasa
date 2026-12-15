@@ -86,6 +86,7 @@ def build_context(conn, p, household: dict, now: float | None = None) -> dict:
         "tarifa": {**{k: tariff[k] for k in ("price_per_1000", "price_per_km", "fixed_fee", "min_total")},
                    "ajuste_por_clima_auto": tariff["weather_auto"], "veredicto": advice["verdict"],
                    "diferencia_vs_mediana_pct": advice["diff_pct"],
+                   "posicion_vs_mediana": advice.get("position"),
                    "mediana_mercado_por_mil": advice["market"]["median_1000"],
                    "resumen": advice["summary"], "ejemplo": advice["example"]},
         "clima": {"etiqueta": advice["weather"]["label"], "ajuste_pct": advice["weather"]["pct"],
@@ -139,8 +140,8 @@ def rule_reply(intent: str, ctx: dict) -> str:
         diff = tf["diferencia_vs_mediana_pct"]
         return (f"Cobras {_fmt(tf['price_per_1000'])} por mil litros, {_fmt(tf['price_per_km'])} por km, "
                 f"cargo fijo {_fmt(tf['fixed_fee'])} y mínimo {_fmt(tf['min_total'])}.{med} Tu precio está "
-                f"{abs(diff):g} % {'por debajo' if diff < 0 else 'por encima'} y se considera "
-                f"{tf['veredicto'].replace('_', ' ')}. Un pedido de {tf['ejemplo']['liters']:,} L a "
+                f"{abs(diff):g} % {'por debajo' if diff < 0 else 'por encima'} de la mediana: está "
+                f"{tariff_service.verdict_phrase(diff, tf['veredicto'])}. Un pedido de {tf['ejemplo']['liters']:,} L a "
                 f"{tf['ejemplo']['distance_km']} km costaría {_fmt(tf['ejemplo']['total'])}. "
                 "La tarifa la cambias tú en Tarifa; yo solo te aconsejo.")
     if intent == "clima":
@@ -208,6 +209,7 @@ Reglas estrictas:
 - Usa SOLO cifras que aparezcan en el CONTEXTO. No inventes datos, precios, porcentajes ni fechas.
 - Si no tienes el dato en el contexto, dilo con honestidad.
 - Solo aconsejas: no puedes cambiar la tarifa ni nada de su cuenta. No des asesoría fiscal formal.
+- Para calificar la tarifa usa el SIGNO de diferencia_vs_mediana_pct: si es mayor que 0 el precio está por encima de la mediana y debes decir «más cara que la mediana» (NUNCA «competitiva» ni «muy competitiva»); solo si es menor que 0 puedes decir que es competitiva o más barata. Apóyate en posicion_vs_mediana.
 - Sin listas largas ni encabezados; texto corto.
 
 CONTEXTO (JSON):

@@ -90,11 +90,33 @@ def expire_if_due(conn, charge_id: int) -> None:
     )
 
 
+def expire_due_for_order(conn, order_id: int) -> None:
+    """Marca vencidos los cargos pendientes de la orden cuyo plazo ya pasó (lectura perezosa)."""
+    conn.execute(
+        """UPDATE codi_charges SET status = 'expired'
+            WHERE order_id = %s AND status = 'pending' AND expires_at IS NOT NULL AND expires_at <= now()""",
+        (order_id,),
+    )
+
+
+def seconds_since_last_charge(conn, member_id: int, kind: str) -> float | None:
+    """Segundos desde el último cargo del miembro del mismo tipo (None si no hay)."""
+    row = conn.execute(
+        """SELECT EXTRACT(EPOCH FROM (now() - max(created_at))) AS s
+             FROM codi_charges WHERE member_id = %s AND kind = %s""",
+        (member_id, kind),
+    ).fetchone()
+    return float(row["s"]) if row and row["s"] is not None else None
+
+
 def charge_view_row(conn, charge_id: int) -> dict:
     """Cargo + suma pagada + nombre de la pipa (para serializar)."""
     return conn.execute(
         """SELECT c.*,
                   COALESCE((SELECT SUM(p.amount) FROM codi_payments p WHERE p.charge_id = c.id), 0) AS paid_amount,
+                  (SELECT MAX(p.date_paid) FROM codi_payments p WHERE p.charge_id = c.id) AS paid_at,
+                  (SELECT p.tracking_key FROM codi_payments p WHERE p.charge_id = c.id
+                    ORDER BY p.id DESC LIMIT 1) AS tracking_key,
                   pr.name AS provider_name
              FROM codi_charges c
              JOIN orders o ON o.id = c.order_id

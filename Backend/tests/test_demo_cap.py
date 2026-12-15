@@ -15,10 +15,13 @@ def test_config_endpoint_public(client, monkeypatch):
     monkeypatch.setenv("DEMO_CHARGE_CAP", "0.01")
     r = client.get("/api/config/payments")      # sin autenticación
     assert r.status_code == 200
-    assert r.get_json() == {"demo": True, "cap": 0.01, "receiver_label": "Cuenta de Ramón · demo"}
+    assert r.get_json() == {
+        "demo": True, "cap": 0.01, "receiver_label": "Cuenta demo de pey (titular: Ramón)",
+        "message": "Cobro real de $0.01 por CoDi. Llega a la cuenta demo de pey (titular: Ramón), no a la pipa."}
     for off in ("", "0"):
         monkeypatch.setenv("DEMO_CHARGE_CAP", off)
-        assert client.get("/api/config/payments").get_json() == {"demo": False, "cap": None, "receiver_label": None}
+        assert client.get("/api/config/payments").get_json() == {"demo": False, "cap": None, "receiver_label": None,
+                                                                    "message": None}
     monkeypatch.delenv("DEMO_CHARGE_CAP")           # sin definir = default 0.01
     assert client.get("/api/config/payments").get_json()["cap"] == 0.01
 
@@ -28,7 +31,9 @@ def test_qr_charge_is_capped_and_json_shows_both(client, pey, cap):
     c = _charge(client, oid)["charge"]
     assert pey.created[0]["amount"] == 0.01
     assert c["amount"] == 475 and c["charged_amount"] == 0.01
-    assert c["demo"] == {"cap": 0.01, "receiver": "Ramón (cuenta demo)"}
+    assert c["demo"] == {
+        "cap": 0.01, "receiver": "Cuenta demo de pey (titular: Ramón)",
+        "message": "Cobro real de $0.01 por CoDi. Llega a la cuenta demo de pey (titular: Ramón), no a la pipa."}
 
 
 def test_no_cap_sends_full_share(client, pey, monkeypatch):

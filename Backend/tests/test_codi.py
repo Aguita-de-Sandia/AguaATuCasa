@@ -107,10 +107,11 @@ def test_charge_amount_comes_from_share_and_uses_default_account(client, pey):
     assert "generateImage" not in sent
     c = body["charge"]
     assert set(c) == {"id", "qr_id", "qr_string", "amount", "paid_amount", "concept", "expires_at",
-                      "status", "payee", "kind", "phone_last4", "charged_amount", "demo"}
+                      "status", "payee", "kind", "phone_last4", "charged_amount", "demo", "folio", "num_ref",
+                      "created_at", "paid_at"}
     assert c["amount"] == 475 and c["paid_amount"] == 0 and c["status"] == "pending"
     assert c["qr_id"] == "qr0001" and c["expires_at"]
-    assert c["payee"] == {"name": "Cuenta de pruebas pey (demo)", "kind": "platform_test"}
+    assert c["payee"] == {"name": "Cuenta demo de pey (titular: Ramón)", "kind": "platform_test"}
     assert body["order"]["id"] == oid
 
 
@@ -169,7 +170,8 @@ def test_pending_charge_is_reused_and_expired_is_replaced(client, pey, db_url):
     assert other["qr_id"] != first["qr_id"] and len(pey.created) == 2
     # vencido -> se crea uno nuevo
     with _db(db_url) as conn:
-        conn.execute("UPDATE codi_charges SET expires_at = now() - interval '1 minute' WHERE id = %s",
+        conn.execute("UPDATE codi_charges SET expires_at = now() - interval '1 minute', "
+                     "created_at = now() - interval '16 minutes' WHERE id = %s",
                      (first["id"],))
     new = _charge(client, oid)["charge"]
     assert new["id"] != first["id"] and len(pey.created) == 3

@@ -34,7 +34,7 @@ log = logging.getLogger(__name__)
 QR_EXPIRATION_S = 900          # pey exige >= 360 si no es 0
 RECONCILE_MIN_AGE_S = 5
 CONCEPT_MAX = 40
-PLATFORM_TEST_NAME = "Cuenta de pruebas pey (demo)"
+CHARGE_COOLDOWN_S = 30         # mínimo entre dos cobros nuevos del mismo miembro y tipo
 _NUM_REF_RE = re.compile(r"^[0-9]{1,7}$")
 
 
@@ -42,7 +42,9 @@ _NUM_REF_RE = re.compile(r"^[0-9]{1,7}$")
 def demo_info() -> dict | None:
     """{"cap", "receiver"} si el tope demo está activo; None si no."""
     cap = config.demo_charge_cap()
-    return {"cap": num(cap), "receiver": config.DEMO_RECEIVER} if cap is not None else None
+    if cap is None:
+        return None
+    return {"cap": num(cap), "receiver": config.DEMO_RECEIVER_LABEL, "message": config.demo_message(cap)}
 
 
 def charged_amount_for(share) -> Decimal:
@@ -57,7 +59,7 @@ def serialize_charge(conn, charge_id: int) -> dict:
     if c["bank_account_id"]:
         payee = {"name": c["provider_name"], "kind": "provider"}
     else:
-        payee = {"name": PLATFORM_TEST_NAME, "kind": "platform_test"}
+        payee = {"name": config.DEMO_RECEIVER_LABEL, "kind": "platform_test"}
     return {
         "id": c["id"],
         "qr_id": c["qr_id"],
@@ -72,10 +74,30 @@ def serialize_charge(conn, charge_id: int) -> dict:
         "expires_at": c["expires_at"].isoformat() if c["expires_at"] else None,
         "status": c["status"],
         "payee": payee,
+        "folio": f"CD-{c['id']}",
+        "num_ref": c["num_ref"],
+        "created_at": c["created_at"].isoformat() if c["created_at"] else None,
+        "paid_at": c["paid_at"].isoformat() if c["paid_at"] else None,
     }
 
 
 # ---------------------------------------------------------------- crear cargo
+def _expire_stale(conn, member_id: int) -> None:
+    """Los cargos pendientes cuyo plazo pasó se marcan vencidos antes de decidir si se reusan."""
+    for c in codi_repo.pending_charges(conn, member_id):
+        codi_repo.expire_if_due(conn, c["id"])
+
+
+def _enforce_cooldown(conn, member_id: int, kind: str) -> None:
+    """429 si el miembro ya creó un cobro del mismo tipo hace menos de CHARGE_COOLDOWN_S."""
+    elapsed = codi_repo.seconds_since_last_charge(conn, member_id, kind)
+    if elapsed is not None and elapsed < CHARGE_COOLDOWN_S:
+        wait = max(1, int(CHARGE_COOLDOWN_S - elapsed) + 1)
+        raise ApiError(429, "charge_rate_limited",
+                       f"Acabas de generar un cobro. Espera {wait} s para generar otro.",
+                       {"details": {"retry_after": wait}})
+
+
 def build_concept(order_id: int) -> str:
     return f"Agua en tu Casa · Pedido #{order_id}"[:CONCEPT_MAX]
 
@@ -102,10 +124,12 @@ def create_charge(household_id: int, order_id: int) -> tuple[dict, int]:
         if me["share"] is None or money(me["share"]) <= 0:
             raise ApiError(409, "share_not_set", "Tu parte de la orden aún no tiene monto")
 
+        _expire_stale(conn, me["id"])
         existing = codi_repo.reusable_charge(conn, me["id"], "qr")
         if existing:
             return {"charge": serialize_charge(conn, existing["id"]),
                     "order": serialize_order(conn, order_id, household_id)}, 200
+        _enforce_cooldown(conn, me["id"], "qr")
 
         share = money(me["share"])           # el monto lo manda el servidor, no el cliente
         charged = charged_amount_for(share)  # tope demo: nunca más de DEMO_CHARGE_CAP
@@ -155,10 +179,12 @@ def create_push_charge(household_id: int, order_id: int, phone_raw) -> tuple[dic
         if me["share"] is None or money(me["share"]) <= 0:
             raise ApiError(409, "share_not_set", "Tu parte de la orden aún no tiene monto")
 
+        _expire_stale(conn, me["id"])
         existing = codi_repo.reusable_charge(conn, me["id"], "push", last4)
         if existing:
             return {"charge": serialize_charge(conn, existing["id"]),
                     "order": serialize_order(conn, order_id, household_id)}, 200
+        _enforce_cooldown(conn, me["id"], "push")
 
         share = money(me["share"])
         charged = charged_amount_for(share)

@@ -67,6 +67,8 @@ def set_role(household: dict, user_id: str, body: dict) -> dict:
     if role not in ("solicitante", "vecino", "proveedor"):
         raise ApiError(400, "invalid_role", "role debe ser solicitante, vecino o proveedor")
     name = body.get("name") or household["name"]
+    if name and "@" in str(name):  # nunca guardar un correo como nombre público
+        name = household["name"]
     address = body.get("address") or household["address"]
     wallet = body.get("wallet_address") or household["wallet_address"]
     want = side_of(role)

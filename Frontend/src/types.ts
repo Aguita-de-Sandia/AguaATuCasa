@@ -209,6 +209,14 @@ export const WATER_TYPE_HELP: Record<WaterType, string> = {
   tratada: 'Agua tratada (no potable): lavado de autos, riego, construcción',
 }
 
+export interface TotalAdjustment {
+  from_liters: number
+  to_liters: number
+  from_total: number
+  to_total: number
+  at?: string
+}
+
 export interface Order {
   id: string
   invite_code: string
@@ -241,6 +249,8 @@ export interface Order {
   can_report?: boolean
   contract_signed?: boolean
   contract_folio?: string | null
+  /** Cambio del total por los litros realmente juntados (antes vs. ahora). */
+  total_adjustment?: TotalAdjustment | null
   cancellation?: Cancellation | null
   water_type?: WaterType | null
   /** Plazo para juntar el pago (desde que la pipa acepta). */
@@ -589,7 +599,11 @@ export interface CodiCharge {
   payee: { name: string; kind: 'provider' | 'platform_test' }
   /** 'qr' (escanear) o 'push' (notificación de cobro al celular). */
   kind?: 'qr' | 'push'
-  demo?: { cap: number | null; receiver: string } | null
+  demo?: { cap: number | null; receiver: string; message?: string } | null
+  /** Comprobante: folio del cobro y fecha/hora del pago (ISO). */
+  folio?: string
+  paid_at?: string | null
+  created_at?: string | null
   /** Últimos 4 dígitos del celular al que se mandó el cobro (solo 'push'). */
   phone_last4?: string | null
 }
@@ -606,6 +620,8 @@ export interface PaymentsConfig {
   demo: boolean
   cap: number | null
   receiver_label: string | null
+  /** Mensaje único del backend sobre a dónde llega el cobro demo. */
+  message?: string | null
 }
 
 export type CodiBankStatus = 'PENDING' | 'PROCESSING' | 'ACTIVE' | 'ERROR'

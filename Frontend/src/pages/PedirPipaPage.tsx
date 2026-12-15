@@ -275,6 +275,31 @@ export function PedirPipaPage() {
     }
   }, [request, weatherKey])
 
+  // Cotización de la misma pipa solo para MIS litros: base del ahorro y de lo que pagarías si nadie se une.
+  const [soloQuote, setSoloQuote] = useState<{ provider_id: number; liters: number; total: number } | null>(null)
+  const soloProviderId = chosen?.provider_id
+  useEffect(() => {
+    if (!shared || soloProviderId === undefined || locLat === undefined || locLng === undefined) return
+    if (liters >= totalLiters) return
+    let cancelled = false
+    const t = window.setTimeout(() => {
+      request<QuotesResponse>(
+        `/api/quotes?lat=${locLat.toFixed(6)}&lng=${locLng.toFixed(6)}&liters=${Math.max(1, Math.round(liters))}&water_type=${waterType}`,
+      )
+        .then((res) => {
+          const q = (res.quotes ?? []).find((x) => x.provider_id === soloProviderId)
+          if (!cancelled && q) setSoloQuote({ provider_id: soloProviderId, liters, total: q.total })
+        })
+        .catch(() => {
+          // sin cotización individual no se muestra el ahorro
+        })
+    }, 350)
+    return () => {
+      cancelled = true
+      window.clearTimeout(t)
+    }
+  }, [request, shared, soloProviderId, locLat, locLng, liters, totalLiters, waterType])
+
   const cheapest = quotes.length ? Math.min(...quotes.map((q) => q.total)) : 0
   const medianTotal = median(quotes.map((q) => q.total))
   const offerValue = Number(offerInput) || 0
@@ -928,6 +953,27 @@ export function PedirPipaPage() {
                     </div>
                     <div className="break-words pt-0.5 nota text-ink-subtle">{loc?.address}</div>
                   </dl>
+                  {shared && liveChosen && !sendsBid && liters < totalLiters && (
+                    <div className="mt-2 space-y-1 rounded-xl bg-turquesa-100/60 px-3 py-2 text-xs text-ink">
+                      {soloQuote &&
+                        soloQuote.liters === liters && soloQuote.provider_id === liveChosen.provider_id &&
+                        soloQuote.total > partOf(liveChosen.total) && (
+                          <p className="font-bold text-turquesa-700">
+                            Si pidieras solo: ${mxn(soloQuote.total)} · Compartiendo: ${mxn(partOf(liveChosen.total))} ·
+                            Ahorras ${mxn(soloQuote.total - partOf(liveChosen.total))} (
+                            {Math.round(((soloQuote.total - partOf(liveChosen.total)) / soloQuote.total) * 100)} %)
+                          </p>
+                        )}
+                      <p className="nota text-ink-muted">
+                        El precio se negocia según los litros que se unan. Si no se suman vecinos, el total se ajusta a tus{' '}
+                        {liters.toLocaleString('es-MX')} L
+                        {soloQuote && soloQuote.liters === liters && soloQuote.provider_id === liveChosen.provider_id
+                          ? ` (≈ $${mxn(soloQuote.total)} con esta pipa)`
+                          : ''}{' '}
+                        y no tendrás el ahorro de compartir. Te lo avisamos en tu pedido.
+                      </p>
+                    </div>
+                  )}
                 </div>
 
                 {shared ? (

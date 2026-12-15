@@ -599,6 +599,7 @@ export function OrderDetailPage() {
               showToast('ok', 'Pago CoDi recibido. Tu parte quedó en resguardo.')
               void refresh()
             }}
+            onOrder={setOrder}
           />
         </NowCard>
       )
@@ -946,7 +947,7 @@ export function OrderDetailPage() {
       )}
 
       {/* Cabecera + avance */}
-      <div className={`gap-3 ${isCancelled ? '' : 'lg:grid lg:grid-cols-[minmax(0,1fr)_34rem] lg:items-center'}`}>
+      <div className={`gap-3 ${isCancelled ? '' : 'xl:grid xl:grid-cols-[minmax(0,1fr)_30rem] xl:items-center'}`}>
         <header className="min-w-0 space-y-1">
           <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
             <Link
@@ -972,7 +973,7 @@ export function OrderDetailPage() {
             {contractSigned && order.contract_folio && <StatusBadge tone="emerald">Folio {order.contract_folio}</StatusBadge>}
             <WaterTypeBadge type={order.water_type} />
             {(contractSigned || (isOrganizer && !isCancelled && !finished)) && (
-              <div className="flex flex-wrap gap-2 lg:ml-auto">
+              <div className="flex w-full flex-wrap gap-2 sm:w-auto lg:ml-auto">
                 {contractSigned && (
                   <button
                     type="button"
@@ -1000,6 +1001,24 @@ export function OrderDetailPage() {
             {order.liters.toLocaleString('es-MX')} L · {order.schedule} · {isBid ? 'Tu oferta' : 'Máximo total'}:{' '}
             <strong>${order.max_budget.toLocaleString('es-MX')} MXN</strong> · Organiza: {order.organizer_name}
           </p>
+          {order.total_adjustment && !isCancelled && (
+            <p
+              role="note"
+              className="rounded-xl border border-ambar-500/50 bg-ambar-50 px-3 py-2 text-xs text-ink"
+            >
+              <strong>
+                {order.total_adjustment.to_liters < order.total_adjustment.from_liters
+                  ? 'El total se ajustó a los litros que sí se juntaron.'
+                  : 'El total cambió porque se sumaron litros al pedido.'}
+              </strong>{' '}
+              Antes: {order.total_adjustment.from_liters.toLocaleString('es-MX')} L · $
+              {mxn(order.total_adjustment.from_total)}
+              . Ahora: {order.total_adjustment.to_liters.toLocaleString('es-MX')} L · $
+              {mxn(order.total_adjustment.to_total)}
+              {myMember?.amount_mxn ? ` (tu parte: $${mxn(myMember.amount_mxn)})` : ''}
+              . Si se suman más vecinos, el total y la parte de cada hogar se vuelven a calcular.
+            </p>
+          )}
           {order.address && (
             <p className="flex items-start gap-1.5 text-xs text-ink-muted">
               <MapPin className="mt-0.5 h-3.5 w-3.5 shrink-0 text-azul-cielo-400" aria-hidden />
@@ -1062,7 +1081,7 @@ export function OrderDetailPage() {
               <div
                 role="tablist"
                 aria-label="Detalles del pedido"
-                className="flex shrink-0 gap-1 overflow-x-auto rounded-xl bg-surface-sunken p-1 ring-1 ring-line"
+                className="flex w-full max-w-full shrink-0 gap-1 overflow-x-auto whitespace-nowrap rounded-xl bg-surface-sunken p-1 ring-1 ring-line [scrollbar-width:thin]"
               >
                 {sideTabs.map((t) => (
                   <button

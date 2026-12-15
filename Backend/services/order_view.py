@@ -14,6 +14,14 @@ from services import tax_service, weather_service
 from services.fleet_service import provider_brief
 
 
+def public_name(name, is_organizer: bool) -> str:
+    """Nombre visible para los vecinos; jamás un correo (ni parte de uno)."""
+    n = (name or "").strip()
+    if not n or "@" in n:
+        return "Vecino organizador" if is_organizer else "Vecino"
+    return n
+
+
 def serialize_order(conn, order_id: int, household_id: int | None = None) -> dict:
     """Estado completo de la orden según el contrato de API."""
     o = conn.execute("SELECT * FROM orders WHERE id = %s", (order_id,)).fetchone()
@@ -60,7 +68,7 @@ def serialize_order(conn, order_id: int, household_id: int | None = None) -> dic
             {
                 "id": m["id"],
                 "household_id": m["household_id"],
-                "name": m["household_name"],
+                "name": public_name(m["household_name"], m["household_id"] == o["organizer_id"]),
                 "liters": m["liters"],
                 "share": num(m["share"]),
                 "accepted_version": m["accepted_version"],
@@ -148,6 +156,7 @@ def serialize_order(conn, order_id: int, household_id: int | None = None) -> dic
         "contract_status": contract_service.contract_status(conn, o, household_id),
         "mode": o["mode"] or "negotiated",
         "water_type": o["water_type"],
+        "total_adjustment": contract_service.json_value(o.get("total_adjustment")),
         "my_rating": my_rating,
         "can_rate": can_rate,
         "bids_open": bids_open,

@@ -15,4 +15,5 @@ def payments_config():
         "demo": cap is not None,
         "cap": num(cap) if cap is not None else None,
         "receiver_label": config.DEMO_RECEIVER_LABEL if cap is not None else None,
+        "message": config.demo_message(cap) if cap is not None else None,
     })

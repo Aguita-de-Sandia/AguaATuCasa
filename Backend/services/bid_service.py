@@ -12,7 +12,7 @@ from core.utils import money, new_invite_code, num, split
 from services import contract_service
 from services import fleet_logic as fleet
 from services import settlement_service, weather_service
-from services.fleet_service import (active_trips, auto_accept, build_quotes, capacity_error,
+from services.fleet_service import (active_trips, auto_accept, record_adjustment, build_quotes, capacity_error,
                                     is_excluded,
                                     is_simulated, provider_brief, provider_view, quote_for,
                                     require_water_match)
@@ -393,4 +393,5 @@ def liters_changed(conn, order) -> None:
                  (total, order["id"]))
     _reshare(conn, order["id"], total)
     _log(conn, order["id"], p, total, f"Pedido actualizado a {new:,} L con {p['name']}: total ${total:,.2f}")
+    record_adjustment(conn, order["id"], old, new, order["total_price"], total)
     auto_accept(conn, order["id"], p)

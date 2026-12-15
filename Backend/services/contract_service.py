@@ -331,12 +331,12 @@ def terms(conn, order) -> list:
     pipa = prov["name"] if prov else "la pipa"
     when = c.get("scheduled_at") or order["scheduled_at"]
     items = [
-        f"1. Precio fijo: el total del pedido es {price} MXN por {liters:,} litros. Una vez firmado "
+        f"Precio fijo: el total del pedido es {price} MXN por {liters:,} litros. Una vez firmado "
         "el contrato, el precio, los litros, la pipa y el reparto entre hogares ya no cambian.",
-        "2. Cada hogar paga únicamente su parte del total, según los litros que pidió.",
-        f"3. Forma de pago: por CoDi, a la cuenta (CLABE) de {pipa}. La plataforma no recibe ni "
+        "Cada hogar paga únicamente su parte del total, según los litros que pidió.",
+        f"Forma de pago: por CoDi, a la cuenta (CLABE) de {pipa}. La plataforma no recibe ni "
         "retiene tu dinero.",
-        "4. Antes de que el pedido esté pagado completo el viaje no está confirmado: si cancela cualquiera de "
+        "Antes de que el pedido esté pagado completo el viaje no está confirmado: si cancela cualquiera de "
         "las partes con el contrato firmado, es sin costo y sin sanción para nadie (la pipa no recibe "
         "strike y al cliente no le cuenta para el bloqueo). Quien ya pagó recibe el 100 %. Con el pedido "
         f"pagado y la pipa sin salir, la amonestación del cliente es de {cp['firmado']['pct']} % del total "
@@ -345,21 +345,21 @@ def terms(conn, order) -> list:
         "la pipa se queda con ella por su tiempo y traslado; nunca se cobra aparte ni excede lo pagado. "
         f"Estas cancelaciones cuentan para el bloqueo: con {BLOCK_CANCELS} en 30 días no podrá crear pedidos por "
         f"{BLOCK_DAYS} días.",
-        "5. Si cancela la pipa con el pedido ya pagado: reembolsa el 100 %, suma un strike y recibe una "
+        "Si cancela la pipa con el pedido ya pagado: reembolsa el 100 %, suma un strike y recibe una "
         f"amonestación de {pp['firmado']['pct']} % del total (mínimo {_fmt(pp['firmado']['min'])}) si aún no "
         f"sale, o de {pp['en_camino']['pct']} % (mínimo {_fmt(pp['en_camino']['min'])}) si va en camino. Esa "
         "amonestación se suma a su liquidación semanal con la plataforma, que se queda con ella para "
         "financiar el soporte y la verificación de reportes. Antes del pago completo, cancelar no tiene "
         "costo ni strike.",
-        "6. Retraso: si la pipa no llega 60 minutos después de la hora pactada" +
+        "Retraso: si la pipa no llega 60 minutos después de la hora pactada" +
         (f" ({when})" if when else "") + " o de su tiempo estimado de llegada, puedes cancelar "
         "gratis, recibes el 100 % y la amonestación se carga a la pipa.",
-        "7. Reembolsos: como la plataforma no tiene una cuenta concentradora, los reembolsos los hace "
+        "Reembolsos: como la plataforma no tiene una cuenta concentradora, los reembolsos los hace "
         "la pipa directamente a cada hogar; quedan registrados como pendientes hasta que la pipa los "
         "marque como hechos.",
-        "8. Las amonestaciones no se cobran por CoDi desde la plataforma: la del cliente se descuenta de "
+        "Las amonestaciones no se cobran por CoDi desde la plataforma: la del cliente se descuenta de "
         "su reembolso (proporcional a lo que pagó cada hogar) y la de la pipa se suma a su liquidación semanal.",
-        f"9. Quejas y reportes: una vez entregado el pedido ya no se cancela; reporta cualquier problema "
+        f"Quejas y reportes: una vez entregado el pedido ya no se cancela; reporta cualquier problema "
         f"desde el pedido o escribe a soporte: {SUPPORT_EMAIL}.",
     ]
     return items

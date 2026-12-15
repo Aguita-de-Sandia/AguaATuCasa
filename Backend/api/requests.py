@@ -25,7 +25,7 @@ from services import bid_service, contract_service, funding_service, settlement_
 from services import fleet_logic as fleet
 from services.fleet_service import (active_trips, capacity_error, maybe_dispatch, provider_view,
                                     quote_for, require_water_match)
-from services.order_view import serialize_order
+from services.order_view import public_name, serialize_order
 
 bp = Blueprint("requests", __name__)
 
@@ -53,7 +53,7 @@ def _item(conn, o, p, view):
     return {
         "id": o["id"], "zone": o["zone"], "address": o["address"], "lat": lat, "lng": lng,
         "liters": o["liters_total"], "households": o["households"],
-        "organizer_name": o["organizer_name"], "time_window": o["time_window"],
+        "organizer_name": public_name(o["organizer_name"], True), "time_window": o["time_window"],
         "max_budget": budget, "status": o["status"], "waiting_s": waiting_s,
         "distance_km": q["distance_km"], "eta_min": q["eta_min"],
         "my_quote": q["total"], "breakdown": q["breakdown"],

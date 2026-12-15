@@ -61,8 +61,19 @@ def platform_clabe() -> str:
     return os.environ.get("PLATFORM_CLABE", "").strip()
 
 
-DEMO_RECEIVER = "Ramón (cuenta demo)"
-DEMO_RECEIVER_LABEL = "Cuenta de Ramón · demo"
+# Destino real de los cobros de demostración: una cuenta demo de pey cuyo titular es Ramón
+# (NO es integrante del equipo ni la cuenta de la pipa). Única fuente del texto: lo repiten
+# /api/config/payments, el cobro serializado y, por ahí, todo el frontend.
+DEMO_RECEIVER_HOLDER = "Ramón"
+DEMO_RECEIVER = "cuenta demo de pey (titular: Ramón)"
+DEMO_RECEIVER_LABEL = "Cuenta demo de pey (titular: Ramón)"
+
+
+def demo_message(cap) -> str:
+    """Mensaje único y verdadero sobre el cobro de demostración (cap = Decimal del tope)."""
+    amount = f"${cap:.2f}"
+    return (f"Cobro real de {amount} por CoDi. Llega a la cuenta demo de pey "
+            f"(titular: {DEMO_RECEIVER_HOLDER}), no a la pipa.")
 
 
 def demo_charge_cap():

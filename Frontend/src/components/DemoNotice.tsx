@@ -61,7 +61,7 @@ function DemoNoticeDialog({ open, onClose }: { open: boolean; onClose: () => voi
               Todo lo que tengas que pagar se cobra como <strong>${cap.toFixed(2)} MXN</strong>
               {cap === 0.01 && ' (un centavo)'}, sin importar el precio que veas.
             </li>
-            <li>El dinero llega a una cuenta de prueba de un integrante del equipo (Ramón).</li>
+            <li>{config?.message ?? 'Es un cobro real por CoDi y llega a la cuenta demo de pey, no a la pipa.'}</li>
             <li>Las pipas y los piperos que ves son de demostración, no son reales.</li>
             <li>Si pides una pipa, solo se simula el recorrido hasta tu casa: nadie va a ir.</li>
             <li>Puedes probar todo con confianza.</li>

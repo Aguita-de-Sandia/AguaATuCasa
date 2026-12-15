@@ -455,3 +455,6 @@ CREATE INDEX IF NOT EXISTS idx_orders_funding_deadline ON orders (funding_deadli
 UPDATE orders SET delivery_mode = 'scheduled' WHERE scheduled_at IS NOT NULL AND delivery_mode = 'asap';
 UPDATE orders SET funded_at = updated_at
  WHERE funded_at IS NULL AND status IN ('funded', 'delivered', 'settled');
+
+-- Aviso visible cuando el total del pedido cambió por los litros realmente juntados.
+ALTER TABLE orders ADD COLUMN IF NOT EXISTS total_adjustment JSONB;
