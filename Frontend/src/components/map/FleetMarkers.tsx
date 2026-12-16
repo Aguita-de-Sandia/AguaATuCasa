@@ -1,11 +1,13 @@
 import { Marker, Popup } from 'react-leaflet'
 import { truckPositionAt, useServerNow } from '../../fleet/sim'
 import type { FleetTruck, TruckStatus } from '../../types'
+import { WaterTypeBadge } from '../client/WaterTypeBadge'
 import { truckIcon } from './icons'
 import { StarsDisplay, TierBadge } from './Stars'
 
 const STATUS_LABEL: Record<TruckStatus, string> = {
   disponible: 'Disponible',
+  ocupada: 'Ocupada (con entrega)',
   en_servicio: 'En servicio',
   fuera_de_horario: 'Fuera de horario',
 }
@@ -43,6 +45,7 @@ export function FleetMarkers({
                   <StarsDisplay rating={t.rating} count={t.rating_count} />
                   <TierBadge tier={t.tier} />
                 </div>
+                <WaterTypeBadge type={t.water_type} />
                 <p className="text-xs text-ink-muted">
                   ${t.price_per_1000.toLocaleString('es-MX')} por 1,000 L · Placa {t.plate}
                 </p>

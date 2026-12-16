@@ -51,7 +51,7 @@ export function StepIndicator({
               {done ? <Check className="h-3.5 w-3.5" aria-hidden /> : i + 1}
             </span>
             <span
-              className={`etiqueta ${active ? 'text-ink' : 'hidden text-ink-subtle sm:inline'}`}
+              className={`etiqueta ${active ? 'text-ink' : 'hidden text-ink-subtle xl:inline'}`}
             >
               {name}
               <span className="sr-only">{done ? ' (listo)' : active ? ' (paso actual)' : ''}</span>

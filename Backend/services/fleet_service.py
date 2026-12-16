@@ -239,7 +239,7 @@ SCHED_MIN_S = 3600        # y con al menos 1 hora de anticipación
 BOOKING_S = 2 * 3600      # ventana de una entrega: 2 h desde la hora agendada (o desde que sale, si es
                           # "lo antes posible"): trayecto + descarga + regreso. Dos entregas de la misma
                           # pipa no pueden traslaparse (ventanas [inicio, inicio + BOOKING_S)).
-BOOKING_STATUSES = ("offered", "accepted", "funded")   # pedidos con la pipa ya asignada y sin entregar
+BOOKING_STATUSES = ("accepted", "funded")   # compromisos firmes; "offered" cuenta solo si la pipa ya aceptó (ver load_bookings)
 
 
 def parse_scheduled(raw, t):
@@ -255,16 +255,21 @@ def parse_scheduled(raw, t):
 
 
 def load_bookings(conn, t, provider_ids=None) -> dict:
-    """provider_id -> [(inicio, fin, order_id)] de las entregas que aún no terminan a la hora t.
-    Cuentan los pedidos activos de la pipa (offered/accepted/funded) y las ofertas dirigidas a ella
-    que esperan su respuesta (draft con target_provider_id). Inicio = hora agendada, o cuándo salió
-    la pipa, o cuándo se creó el pedido."""
+    """provider_id -> [(inicio, fin, order_id)] de las entregas COMPROMETIDAS que aún no terminan a la hora t.
+    Solo bloquean a la pipa los pedidos que ella ya aceptó (offered con provider_accepted_version = version)
+    o que ya firmó el cliente / están fondeados o en camino (accepted/funded). Las solicitudes pendientes
+    (offered sin aceptar, borradores dirigidos) NO bloquean: el pipero decide, y al aceptar se valida el
+    traslape (409 provider_busy). Inicio = hora agendada; si es "lo antes posible", cuándo salió la pipa o,
+    si aún no sale, cuándo la aceptó (updated_at; en pipas de demo, que aceptan al crearse, created_at)."""
     rows = conn.execute(
-        """SELECT id, COALESCE(provider_id, target_provider_id) AS pid,
-                  EXTRACT(EPOCH FROM COALESCE(scheduled_at, dispatched_at, created_at)) AS start_ts
-             FROM orders
-            WHERE (status = ANY(%s) AND provider_id IS NOT NULL)
-               OR (status = 'draft' AND provider_id IS NULL AND target_provider_id IS NOT NULL)""",
+        """SELECT o.id, o.provider_id AS pid,
+                  EXTRACT(EPOCH FROM COALESCE(o.scheduled_at, o.dispatched_at,
+                      CASE WHEN COALESCE(p.clerk_user_id, '') LIKE 'user\\_%%'
+                           THEN GREATEST(o.created_at, o.updated_at) ELSE o.created_at END)) AS start_ts
+             FROM orders o JOIN providers p ON p.id = o.provider_id
+            WHERE o.provider_id IS NOT NULL
+              AND (o.status = ANY(%s)
+                   OR (o.status = 'offered' AND o.provider_accepted_version = o.version))""",
         (list(BOOKING_STATUSES),),
     ).fetchall()
     out = {}
@@ -276,6 +281,11 @@ def load_bookings(conn, t, provider_ids=None) -> dict:
             continue
         out.setdefault(r["pid"], []).append((s0, s0 + BOOKING_S, r["id"]))
     return out
+
+
+def busy_now(bookings_of_provider, t) -> bool:
+    """¿La pipa tiene una entrega comprometida en curso en el instante t?"""
+    return any(a <= t < b for a, b, _ in (bookings_of_provider or []))
 
 
 def overlaps(bookings_of_provider, start, exclude_order_id=None) -> bool:

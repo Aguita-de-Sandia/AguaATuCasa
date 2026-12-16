@@ -338,7 +338,7 @@ export interface OpenRequestsResponse {
 
 export type Tier = 'oro' | 'plata' | 'bronce' | 'observacion' | 'nuevo'
 export type LatLngTuple = [number, number]
-export type TruckStatus = 'disponible' | 'en_servicio' | 'fuera_de_horario'
+export type TruckStatus = 'disponible' | 'ocupada' | 'en_servicio' | 'fuera_de_horario'
 
 export interface FleetTruck {
   id: number

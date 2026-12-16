@@ -17,7 +17,7 @@ from core.utils import money, new_invite_code, num
 from repositories.orders_repo import lock_order, touch
 from services import fleet_logic as fleet
 from services import contract_service, funding_service, reputation_service, settlement_service, weather_service
-from services.fleet_service import (SIM_EVIDENCE, check_schedule, parse_scheduled, quote_slots, require_free, active_trips, auto_accept, build_quotes,
+from services.fleet_service import (SIM_EVIDENCE, busy_now, load_bookings, check_schedule, parse_scheduled, quote_slots, require_free, active_trips, auto_accept, build_quotes,
                                     build_too_small, capacity_error, parse_water_filter,
                                     require_water_match,
                                     dispatch_due, dispatch_order, effective_tier, is_simulated,
@@ -74,12 +74,15 @@ def get_fleet():
         dispatch_due(conn, t)
         providers = conn.execute("SELECT * FROM providers WHERE active AND onboarding_completed_at IS NOT NULL ORDER BY id").fetchall()
         trips = active_trips(conn)
+        booked = load_bookings(conn, t)
     weather = weather_service.get_weather()
     trucks = []
     for p in providers:
         if not fleet.water_ok(water, p):
             continue
         v = provider_view(p, trips.get(p["id"]), t)
+        if v["status"] == "disponible" and busy_now(booked.get(p["id"]), t):
+            v["status"] = "ocupada"   # abierta, pero con una entrega comprometida en curso
         trucks.append({
             "id": p["id"], "name": p["name"], "water_type": fleet.effective_water(p), "driver": p["driver_name"], "plate": p["plate"],
             "capacity_l": p["capacity_l"], "rating": num(p["rating_avg"]) or 0,

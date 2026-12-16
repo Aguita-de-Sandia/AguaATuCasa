@@ -57,7 +57,7 @@ import type {
 const LITER_CHIPS = [1000, 2500, 5000, 10000]
 const GROUP_CHIPS = [5000, 10000, 15000, 20000]
 const FUNDING_HOURS = [6, 12, 24, 48]
-const STEPS = ['Ubicación', 'Litros y horario', 'Elegir pipa', 'Confirmar']
+const STEPS = ['Ubicación', 'Litros', 'Horario', 'Pipa', 'Confirmar']
 
 function median(nums: number[]): number {
   if (nums.length === 0) return 0
@@ -176,7 +176,7 @@ export function PedirPipaPage() {
   const focusSeq = useRef(0)
   const [outsideNote, setOutsideNote] = useState<string | null>(null)
 
-  const [step, setStep] = useState(retry ? (retry.step ?? 2) : 0)
+  const [step, setStep] = useState(retry ? (retry.step ?? 3) : 0)
   const [collapsed, setCollapsed] = useState(false)
 
   // Paso 2: ¿para quién? Solo el hogar, o compartida (cada hogar paga su parte)
@@ -303,7 +303,7 @@ export function PedirPipaPage() {
           // La hora elegida ya quedó a menos de 1 h (pasó el tiempo): hay que elegir otra.
           setSchedAt(null)
           setScheduleStale(true)
-          setStep((s) => (s >= 2 ? 1 : s))
+          setStep((s) => (s >= 3 ? 2 : s))
         } else {
           setQuotesError(err instanceof Error ? err.message : 'No se pudieron cotizar pipas.')
         }
@@ -417,7 +417,7 @@ export function PedirPipaPage() {
     setFundingHours(24)
     setSubmitError(null)
     setCollapsed(false)
-    setStep(3)
+    setStep(4)
   }
 
   /** Sin elegir una pipa: se propone un precio y las pipas cercanas responden. */
@@ -428,7 +428,7 @@ export function PedirPipaPage() {
     setMinSuggested(null)
     setFundingHours(24)
     setSubmitError(null)
-    setStep(3)
+    setStep(4)
   }
 
   /** Cambiar el tipo de agua cambia las pipas disponibles: se descarta la selección anterior. */
@@ -574,6 +574,13 @@ export function PedirPipaPage() {
       </button>
     )
   } else if (step === 2) {
+    footer = (
+      <button type="button" onClick={() => setStep(3)} className={PRIMARY}>
+        <Truck className="h-4 w-4 shrink-0" aria-hidden />
+        Ver pipas disponibles
+      </button>
+    )
+  } else if (step === 3) {
     const sel = quotes.find((q) => q.provider_id === selectedId)
     footer = (
       <div className="flex flex-col gap-2">
@@ -607,7 +614,7 @@ export function PedirPipaPage() {
         </div>
       </div>
     )
-  } else if (step === 3) {
+  } else if (step === 4) {
     const needsPrice = isOffer && !(offerValue > 0)
     footer = (
       <>
@@ -723,7 +730,7 @@ export function PedirPipaPage() {
     </ul>
   )
 
-  const stepTitle = ['¿Dónde te entregamos?', '¿Cuántos litros?', 'Elige tu pipa', 'Revisa y pide'][step]
+  const stepTitle = ['¿Dónde te entregamos?', '¿Cuántos litros?', '¿Cuándo la necesitas?', 'Elige tu pipa', 'Revisa y pide'][step]
 
   return (
     <div className="flex h-full min-h-0 w-full flex-col overflow-hidden lg:flex-row">
@@ -882,7 +889,18 @@ export function PedirPipaPage() {
                     </p>
                   </>
                 )}
+              </>
+            )}
 
+            {/* ---------------------------------------------- 3. Horario */}
+            {step === 2 && (
+              <>
+                <p className="flex flex-wrap items-center gap-x-2 text-sm font-bold text-ink">
+                  {shared
+                    ? `${totalLiters.toLocaleString('es-MX')} L en total · tus ${liters.toLocaleString('es-MX')} L`
+                    : `${liters.toLocaleString('es-MX')} L`}
+                  <WaterTypeBadge type={waterType} />
+                </p>
                 {scheduleStale && (
                   <p role="alert" className="rounded-xl border border-ambar-500/40 bg-ambar-50 px-3 py-2 text-xs font-semibold text-ink">
                     La hora que elegiste ya no está disponible (debe ser dentro de al menos 1 hora). Elige otra.
@@ -907,8 +925,8 @@ export function PedirPipaPage() {
               </>
             )}
 
-            {/* ---------------------------------------------- 3. Pipa y precio */}
-            {step === 2 && (
+            {/* ---------------------------------------------- 4. Pipa y precio */}
+            {step === 3 && (
               <>
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <p className="text-sm font-bold text-ink">
@@ -922,18 +940,29 @@ export function PedirPipaPage() {
                     onClick={() => setStep(1)}
                     className="inline-flex min-h-11 items-center text-xs font-semibold text-turquesa-700 hover:underline"
                   >
-                    Cambiar litros, tipo de agua u horario
+                    Cambiar
                   </button>
                   <WeatherChip weather={weather ?? undefined} label={weather ? weather.label : undefined} />
                 </div>
-                <p className="flex items-center gap-1.5 rounded-xl bg-surface-sunken px-3 py-2 text-xs font-semibold text-ink">
-                  {schedAt ? (
-                    <CalendarClock className="h-4 w-4 shrink-0 text-turquesa-600" aria-hidden />
-                  ) : (
-                    <Zap className="h-4 w-4 shrink-0 text-turquesa-600" aria-hidden />
-                  )}
-                  {schedAt ? `Entrega agendada: ${scheduleLabel(schedAt, nowMs)}` : 'Entrega: lo antes posible (hoy)'}
-                </p>
+                <div className="flex items-center justify-between gap-2 rounded-xl bg-surface-sunken px-3 py-1 text-xs font-semibold text-ink">
+                  <p className="flex min-w-0 items-center gap-1.5">
+                    {schedAt ? (
+                      <CalendarClock className="h-4 w-4 shrink-0 text-turquesa-600" aria-hidden />
+                    ) : (
+                      <Zap className="h-4 w-4 shrink-0 text-turquesa-600" aria-hidden />
+                    )}
+                    <span className="min-w-0 break-words">
+                      {schedAt ? `Entrega agendada: ${scheduleLabel(schedAt, nowMs)}` : 'Entrega: lo antes posible (hoy)'}
+                    </span>
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => setStep(2)}
+                    className="inline-flex min-h-11 shrink-0 items-center text-xs font-semibold text-turquesa-700 hover:underline"
+                  >
+                    Cambiar
+                  </button>
+                </div>
 
                 {(
                   <div>
@@ -1034,8 +1063,8 @@ export function PedirPipaPage() {
               </>
             )}
 
-            {/* ---------------------------------------------- 4. Confirmar */}
-            {step === 3 && (
+            {/* ---------------------------------------------- 5. Confirmar */}
+            {step === 4 && (
               <>
                 <div className="rounded-2xl border border-line bg-surface p-3">
                   {liveChosen ? (
@@ -1148,7 +1177,7 @@ export function PedirPipaPage() {
                   </p>
                   <button
                     type="button"
-                    onClick={() => setStep(1)}
+                    onClick={() => setStep(2)}
                     className="inline-flex min-h-11 shrink-0 items-center text-xs font-semibold text-turquesa-700 hover:underline"
                   >
                     Cambiar

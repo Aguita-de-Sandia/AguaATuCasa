@@ -13,7 +13,7 @@ from core.errors import ApiError
 from repositories.orders_repo import get_my_member, lock_order, touch
 from services import contract_service, funding_service, payment_service, settlement_service
 from services import fleet_logic as fleet
-from services.fleet_service import is_simulated
+from services.fleet_service import is_simulated, require_free
 from services.order_service import REJECTED_REASON, maybe_mark_accepted, require_provider_accepted
 from services.order_view import serialize_order
 
@@ -122,6 +122,10 @@ def provider_accept(order_id):
         if order["status"] != "offered":
             raise ApiError(409, "order_not_offered", "La orden no está ofrecida")
         _check_version(order, version)
+        # Al aceptar se compromete la agenda: no puede traslaparse con otra entrega ya comprometida.
+        t_now = fleet.now()
+        sched = order["scheduled_at"].timestamp() if order["scheduled_at"] else None
+        require_free(conn, g.provider["id"], sched if sched is not None else t_now, t_now, order_id)
         conn.execute("UPDATE orders SET provider_accepted_version = %s WHERE id = %s", (version, order_id))
         touch(conn, order_id)
         maybe_mark_accepted(conn, order)

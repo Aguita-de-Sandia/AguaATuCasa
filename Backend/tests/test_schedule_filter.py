@@ -3,7 +3,7 @@
 from datetime import datetime
 
 from services import fleet_logic as fleet
-from test_v2 import IZTA, LUPITA, T0, clock  # noqa: F401   # T0: martes 8-dic-2026 12:00 CDMX
+from test_v2 import IZTA, LUPITA, T0, _sql, as_user, clock  # noqa: F401   # T0: martes 8-dic-2026 12:00 CDMX
 
 
 def mx(d, h=0, mi=0, mo=12, y=2026):
@@ -119,8 +119,8 @@ def test_targeted_offer_to_busy_pipa_is_409(client, clock):
     assert r.status_code == 409 and _code(r) == "provider_busy"
     ok = client.post("/api/orders/bid", json={**body, "scheduled_at": iso(9, 14)}, headers=LUPITA)
     assert ok.status_code == 201, ok.get_json()
-    # la oferta pendiente también aparta a la pipa
-    assert "Hidrolimpia Santa Cruz" not in _names(client, at=iso(9, 15))
+    # la oferta dirigida aún espera respuesta: una solicitud pendiente no aparta a la pipa
+    assert "Hidrolimpia Santa Cruz" in _names(client, at=iso(9, 15))
 
 
 # ------------------------------------------------------------------ oferta a todas
@@ -134,3 +134,50 @@ def test_open_to_all_simulated_pipas_respect_hours_at_scheduled_time(client, clo
     b = client.get(f"/api/orders/{oid}/bids", headers=LUPITA).get_json()
     names = {x["provider"]["name"] for x in b["bids"]}
     assert names and "Hidrolimpia Santa Cruz" not in names
+
+
+# ------------------------------------------------------------------ solo bloquean las entregas comprometidas
+def _real(client, name):
+    pid = _pid(client, name)
+    _sql("UPDATE providers SET clerk_user_id = %s WHERE id = %s", (f"user_real_{pid}", pid))
+    return pid, as_user(f"user_real_{pid}")
+
+
+def _accept_body(r):
+    return {"version": r.get_json()["version"], "accept_contract": True}
+
+
+def test_pending_request_does_not_block_but_accepted_does(client, clock):
+    pid, REAL = _real(client, "Hidrolimpia Santa Cruz")
+    first = _direct(client, pid, iso(9, 11))                  # la pipa real aún no responde
+    assert first.status_code == 201
+    assert first.get_json()["provider_response"] == "pending"
+    # pendiente: no aparta a la pipa ni impide otra solicitud en la misma hora
+    assert "Hidrolimpia Santa Cruz" in _names(client, at=iso(9, 11, 30))
+    second = _direct(client, pid, iso(9, 12))
+    assert second.status_code == 201, second.get_json()
+    # el pipero acepta la primera: ahora sí queda comprometida
+    ok = client.post(f"/api/provider/orders/{first.get_json()['id']}/accept",
+                     json=_accept_body(first), headers=REAL)
+    assert ok.status_code == 200, ok.get_json()
+    assert "Hidrolimpia Santa Cruz" not in _names(client, at=iso(9, 11, 30))
+    assert "Hidrolimpia Santa Cruz" in _names(client, at=iso(9, 13))
+    # aceptar la segunda (traslapa con la comprometida) -> 409 provider_busy
+    bad = client.post(f"/api/provider/orders/{second.get_json()['id']}/accept",
+                      json=_accept_body(second), headers=REAL)
+    assert bad.status_code == 409 and _code(bad) == "provider_busy"
+
+
+def test_pending_asap_request_does_not_hide_pipa_and_fleet_shows_it_available(client, clock):
+    pid, REAL = _real(client, "Agua Express Ermita")
+    assert _direct(client, pid).status_code == 201            # ASAP pendiente
+    assert "Agua Express Ermita" in _names(client)
+    truck = next(t for t in client.get("/api/fleet", headers=LUPITA).get_json()["trucks"] if t["id"] == pid)
+    assert truck["status"] == "disponible"
+
+
+def test_fleet_shows_ocupada_with_committed_booking(client, clock):
+    pid = _pid(client, "Pipas Don Beto")
+    assert _direct(client, pid).status_code == 201            # simulada: acepta sola -> comprometida
+    truck = next(t for t in client.get("/api/fleet", headers=LUPITA).get_json()["trucks"] if t["id"] == pid)
+    assert truck["status"] == "ocupada"

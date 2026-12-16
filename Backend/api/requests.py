@@ -23,7 +23,7 @@ from core.utils import money, num, split
 from repositories.orders_repo import lock_order, touch
 from services import bid_service, contract_service, funding_service, settlement_service
 from services import fleet_logic as fleet
-from services.fleet_service import (active_trips, capacity_error, maybe_dispatch, provider_view,
+from services.fleet_service import (require_free, active_trips, capacity_error, maybe_dispatch, provider_view,
                                     quote_for, require_water_match)
 from services.order_view import public_name, serialize_order
 
@@ -156,6 +156,8 @@ def offer(order_id):
                 {"max_budget": num(order["max_budget"])},
             )
 
+        # La oferta del pipero lo compromete: no puede traslaparse con otra entrega comprometida.
+        require_free(conn, p["id"], order["scheduled_at"].timestamp() if order["scheduled_at"] else t, t, order_id)
         ver = order["version"] + 1
         conn.execute(
             """UPDATE orders SET status = 'offered', provider_id = %s, total_price = %s,

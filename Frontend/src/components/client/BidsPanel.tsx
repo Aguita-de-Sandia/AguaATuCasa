@@ -123,7 +123,7 @@ export function BidsPanel({
           liters: order.liters,
           shared: mine,
           water_type: order.water_type,
-          step: noCapacity ? 1 : 2,
+          step: noCapacity ? 1 : 3,
         },
       },
     })

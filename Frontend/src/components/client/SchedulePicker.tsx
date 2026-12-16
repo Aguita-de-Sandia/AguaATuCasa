@@ -27,7 +27,7 @@ export function SchedulePicker({
 
   return (
     <fieldset className="space-y-2">
-      <legend className="etiqueta text-ink-muted">¿Cuándo la quieres?</legend>
+      <legend className="etiqueta text-ink-muted">¿Cuándo la necesitas?</legend>
       <div className="grid grid-cols-2 gap-2" role="radiogroup" aria-label="Cuándo entregar">
         {(
           [
