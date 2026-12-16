@@ -406,6 +406,48 @@ ZONE_CENTERS = {
 }
 
 
+# Municipios de otros estados (demo): estado -> {municipio: (lat, lng)}. Es la fuente del catálogo de
+# zonas del alta de pipero (onboarding_service) y de los centros para ubicar pipas nuevas.
+STATE_ZONES = {
+    "Nuevo León": {
+        "Monterrey": (25.6866, -100.3161), "San Nicolás de los Garza": (25.7467, -100.2830),
+        "Guadalupe": (25.6769, -100.2563), "Apodaca": (25.7817, -100.1883),
+        "Santa Catarina": (25.6733, -100.4586), "San Pedro Garza García": (25.6573, -100.4021),
+        "General Escobedo": (25.7978, -100.3400),
+    },
+    "Jalisco": {
+        "Guadalajara": (20.6597, -103.3496), "Zapopan": (20.7236, -103.3848),
+        "Tlaquepaque": (20.6409, -103.3126), "Tonalá": (20.6236, -103.2346),
+        "Tlajomulco de Zúñiga": (20.4736, -103.4431), "El Salto": (20.5192, -103.1810),
+    },
+    "Puebla": {
+        "Puebla": (19.0414, -98.2063), "San Andrés Cholula": (19.0508, -98.2975),
+        "San Pedro Cholula": (19.0640, -98.3050), "Amozoc": (19.0310, -98.0450),
+        "Cuautlancingo": (19.1130, -98.2570),
+    },
+    "Querétaro": {
+        "Querétaro": (20.5888, -100.3899), "Corregidora": (20.5330, -100.4370),
+        "El Marqués": (20.5760, -100.2820),
+    },
+    "Yucatán": {
+        "Mérida": (20.9674, -89.5926), "Kanasín": (20.9360, -89.5580), "Umán": (20.8850, -89.7480),
+    },
+    "Baja California": {
+        "Tijuana": (32.5149, -117.0382), "Playas de Rosarito": (32.3700, -117.0560),
+        "Tecate": (32.5670, -116.6260),
+    },
+    "Guanajuato": {
+        "León": (21.1250, -101.6860), "San Francisco del Rincón": (21.0190, -101.8570),
+        "Silao": (20.9430, -101.4280),
+    },
+    "Sonora": {"Hermosillo": (29.0729, -110.9559)},
+}
+ZONES_STATES = {st: tuple(zs) for st, zs in STATE_ZONES.items()}
+for _zs in STATE_ZONES.values():
+    for _name, _pt in _zs.items():
+        ZONE_CENTERS[strip_accents(_name)] = _pt
+
+
 def zone_center(zone):
     z = strip_accents(zone or "").strip()
     return ZONE_CENTERS.get(z) or ZONE_CENTERS["iztapalapa"]

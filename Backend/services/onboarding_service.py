@@ -31,8 +31,16 @@ ZONES_CDMX = ("Álvaro Obregón", "Azcapotzalco", "Benito Juárez", "Coyoacán",
 ZONES_EDOMEX = ("Atizapán de Zaragoza", "Chalco", "Chimalhuacán", "Coacalco", "Cuautitlán Izcalli",
                 "Ecatepec", "Huixquilucan", "Ixtapaluca", "La Paz", "Naucalpan", "Nezahualcóyotl",
                 "Tecámac", "Texcoco", "Tlalnepantla")
-_ZONE_BY_KEY = {fleet.strip_accents(z): z for z in ZONES_CDMX + ZONES_EDOMEX}
+ZONES_STATES = fleet.ZONES_STATES    # {estado: municipios}: otras ciudades del país (demo)
+_ZONE_BY_KEY = {fleet.strip_accents(z): z for z in ZONES_CDMX + ZONES_EDOMEX
+                + tuple(m for ms in ZONES_STATES.values() for m in ms)}
 MAX_ZONES = 8
+
+
+def zones_catalog() -> dict:
+    """Catálogo de zonas del alta: CDMX, Edomex y, por estado, los municipios de las demás ciudades."""
+    return {"cdmx": list(ZONES_CDMX), "edomex": list(ZONES_EDOMEX),
+            "estados": {st: list(ms) for st, ms in ZONES_STATES.items()}}
 
 
 def _bad(field: str, msg: str):
@@ -100,7 +108,7 @@ def validate_persona(body: dict) -> dict:
 
 def _clean_zones(raw) -> list:
     if not isinstance(raw, list) or not raw:
-        _bad("zones", "Elige al menos una alcaldía o municipio donde trabajas")
+        _bad("zones", "Elige al menos una alcaldía, municipio o ciudad donde trabajas")
     out = []
     for z in raw:
         canon = _ZONE_BY_KEY.get(fleet.strip_accents(z if isinstance(z, str) else "").strip())
@@ -229,7 +237,7 @@ def state(p, household: dict | None = None, bank: dict | None = None) -> dict:
             "reglas": {"accepted_at": p["rules_accepted_at"].isoformat() if p.get("rules_accepted_at") else None},
         },
         "catalog": {
-            "zones": {"cdmx": list(ZONES_CDMX), "edomex": list(ZONES_EDOMEX)},
+            "zones": zones_catalog(),
             "work_modes": list(WORK_MODES), "company_roles": list(COMPANY_ROLES),
             "water_types": list(WATER_TYPES), "water_labels": fleet.WATER_LABELS, "goals": list(GOALS),
         },

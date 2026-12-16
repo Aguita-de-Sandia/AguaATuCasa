@@ -277,6 +277,9 @@ _ZONES = {
     "Milpa Alta": ("milpa alta",),
 }
 
+for _muni in (m for ms in fleet.ZONES_STATES.values() for m in ms):   # ciudades de otros estados
+    _ZONES.setdefault(_muni, (fleet.strip_accents(_muni),))
+
 _WORD_NUM = {"un": 1, "uno": 1, "una": 1, "dos": 2, "tres": 3, "cuatro": 4, "cinco": 5, "seis": 6,
              "siete": 7, "ocho": 8, "nueve": 9, "diez": 10, "once": 11, "doce": 12, "trece": 13,
              "catorce": 14, "quince": 15, "veinte": 20, "treinta": 30}
@@ -421,7 +424,7 @@ def _normalize_found(d: dict) -> dict:
     return out
 
 
-_INTERVIEW_PROMPT = """Eres el asistente de Agua en tu Casa que entrevista a un pipero (dueño de una pipa de agua en la CDMX).
+_INTERVIEW_PROMPT = """Eres el asistente de Agua en tu Casa que entrevista a un pipero (dueño de una pipa de agua en México).
 Extrae SOLO lo que el pipero dijo explícitamente en su mensaje y responde un JSON con estas claves
 (usa null si no lo dijo; no inventes):
 "price_per_liter": número, pesos por LITRO (si dice "200 pesos la de mil" o "200 por cada mil litros" => 0.20),
@@ -430,7 +433,7 @@ Extrae SOLO lo que el pipero dijo explícitamente en su mensaje y responde un JS
 "work_days": texto corto como "Lun–Sáb" (Lun, Mar, Mié, Jue, Vie, Sáb, Dom) o "Lun–Dom",
 "work_hours": "HH:MM–HH:MM" en 24 horas ("de 7 a 7" => "07:00–19:00"; 24 horas => "00:00–24:00"),
 "capacity_l": entero, litros de la pipa,
-"zone": alcaldía o colonia donde trabaja.
+"zone": alcaldía, municipio o ciudad donde trabaja.
 La pregunta que se le hizo fue sobre: {expected}.
 Mensaje del pipero: """
 

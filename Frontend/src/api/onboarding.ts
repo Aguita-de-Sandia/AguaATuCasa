@@ -11,6 +11,14 @@ export type CompanyRole = 'dueno' | 'chofer' | 'encargado'
 export type WaterType = 'potable' | 'tratada'
 export type TariffGoal = 'competitivo' | 'equilibrado' | 'margen'
 
+/** Catálogo de zonas del alta: CDMX, Estado de México y, por estado, las demás ciudades. */
+export interface ZonesCatalog {
+  cdmx: string[]
+  edomex: string[]
+  /** Estado → municipios (Nuevo León, Jalisco...). Ausente en backends viejos. */
+  estados?: Record<string, string[]>
+}
+
 export interface PersonaAnswers {
   owner_full_name: string
   phone: string
@@ -44,7 +52,7 @@ export interface OnboardingState {
     cobros: { bank_account: BankAccount | null }
     reglas: { accepted_at: string | null }
   }
-  catalog: { zones: { cdmx: string[]; edomex: string[] } }
+  catalog: { zones: ZonesCatalog }
 }
 
 export interface TariffRecommendation {

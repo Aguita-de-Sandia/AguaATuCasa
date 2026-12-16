@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from 'react'
-import { saveOnboardingStep, type OnboardingState, type PipaAnswers } from '../../api/onboarding'
+import { saveOnboardingStep, type OnboardingState, type PipaAnswers, type ZonesCatalog } from '../../api/onboarding'
 import { useApi } from '../../api'
 import { WATER_TYPES, normalizeWaterType } from '../waterType'
 import { DAYS, validatePipa, type PipaErrors } from './validation'
@@ -16,7 +16,7 @@ export function PipaFields({
   a: PipaAnswers
   set: (patch: Partial<PipaAnswers>) => void
   errors: PipaErrors
-  zones: { cdmx: string[]; edomex: string[] }
+  zones: ZonesCatalog
 }) {
   const toggle = <T,>(list: T[], v: T) => (list.includes(v) ? list.filter((x) => x !== v) : [...list, v])
   const zoneGroup = (title: string, list: string[]) => (
@@ -96,6 +96,9 @@ export function PipaFields({
         <legend className="text-sm font-semibold text-ink">Zonas donde trabajas *</legend>
           {zoneGroup('Ciudad de México', zones.cdmx)}
           {zoneGroup('Estado de México', zones.edomex)}
+          {Object.entries(zones.estados ?? {}).map(([estado, list]) => (
+            <div key={estado}>{zoneGroup(estado, list)}</div>
+          ))}
         <p className="text-xs text-ink-subtle">
           {a.zones.length} elegida(s). La primera que marques es tu zona principal.
         </p>

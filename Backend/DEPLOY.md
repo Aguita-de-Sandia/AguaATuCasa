@@ -9,7 +9,7 @@ docker compose up --build
 curl http://localhost:8000/health        # {"db":true,"ok":true}
 ```
 
-Levanta Postgres 16 (en `127.0.0.1:5434`) con `schema.sql`, `seed.sql` y `seed_demo.sql` ya cargados, y la API en `:8000` con `ALLOW_DEV_AUTH=1`. Para variables extra (Gemini, pey) crea un `.env` desde `.env.example`; es opcional.
+Levanta Postgres 16 (en `127.0.0.1:5434`) con `schema.sql`, `seed.sql`, `seed_states.sql` y `seed_demo.sql` ya cargados, y la API en `:8000` con `ALLOW_DEV_AUTH=1`. Para variables extra (Gemini, pey) crea un `.env` desde `.env.example`; es opcional.
 
 Ejemplos (el header `X-User-Id` simula al usuario):
 
@@ -46,9 +46,10 @@ Pruebas: `pytest`.
      export DATABASE_URL='postgresql://...-pooler.../neondb?sslmode=require'
      psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f database/schema.sql
      psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f database/seed.sql
+     psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f database/seed_states.sql
      psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f database/seed_demo.sql
      ```
-   - **SQL Editor** de Neon: pega y ejecuta, en ese orden, `schema.sql`, `seed.sql` y `seed_demo.sql`.
+   - **SQL Editor** de Neon: pega y ejecuta, en ese orden, `schema.sql`, `seed.sql`, `seed_states.sql` y `seed_demo.sql`.
    - Sin psql: `DATABASE_URL='...' python scripts/init_db.py --demo`.
 4. Opcional: en Render con `INIT_DB_ON_START=1` y `SEED_DEMO=1` esto se hace solo al arrancar (los archivos son idempotentes), así que el paso 3 no es obligatorio.
 
@@ -141,7 +142,7 @@ el historial de entregas está en "Webhook Logs" de la API key.
 | Variable | Obligatoria | Valor / descripción |
 |---|---|---|
 | `DATABASE_URL` | Sí | Postgres. En Neon: URL pooled (`-pooler`) con `?sslmode=require`. |
-| `INIT_DB_ON_START` | No | `1` aplica `schema.sql` + `seed.sql` al arrancar (Render Free). |
+| `INIT_DB_ON_START` | No | `1` aplica `schema.sql` + `seed.sql` + `seed_states.sql` (pipas demo de otras ciudades) al arrancar (Render Free). |
 | `SEED_DEMO` | No | `1` (con `INIT_DB_ON_START=1`) carga `seed_demo.sql`. |
 | `CLERK_JWKS_URL` | Con Clerk | `https://<dominio-clerk>/.well-known/jwks.json` |
 | `CLERK_ISSUER` | Recomendada | `https://<dominio-clerk>`; si se omite no se valida el emisor. |

@@ -1,6 +1,6 @@
 import { Pencil, Truck, UserRound } from 'lucide-react'
 import { useState, type FormEvent } from 'react'
-import type { PersonaAnswers, PipaAnswers } from '../../api/onboarding'
+import type { PersonaAnswers, PipaAnswers, ZonesCatalog } from '../../api/onboarding'
 import { fieldErrorsOf, type ProfilePatch, type ProviderProfile } from '../../api/providerProfile'
 import { StatusBadge } from '../../components/StatusBadge'
 import { providerErrorMessage } from '../errors'
@@ -123,7 +123,7 @@ function PipaForm({
   onDone,
 }: {
   initial: PipaAnswers
-  zones: { cdmx: string[]; edomex: string[] }
+  zones: ZonesCatalog
   save: Save
   onDone: () => void
 }) {
@@ -195,7 +195,7 @@ export function PipaCard({
   save,
 }: {
   profile: ProviderProfile
-  zones: { cdmx: string[]; edomex: string[] }
+  zones: ZonesCatalog
   editable: boolean
   save: Save
 }) {

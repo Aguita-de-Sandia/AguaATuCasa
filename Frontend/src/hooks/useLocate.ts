@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { haversineKm, IZTAPALAPA } from '../fleet/sim'
 import { isInMexico, OUTSIDE_MEXICO_MSG } from '../lib/location'
 import type { LatLngTuple } from '../types'
 
@@ -17,7 +16,7 @@ function failMessage(code: number): string {
 
 /**
  * Geolocalización del navegador. `locate()` (botón) pide la posición y avisa con `explicit = true`;
- * con `auto` se pide una vez al montar. Fuera de la zona de cobertura (60 km) no mueve el pin.
+ * con `auto` se pide una vez al montar. Funciona en todo México (no solo en la CDMX); fuera de México no mueve el pin.
  * Si la lectura precisa falla por tiempo o señal, se reintenta una vez con precisión normal.
  */
 export function useLocate(onFound: (p: LatLngTuple, explicit: boolean) => void, auto = true) {
@@ -47,10 +46,6 @@ export function useLocate(onFound: (p: LatLngTuple, explicit: boolean) => void, 
       const here: LatLngTuple = [g.coords.latitude, g.coords.longitude]
       if (!isInMexico(here[0], here[1])) {
         setNote(OUTSIDE_MEXICO_MSG)
-        return
-      }
-      if (haversineKm(here, IZTAPALAPA) > 60) {
-        setNote('Estás fuera de la zona de cobertura; usamos Iztapalapa. Mueve el pin si quieres.')
         return
       }
       setNote(null)

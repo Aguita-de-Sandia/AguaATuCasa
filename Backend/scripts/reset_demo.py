@@ -23,6 +23,9 @@ Qué CREA
   - Los clientes demo (Lupita, Ariana, Carmen, Rosa, Luis, Marta) con client_at y sin '@'.
   - 6 solicitudes abiertas (oferta propia: mode 'bid', status 'draft', con max_budget) en Iztapalapa,
     Coyoacán, Tlalpan, Iztacalco, GAM y Álvaro Obregón, creadas con bid_service.create_bid_order.
+  - Las pipas (27) y clientes (11, con su solicitud abierta cada uno) demo de otras ciudades de
+    scripts/state_demos.py: Monterrey, Guadalajara, Puebla, Querétaro, Mérida, Tijuana, León y Hermosillo.
+    Si las pipas faltan en la base, se agregan (igual que scripts/add_state_demos.py).
   - Las secuencias: las tablas vaciadas reinician en 1; providers/households siguen en max(id)+1.
 
 Idempotente: correrlo dos veces da el mismo resultado (los pedidos se borran y se vuelven a crear).
@@ -44,6 +47,9 @@ from psycopg.rows import dict_row
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
+sys.path.insert(0, str(ROOT / "scripts"))
+
+import state_demos  # noqa: E402  pipas y clientes demo de otras ciudades (Monterrey, Guadalajara...)
 
 DEFAULT_BACKUP_ROOT = pathlib.Path("/private/tmp/claude-501/s/905454736838/scratchpad")
 REAL = r"user\_%"
@@ -76,6 +82,9 @@ DEMO_CLIENTS = [
     ("demo_marta", "Marta", "solicitante", 2500, "potable", 650, 19.3590, -99.2030,
      "Calle Cedro 30, Álvaro Obregón", "Álvaro Obregón"),
 ]
+# Más pipas y clientes demo en otras ciudades del país: se conservan y sus solicitudes se recrean.
+SEED_RATINGS.update(state_demos.SEED_RATINGS)
+DEMO_CLIENTS += state_demos.CLIENTS
 
 
 # ---------------------------------------------------------------- respaldo
@@ -131,16 +140,7 @@ def plan(conn) -> dict:
     }
 
 
-def _valid_offer(conn, liters, lat, lng, t, water, offer):
-    """La app rechaza ofertas por debajo del 50 % de la cotización más barata (depende de la hora y de
-    las pipas disponibles): si la de ejemplo queda abajo, se sube al mínimo aceptado (múltiplo de $10)."""
-    from services.fleet_service import build_quotes
-
-    quotes = build_quotes(conn, liters, lat, lng, t, water_type=water)
-    if not quotes:
-        return offer
-    floor = min(Decimal(str(q["total"])) for q in quotes) / 2
-    return max(offer, int((floor / 10).to_integral_value(rounding="ROUND_CEILING")) * 10)
+_valid_offer = state_demos.valid_offer   # sube la oferta de ejemplo al mínimo que la app acepta
 
 
 def reset(conn, now: float | None = None) -> dict:
@@ -164,7 +164,9 @@ def reset(conn, now: float | None = None) -> dict:
     report["households_deleted"] = conn.execute(
         "DELETE FROM households WHERE clerk_user_id LIKE %s", (REAL,)).rowcount
 
-    # 3) Pipas demo: estado dinámico limpio y campos que la app necesita.
+    # 3) Pipas demo: estado dinámico limpio y campos que la app necesita. Las de otras ciudades se
+    #    agregan si faltan (nunca se borran: su clerk_user_id no empieza con 'user_').
+    state_demos.apply_seed(conn)
     for cid, (avg, cnt) in SEED_RATINGS.items():
         conn.execute("UPDATE providers SET rating_avg = %s, rating_count = %s WHERE clerk_user_id = %s",
                      (avg, cnt, cid))

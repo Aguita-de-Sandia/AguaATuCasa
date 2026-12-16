@@ -125,7 +125,7 @@ export function LocationFields({
                 setActive(-1)
               }}
               onFocus={() => setOpen(true)}
-              placeholder="Calle Cedro 12, Iztapalapa"
+              placeholder="Calle Cedro 12, Col. Centro"
               aria-busy={loadingAddress || searching}
               className="min-h-11 w-full min-w-0 rounded-xl border border-line-strong bg-surface-raised py-2.5 pr-9 pl-9 text-base text-ellipsis"
             />

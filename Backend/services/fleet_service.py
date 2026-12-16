@@ -251,6 +251,14 @@ def check_schedule(prov, sched_ts, t) -> None:
                        {"details": {"next_open_at": nxt_iso}})
 
 
+QUOTE_RANGE_KM = 60.0   # solo se cotizan pipas a esta distancia o menos del punto de entrega (el país es grande)
+
+
+def in_range(view, lat, lng) -> bool:
+    """¿La pipa (en su posición actual) está a QUOTE_RANGE_KM o menos del punto de entrega?"""
+    return fleet.haversine_km(view["lat"], view["lng"], lat, lng) <= QUOTE_RANGE_KM
+
+
 def build_quotes(conn, liters, lat, lng, t, only_provider=None, weather=None, water_type=None,
                  include_later=False) -> list:
     """Cotizaciones por tarifa. Con include_later=True también salen las pipas fuera de horario,
@@ -271,6 +279,8 @@ def build_quotes(conn, liters, lat, lng, t, only_provider=None, weather=None, wa
         if is_excluded(p, t) or p["id"] in suspended:
             continue
         v = provider_view(p, trips.get(p["id"]), t)
+        if not in_range(v, lat, lng):
+            continue
         av = availability(p, v, t)
         if v["status"] == "fuera_de_horario" and not (include_later and av["next_open_at"]):
             continue
@@ -304,7 +314,7 @@ def build_too_small(conn, liters, lat, lng, t, weather=None, water_type=None) ->
         if is_excluded(p, t) or p["id"] in suspended or not fleet.water_ok(water_type, p):
             continue
         v = provider_view(p, trips.get(p["id"]), t)
-        if v["status"] == "fuera_de_horario":
+        if v["status"] == "fuera_de_horario" or not in_range(v, lat, lng):
             continue
         q = quote_for(p, v, p["capacity_l"], lat, lng, weather)
         out.append({

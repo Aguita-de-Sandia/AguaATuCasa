@@ -3,7 +3,7 @@
 #   curl http://localhost:8000/health
 #
 # Los .sql de database/ se ejecutan UNA sola vez, cuando el volumen está vacío
-# (01-schema, 02-seed, 03-seed_demo). Para empezar de cero:
+# (01-schema, 02-seed, 03-seed_states, 04-seed_demo). Para empezar de cero:
 #   docker compose down -v             (borra los datos locales)
 # Las contraseñas son SOLO para desarrollo; el puerto de la BD no sale de esta máquina.
 services:
@@ -21,7 +21,8 @@ services:
       - aguaencasa-pgdata:/var/lib/postgresql/data
       - ./database/schema.sql:/docker-entrypoint-initdb.d/01-schema.sql:ro
       - ./database/seed.sql:/docker-entrypoint-initdb.d/02-seed.sql:ro
-      - ./database/seed_demo.sql:/docker-entrypoint-initdb.d/03-seed_demo.sql:ro
+      - ./database/seed_states.sql:/docker-entrypoint-initdb.d/03-seed_states.sql:ro
+      - ./database/seed_demo.sql:/docker-entrypoint-initdb.d/04-seed_demo.sql:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U aguaencasa -d aguaencasa"]
       interval: 5s

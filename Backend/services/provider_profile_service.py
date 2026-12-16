@@ -49,7 +49,7 @@ def get_profile(conn, p, now: float | None = None) -> dict:
         "interview_done": bool(p.get("interview_done")),
         "tariff_confirmed_at": _iso(p.get("tariff_confirmed_at")),
         "rules_accepted_at": _iso(p.get("rules_accepted_at")),
-        "catalog": {"zones": {"cdmx": list(ob.ZONES_CDMX), "edomex": list(ob.ZONES_EDOMEX)},
+        "catalog": {"zones": ob.zones_catalog(),
                     "work_modes": list(ob.WORK_MODES), "company_roles": list(ob.COMPANY_ROLES),
                     "water_types": list(fleet.WATER_TYPES), "water_labels": fleet.WATER_LABELS},
     }

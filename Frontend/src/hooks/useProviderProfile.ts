@@ -50,7 +50,7 @@ export function useProviderProfile() {
 
   return {
     profile: result?.profile ?? null,
-    zones: result?.zones ?? { cdmx: [], edomex: [] },
+    zones: result?.zones ?? { cdmx: [], edomex: [], estados: {} },
     editable: result?.source === 'profile',
     loading,
     error,

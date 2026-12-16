@@ -1,7 +1,7 @@
 """Aplica el esquema y los datos de ejemplo a la base de DATABASE_URL.
 
 Sirve para Neon sin tener psql instalado:
-    python scripts/init_db.py            # schema.sql + seed.sql
+    python scripts/init_db.py            # schema.sql + seed.sql + seed_states.sql
     python scripts/init_db.py --demo     # además seed_demo.sql (usuarios demo)
 
 Los archivos son idempotentes: se puede correr varias veces.
@@ -26,7 +26,7 @@ def main() -> int:
     parser.add_argument("--demo", action="store_true", help="incluye database/seed_demo.sql")
     args = parser.parse_args()
 
-    files = ["schema.sql", "seed.sql"] + (["seed_demo.sql"] if args.demo else [])
+    files = ["schema.sql", "seed.sql", "seed_states.sql"] + (["seed_demo.sql"] if args.demo else [])
     try:
         for name in files:
             print(f"Aplicando database/{name} ...")

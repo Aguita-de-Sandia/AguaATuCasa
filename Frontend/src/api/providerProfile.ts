@@ -7,6 +7,7 @@ import {
   type OnboardingState,
   type PersonaAnswers,
   type PipaAnswers,
+  type ZonesCatalog,
 } from './onboarding'
 import type { TariffDraft } from './provider'
 import type { CodiBankStatus } from '../types'
@@ -24,13 +25,13 @@ export interface ProviderProfile {
   tariff_updated_at: string | null
   rules_accepted_at: string | null
   /** Catálogo de zonas que devuelve el propio perfil (vacío si no vino). */
-  zones_catalog: { cdmx: string[]; edomex: string[] } | null
+  zones_catalog: ZonesCatalog | null
 }
 
 export interface ProfileResult {
   profile: ProviderProfile
   /** Catálogo de zonas del alta (para elegir zonas al editar). */
-  zones: { cdmx: string[]; edomex: string[] }
+  zones: ZonesCatalog
   /** `profile`: viene de /api/provider/profile (editable). `onboarding`: respaldo de solo lectura. */
   source: 'profile' | 'onboarding'
 }
@@ -123,9 +124,10 @@ export function normalizeProfile(raw: unknown): ProviderProfile {
     rules_accepted_at: typeof r.rules_accepted_at === 'string' ? r.rules_accepted_at : null,
     zones_catalog: (() => {
       const z = obj(obj(r.catalog).zones)
-      return Array.isArray(z.cdmx) && Array.isArray(z.edomex)
-        ? { cdmx: z.cdmx as string[], edomex: z.edomex as string[] }
-        : null
+      if (!Array.isArray(z.cdmx) || !Array.isArray(z.edomex)) return null
+      const estados: Record<string, string[]> = {}
+      for (const [state, list] of Object.entries(obj(z.estados))) if (Array.isArray(list)) estados[state] = list as string[]
+      return { cdmx: z.cdmx as string[], edomex: z.edomex as string[], estados }
     })(),
   }
 }
@@ -161,7 +163,7 @@ export async function getProviderProfile(request: Request): Promise<ProfileResul
   ])
   if (prof.status === 'fulfilled') {
     const profile = normalizeProfile(prof.value)
-    const zones = profile.zones_catalog ?? (onb.status === 'fulfilled' ? onb.value.catalog.zones : { cdmx: [], edomex: [] })
+    const zones = profile.zones_catalog ?? (onb.status === 'fulfilled' ? onb.value.catalog.zones : { cdmx: [], edomex: [], estados: {} })
     return { profile, zones, source: 'profile' }
   }
   const missing = prof.reason instanceof ApiError && (prof.reason.status === 404 || prof.reason.status === 405)

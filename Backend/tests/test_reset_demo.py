@@ -14,6 +14,9 @@ _spec = importlib.util.spec_from_file_location("reset_demo", ROOT / "scripts" / 
 reset_demo = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(reset_demo)
 
+state_demos = reset_demo.state_demos
+N_STATE = len(state_demos.CLIENTS)
+N_REQ = 6 + N_STATE            # solicitudes abiertas tras el reinicio: CDMX + otras ciudades
 TABLES = ["settlements", "cancellations", "codi_payments", "codi_charges", "webhook_events", "ratings",
           "reports", "bids", "negotiation_log", "order_members", "orders"]
 
@@ -84,15 +87,15 @@ def test_reset_deja_el_sistema_como_nuevo(client):
         for t in TABLES:
             if t not in ("orders", "order_members"):
                 assert c.execute(f"SELECT COUNT(*) AS n FROM {t}").fetchone()["n"] == 0, t
-        assert c.execute("SELECT COUNT(*) AS n FROM orders").fetchone()["n"] == 6
+        assert c.execute("SELECT COUNT(*) AS n FROM orders").fetchone()["n"] == N_REQ
         assert c.execute("SELECT COUNT(*) AS n FROM orders WHERE status = 'draft' AND mode = 'bid' "
-                         "AND max_budget IS NOT NULL").fetchone()["n"] == 6
-        assert c.execute("SELECT COUNT(*) AS n FROM order_members").fetchone()["n"] == 6
+                         "AND max_budget IS NOT NULL").fetchone()["n"] == N_REQ
+        assert c.execute("SELECT COUNT(*) AS n FROM order_members").fetchone()["n"] == N_REQ
         # cuentas reales fuera
         assert c.execute("SELECT COUNT(*) AS n FROM households WHERE clerk_user_id LIKE 'user\\_%'").fetchone()["n"] == 0
         assert c.execute("SELECT COUNT(*) AS n FROM providers WHERE clerk_user_id LIKE 'user\\_%'").fetchone()["n"] == 0
         # pipas demo conservadas y limpias
-        assert c.execute("SELECT COUNT(*) AS n FROM providers").fetchone()["n"] == 12
+        assert c.execute("SELECT COUNT(*) AS n FROM providers").fetchone()["n"] == 12 + len(state_demos.PROVIDERS)
         beto = c.execute("SELECT * FROM providers WHERE clerk_user_id = 'demo_beto'").fetchone()
         assert beto["strikes"] == 0 and beto["penalty_until"] is None and beto["penalty_reason"] is None
         assert beto["settlements_closed_until"] is None
@@ -110,7 +113,28 @@ def test_reset_deja_el_sistema_como_nuevo(client):
         nxt = c.execute("INSERT INTO households (clerk_user_id) VALUES ('user_siguiente') RETURNING id").fetchone()["id"]
         assert nxt == c.execute("SELECT MAX(id) AS m FROM households WHERE clerk_user_id <> 'user_siguiente'"
                                 ).fetchone()["m"] + 1
-    assert len(report["requests"]) == 6
+    assert len(report["requests"]) == N_REQ
+    with _conn() as c:   # pipas y clientes de otras ciudades: se conservan limpios y con su solicitud abierta
+        mty = c.execute("SELECT * FROM providers WHERE clerk_user_id = 'demo_mty_1'").fetchone()
+        assert float(mty["rating_avg"]) == 4.85 and mty["rating_count"] == 64 and mty["strikes"] == 0
+        assert c.execute("SELECT COUNT(*) AS n FROM households WHERE clerk_user_id LIKE 'demo\\_cliente\\_%' "
+                         "AND client_at IS NOT NULL AND name NOT LIKE '%@%'").fetchone()["n"] == N_STATE
+        assert c.execute("""SELECT COUNT(*) AS n FROM orders o JOIN households h ON h.id = o.organizer_id
+                             WHERE h.clerk_user_id LIKE 'demo\\_cliente\\_%' AND o.status = 'draft'""").fetchone()["n"] == N_STATE
+
+
+def test_reset_conserva_las_pipas_de_otras_ciudades_ya_sembradas(client):
+    with _conn() as c:
+        c.execute((ROOT / "database" / "seed_states.sql").read_text(encoding="utf-8"))
+        ids = [r["id"] for r in c.execute("SELECT id FROM providers WHERE clerk_user_id LIKE 'demo\\_%' "
+                                          "ORDER BY id").fetchall()]
+        c.execute("UPDATE providers SET strikes = 3, rating_avg = 1, rating_count = 99 WHERE clerk_user_id = 'demo_gdl_2'")
+    _run()
+    with _conn() as c:
+        assert [r["id"] for r in c.execute("SELECT id FROM providers WHERE clerk_user_id LIKE 'demo\\_%' "
+                                           "ORDER BY id").fetchall()] == ids      # mismos ids, no se recrearon
+        g = c.execute("SELECT * FROM providers WHERE clerk_user_id = 'demo_gdl_2'").fetchone()
+        assert g["strikes"] == 0 and float(g["rating_avg"]) == 4.55 and g["rating_count"] == 38
 
 
 def test_reset_las_solicitudes_las_ve_un_pipero_nuevo(client):
@@ -140,7 +164,7 @@ def test_reset_es_idempotente(client):
     _run()
     second = _state()
     assert first == second
-    assert second["orders"] == [1, 2, 3, 4, 5, 6]
+    assert second["orders"] == list(range(1, N_REQ + 1))
     with _conn() as c:
         assert c.execute("SELECT COUNT(*) AS n FROM households WHERE clerk_user_id LIKE 'demo\\_%'").fetchone()["n"] >= 6
 
@@ -163,4 +187,4 @@ def test_cli_dry_run_respalda_y_no_cambia_nada(client, tmp_path, capsys):
     assert (tmp_path / "bk" / "orders.json").exists()
     assert _state() == before
     assert reset_demo.main(["--database-url", url, "--backup-dir", str(tmp_path / "bk2")]) == 0
-    assert _state()["orders"] == [1, 2, 3, 4, 5, 6]
+    assert _state()["orders"] == list(range(1, N_REQ + 1))

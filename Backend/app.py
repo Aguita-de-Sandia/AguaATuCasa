@@ -30,12 +30,13 @@ BASE_DIR = pathlib.Path(__file__).resolve().parent
 
 def init_db_if_requested():
     """Render free no tiene preDeployCommand: con INIT_DB_ON_START=1 se aplica
-    schema.sql + seed.sql al arrancar (ambos son idempotentes). Con
+    schema.sql + seed.sql + seed_states.sql al arrancar (todos idempotentes). Con
     SEED_DEMO=1 también se cargan los usuarios y la orden de respaldo."""
     if os.environ.get("INIT_DB_ON_START") != "1":
         return
     run_sql_file(str(BASE_DIR / "database" / "schema.sql"))
     run_sql_file(str(BASE_DIR / "database" / "seed.sql"))
+    run_sql_file(str(BASE_DIR / "database" / "seed_states.sql"))   # pipas y clientes demo de otras ciudades
     if os.environ.get("SEED_DEMO") == "1":
         run_sql_file(str(BASE_DIR / "database" / "seed_demo.sql"))
 
