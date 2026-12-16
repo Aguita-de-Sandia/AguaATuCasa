@@ -70,13 +70,14 @@ def test_seed_sql_matches_the_data_module():
 
 
 def test_state_demo_data_is_sane():
-    ps, cs = state_demos.PROVIDERS, state_demos.CLIENTS
+    ps_all, cs = state_demos.PROVIDERS, state_demos.CLIENTS
+    ps = [p for p in ps_all if not p["clerk_user_id"].startswith("demo_noche_")]
     assert len(ps) >= 24 and len(cs) >= 8
     cities = {p["clerk_user_id"].split("_")[1] for p in ps}
     assert cities == set(state_demos.CITY_OF) and len(cities) == 8
     for key in cities:
         assert 3 <= sum(1 for p in ps if p["clerk_user_id"].startswith(f"demo_{key}_")) <= 4
-    assert len({p["clerk_user_id"] for p in ps + [{"clerk_user_id": c[0]} for c in cs]}) == len(ps) + len(cs)
+    assert len({p["clerk_user_id"] for p in ps_all + [{"clerk_user_id": c[0]} for c in cs]}) == len(ps_all) + len(cs)
     assert not any(p["clerk_user_id"].startswith("user_") for p in ps)
     assert not any(c[0].startswith("user_") or "@" in c[1] for c in cs)
     assert len({p["plate"] for p in ps}) == len(ps) and len({p["phone"] for p in ps}) == len(ps)
@@ -333,3 +334,19 @@ def test_requests_for_state_clients_are_visible_to_a_local_pipero(client):
     assert "Ximena" in seen("demo_mty_1")                # potable, 5,000 L, en Monterrey
     assert "Gerardo" in seen("demo_mty_2")               # agua tratada
     assert not seen("demo_mty_1") & {"Carmen", "Luis", "Paola", "Emilio"}
+
+
+def test_night_pipas_open_across_midnight():
+    from services import fleet_logic as f
+    from datetime import datetime
+    from zoneinfo import ZoneInfo
+    tz = ZoneInfo("America/Mexico_City")
+    night = [p for p in state_demos.PROVIDERS if p["clerk_user_id"].startswith("demo_noche_")]
+    assert len(night) >= 4
+    wed_23 = datetime(2026, 12, 16, 23, 0, tzinfo=tz).timestamp()
+    thu_03 = datetime(2026, 12, 17, 3, 0, tzinfo=tz).timestamp()
+    noon = datetime(2026, 12, 16, 12, 0, tzinfo=tz).timestamp()
+    for p in night:
+        assert f.is_open(p["work_days"], p["work_hours"], wed_23)
+        assert f.is_open(p["work_days"], p["work_hours"], thu_03)
+        assert not f.is_open(p["work_days"], p["work_hours"], noon)

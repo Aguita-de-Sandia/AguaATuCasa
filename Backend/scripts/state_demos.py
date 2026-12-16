@@ -88,6 +88,19 @@ _P = [
      "Julieta Moreno", "SON-815", 4, "Lun–Vie", "07:00–17:00", 29.0680, -110.9930, "tratada", (4.20, 13)),
     ("demo_hmo_3", "Hidro Pitic 24/7", "Hermosillo", ["Hermosillo"], 20000, 340, 250, 1700, 17,
      "Cuauhtémoc Valenzuela", "SON-440", 9, "Lun–Dom", "00:00–24:00", 29.1250, -110.9400, "potable", (4.50, 21)),
+    # ---- Pipas nocturnas (turno de noche, cruzan la medianoche)
+    ("demo_noche_1", "Pipas Luna Iztapalapa", "Iztapalapa", ["Iztapalapa", "Iztacalco"], 10000, 260, 150, 1000, 13,
+     "Leonel Bárcenas", "CDMX-N01", 7, "Lun–Dom", "20:00–06:00", 19.3570, -99.0750, "potable", (4.60, 27)),
+    ("demo_noche_2", "Agua Nocturna Coyoacán", "Coyoacán", ["Coyoacán", "Benito Juárez"], 6000, 280, 140, 900, 14,
+     "Rocío Almanza", "CDMX-N02", 4, "Lun–Sáb", "21:00–05:00", 19.3460, -99.1580, "potable", (4.45, 15)),
+    ("demo_noche_3", "Pipas Búho GAM", "Gustavo A. Madero", ["Gustavo A. Madero", "Azcapotzalco"], 15000, 240, 170, 1200, 12,
+     "Fidel Quintana", "CDMX-N03", 10, "Lun–Dom", "19:00–07:00", 19.4870, -99.1100, "tratada", (4.70, 33)),
+    ("demo_noche_4", "Hidro Desvelo Tlalpan", "Tlalpan", ["Tlalpan", "Xochimilco"], 8000, 270, 130, 950, 13,
+     "Abril Sotelo", "CDMX-N04", 3, "Mar–Dom", "22:00–06:00", 19.2900, -99.1650, "potable", (None, 0)),
+    ("demo_noche_5", "Pipas Medianoche Regia", "Monterrey", ["Monterrey", "Guadalupe"], 10000, 300, 160, 1150, 14,
+     "Óscar Saldívar", "NL-N05", 6, "Lun–Sáb", "20:00–06:00", 25.6800, -100.3000, "potable", (4.50, 18)),
+    ("demo_noche_6", "Agua Lunar Tapatía", "Guadalajara", ["Guadalajara", "Tlaquepaque"], 8000, 250, 120, 900, 12,
+     "Vanessa Ochoa", "JAL-N06", 5, "Lun–Dom", "21:00–06:00", 20.6600, -103.3400, "tratada", (4.35, 12)),
 ]
 
 PROVIDER_KEYS = ("clerk_user_id", "name", "zone", "zones", "capacity_l", "price_per_1000", "fixed_fee", "min_total",
