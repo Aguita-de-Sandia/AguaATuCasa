@@ -138,10 +138,10 @@ def test_targeted_real_pipa_demo_auto_answer(client, clock, monkeypatch):
     reqs = client.get("/api/provider/requests", headers=REAL).get_json()["requests"]
     item = next(i for i in reqs if i["id"] == oid)
     assert item["targeted"] is True and item["my_bid"] is None
-    clock.t += 15
+    clock.t += 3
     b = _get(client, oid)
     assert b["bids"] == [] and b["pending"] == 1               # todavía no responde
-    clock.t += 6
+    clock.t += 3
     b = _get(client, oid)
     assert len(b["bids"]) == 1 and b["bids"][0]["kind"] == "counter" and b["pending"] == 0
     assert b["bids"][0]["provider"]["id"] == pid
