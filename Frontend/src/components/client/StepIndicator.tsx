@@ -51,13 +51,13 @@ export function StepIndicator({
               {done ? <Check className="h-3.5 w-3.5" aria-hidden /> : i + 1}
             </span>
             <span
-              className={`etiqueta ${active ? 'text-ink' : 'hidden text-ink-subtle xl:inline'}`}
+              className={`etiqueta whitespace-nowrap ${active ? 'text-ink' : 'hidden text-ink-subtle xl:inline'}`}
             >
               {name}
               <span className="sr-only">{done ? ' (listo)' : active ? ' (paso actual)' : ''}</span>
             </span>
             {i < steps.length - 1 && (
-              <span aria-hidden className={`h-0.5 flex-1 rounded ${done ? 'bg-turquesa-600' : 'bg-line'}`} />
+              <span aria-hidden className={`h-0.5 min-w-4 flex-1 rounded ${done ? 'bg-turquesa-600' : 'bg-line'}`} />
             )}
           </li>
         )

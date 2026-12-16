@@ -6,7 +6,7 @@ from services.fleet_service import is_simulated, maybe_dispatch, requote_direct
 
 # Pipa de demo (sembrada): "contesta" el pedido unos segundos después de recibirlo, igual que las
 # pipas con cuenta real en demo (bid_service.DEMO_AUTO_ANSWER_S). Las pruebas lo ponen en 0.
-SIM_ANSWER_DELAY_S = 20
+SIM_ANSWER_DELAY_S = 5
 REJECTED_REASON = "provider_rejected"
 REJECTED_RETRIED = "provider_rejected_retried"     # ya se usó "Buscar otra pipa" con este pedido
 

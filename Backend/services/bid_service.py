@@ -26,7 +26,7 @@ SIM_MIN_STRICT = 3                # con menos de 3 candidatas "estrictas" se com
 SIM_BASE_S, SIM_STEP_S = 3, 4     # la pipa i puja a los 3 + 4*i segundos
 SIM_ACCEPT_RATIO = Decimal("0.92")   # oferta >= 92 % de su tarifa: acepta
 SIM_REJECT_BELOW = Decimal("0.70")   # oferta < 70 % de su tarifa: rechaza; entre 70 y 92 %: contraoferta
-DEMO_AUTO_ANSWER_S = 20           # pipa con cuenta real, en demo: responde sola a los 20 s
+DEMO_AUTO_ANSWER_S = 5            # pipa con cuenta real, en demo: responde sola a los 5 s
 ADVICE_AFTER_S = 180              # si en 3 min nadie acepta tu precio, el agente te aconseja
 
 
@@ -223,7 +223,7 @@ def _insert_answer(conn, order, provider_id, total, kind, reason, ts, quote) -> 
 
 def demo_auto_answer(conn, order, t) -> int:
     """Solo en demo (tope de cobro activo): la pipa con cuenta real a la que se dirigió la oferta
-    responde sola a los 20 s con la misma lógica que las simuladas, para que nadie espere de más.
+    responde sola a los 5 s con la misma lógica que las simuladas, para que nadie espere de más.
     Devuelve 1 si aún está pendiente de responder, 0 si ya respondió o no aplica."""
     target = order.get("target_provider_id")
     if not target or order["status"] != "draft" or order["max_budget"] is None:
