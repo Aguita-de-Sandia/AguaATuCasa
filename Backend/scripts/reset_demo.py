@@ -121,22 +121,33 @@ def _seq_reset(conn, table: str, to_one: bool) -> None:
                      .format(psycopg.sql.Identifier(table)), (seq,))
 
 
+def _seed_names() -> list:
+    """Nombres de las pipas sembradas (seed.sql y otras ciudades): solo estas se liberan si una cuenta
+    real las había reclamado; cualquier otra pipa de una cuenta real se borra con sus datos."""
+    import re
+    text = (ROOT / "database" / "seed.sql").read_text(encoding="utf-8")
+    names = set(re.findall(r"^\s*\('([^']+)',", text, flags=re.M))
+    return sorted(names | {p["name"] for p in state_demos.PROVIDERS})
+
+
 def plan(conn) -> dict:
     """Qué se borraría / conservaría (para --dry-run), con nombres."""
     return {
         "providers_delete": [r["name"] for r in conn.execute(
             """SELECT name FROM providers WHERE clerk_user_id LIKE %s
-                  AND NOT (route IS NOT NULL AND interview IS NULL) ORDER BY id""", (REAL,)).fetchall()],
+                  AND NOT (route IS NOT NULL AND interview IS NULL AND name = ANY(%s)) ORDER BY id""",
+            (REAL, _seed_names())).fetchall()],
         "providers_release": [r["name"] for r in conn.execute(
             """SELECT name FROM providers WHERE clerk_user_id LIKE %s
-                  AND route IS NOT NULL AND interview IS NULL ORDER BY id""", (REAL,)).fetchall()],
+                  AND route IS NOT NULL AND interview IS NULL AND name = ANY(%s) ORDER BY id""",
+            (REAL, _seed_names())).fetchall()],
         "providers_keep": [r["name"] for r in conn.execute(
             "SELECT name FROM providers WHERE clerk_user_id IS NULL OR clerk_user_id NOT LIKE %s ORDER BY id",
             (REAL,)).fetchall()],
         "households_delete": [r["name"] or "(sin nombre)" for r in conn.execute(
-            "SELECT name FROM households WHERE clerk_user_id LIKE %s ORDER BY id", (REAL,)).fetchall()],
+            "SELECT name FROM households WHERE clerk_user_id NOT LIKE 'demo%%' ORDER BY id").fetchall()],
         "households_keep": [r["name"] or "(sin nombre)" for r in conn.execute(
-            "SELECT name FROM households WHERE clerk_user_id NOT LIKE %s ORDER BY id", (REAL,)).fetchall()],
+            "SELECT name FROM households WHERE clerk_user_id LIKE 'demo%%' ORDER BY id").fetchall()],
     }
 
 
@@ -158,11 +169,12 @@ def reset(conn, now: float | None = None) -> dict:
     # 2) Cuentas reales: pipas (salvo las sembradas reclamadas, que se liberan) y hogares.
     report["providers_released"] = conn.execute(
         """UPDATE providers SET clerk_user_id = NULL
-            WHERE clerk_user_id LIKE %s AND route IS NOT NULL AND interview IS NULL""", (REAL,)).rowcount
+            WHERE clerk_user_id LIKE %s AND route IS NOT NULL AND interview IS NULL AND name = ANY(%s)""",
+        (REAL, _seed_names())).rowcount
     report["providers_deleted"] = conn.execute(
         "DELETE FROM providers WHERE clerk_user_id LIKE %s", (REAL,)).rowcount
     report["households_deleted"] = conn.execute(
-        "DELETE FROM households WHERE clerk_user_id LIKE %s", (REAL,)).rowcount
+        "DELETE FROM households WHERE clerk_user_id IS NULL OR clerk_user_id NOT LIKE 'demo%%'").rowcount
 
     # 3) Pipas demo: estado dinámico limpio y campos que la app necesita. Las de otras ciudades se
     #    agregan si faltan (nunca se borran: su clerk_user_id no empieza con 'user_').
