@@ -63,7 +63,6 @@ function DemoNoticeDialog({ open, onClose }: { open: boolean; onClose: () => voi
               {cap === 0.01 && ' (un centavo)'}, sin importar el precio que veas.
             </li>
             <li>{config?.message ?? DEMO_FALLBACK_MESSAGE}</li>
-            <li>La plataforma nunca tiene tu dinero ni cobra comisión por ahora.</li>
             <li>Las pipas y los piperos que ves son de demostración, no son reales.</li>
             <li>Si pides una pipa, solo se simula el recorrido hasta tu casa: nadie va a ir.</li>
             <li>Puedes probar todo con confianza.</li>

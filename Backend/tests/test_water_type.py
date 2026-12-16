@@ -6,6 +6,7 @@ import pathlib
 import psycopg
 
 from conftest import as_user
+from test_v3 import clock  # noqa: F401  reloj fijo en horario laboral
 
 LUPITA = as_user("t_lupita")
 IZTA = (19.3562, -99.0881)
@@ -68,7 +69,7 @@ def _direct(client, provider_name, water=None):
     return client.post("/api/orders/direct", json=body, headers=LUPITA)
 
 
-def test_direct_order_stores_and_checks_water_type(client):
+def test_direct_order_stores_and_checks_water_type(client, clock):
     r = _direct(client, "Pipas Don Beto", "potable")
     assert r.status_code == 201 and r.get_json()["water_type"] == "potable"
     r = _direct(client, "Pipas Don Beto", "tratada")

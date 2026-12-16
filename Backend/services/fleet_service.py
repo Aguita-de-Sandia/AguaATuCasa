@@ -215,7 +215,24 @@ def dispatch_due(conn, t) -> None:
         dispatch_order(conn, o, t)
 
 
-def build_quotes(conn, liters, lat, lng, t, only_provider=None, weather=None, water_type=None) -> list:
+def availability(p, view, t) -> dict:
+    """Cuándo puede entregar la pipa: abierta ahora, más tarde hoy o en otro día (hora de CDMX).
+    `next_open_at` es None si ya está abierta."""
+    if view["status"] != "fuera_de_horario":
+        return {"open_now": True, "available_today": True, "next_open_at": None}
+    nxt = fleet.next_open(p["work_days"], p["work_hours"], t)
+    if nxt is None:
+        return {"open_now": False, "available_today": False, "next_open_at": None}
+    today = datetime.fromtimestamp(t, fleet.MX_TZ).date()
+    return {"open_now": False,
+            "available_today": datetime.fromtimestamp(nxt, fleet.MX_TZ).date() == today,
+            "next_open_at": datetime.fromtimestamp(nxt, fleet.MX_TZ).isoformat()}
+
+
+def build_quotes(conn, liters, lat, lng, t, only_provider=None, weather=None, water_type=None,
+                 include_later=False) -> list:
+    """Cotizaciones por tarifa. Con include_later=True también salen las pipas fuera de horario,
+    con `open_now`, `available_today` y `next_open_at` (por defecto se omiten, como siempre)."""
     if weather is None:
         weather = weather_service.get_weather(lat, lng)
     providers = conn.execute(
@@ -232,9 +249,10 @@ def build_quotes(conn, liters, lat, lng, t, only_provider=None, weather=None, wa
         if is_excluded(p, t) or p["id"] in suspended:
             continue
         v = provider_view(p, trips.get(p["id"]), t)
-        if v["status"] == "fuera_de_horario":
+        av = availability(p, v, t)
+        if v["status"] == "fuera_de_horario" and not (include_later and av["next_open_at"]):
             continue
-        out.append(quote_for(p, v, liters, lat, lng, weather))
+        out.append({**quote_for(p, v, liters, lat, lng, weather), **av})
     out.sort(key=lambda q: (fleet.tier_rank(q["tier"]), q["_total"], q["eta_min"]))
     for q in out:
         q.pop("_total")

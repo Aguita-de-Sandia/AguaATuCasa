@@ -112,6 +112,8 @@ export function createBidOrder(
     water_type?: WaterType
     /** Oferta dirigida a una sola pipa. */
     provider_id?: number
+    /** Entrega agendada (ISO), p. ej. cuando abre una pipa fuera de horario. */
+    scheduled_at?: string
   },
 ) {
   return request<Order>('/api/orders/bid', { method: 'POST', body: input })

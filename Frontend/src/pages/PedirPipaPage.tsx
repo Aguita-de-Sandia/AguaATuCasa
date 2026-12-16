@@ -25,11 +25,11 @@ import { FleetMarkers } from '../components/map/FleetMarkers'
 import { MapBase } from '../components/map/MapBase'
 import { PinLayer } from '../components/map/PinLayer'
 import { ProviderReputation } from '../components/TierBadge'
-import { IZTAPALAPA, syncServerClock } from '../fleet/sim'
+import { IZTAPALAPA, serverNowS, syncServerClock } from '../fleet/sim'
 import { useFleet } from '../hooks/useFleet'
 import { useAddressSuggestion } from '../hooks/useAddressSuggestion'
 import { useLocate } from '../hooks/useLocate'
-import { mxn } from '../lib/format'
+import { mxn, openFromLabel } from '../lib/format'
 import {
   composeAddress,
   isAddressValid,
@@ -270,7 +270,7 @@ export function PedirPipaPage() {
       if (showSpinner) setLoadingQuotes(true)
       try {
         const res = await request<QuotesResponse>(
-          `/api/quotes?lat=${locLat.toFixed(6)}&lng=${locLng.toFixed(6)}&liters=${Math.max(1, Math.round(totalLiters))}&water_type=${waterType}&include_too_small=1`,
+          `/api/quotes?lat=${locLat.toFixed(6)}&lng=${locLng.toFixed(6)}&liters=${Math.max(1, Math.round(totalLiters))}&water_type=${waterType}&include_too_small=1&include_later=1`,
         )
         if (cancelled) return
         syncServerClock(res.server_time)
@@ -316,7 +316,7 @@ export function PedirPipaPage() {
     let cancelled = false
     const t = window.setTimeout(() => {
       request<QuotesResponse>(
-        `/api/quotes?lat=${locLat.toFixed(6)}&lng=${locLng.toFixed(6)}&liters=${Math.max(1, Math.round(liters))}&water_type=${waterType}`,
+        `/api/quotes?lat=${locLat.toFixed(6)}&lng=${locLng.toFixed(6)}&liters=${Math.max(1, Math.round(liters))}&water_type=${waterType}&include_later=1`,
       )
         .then((res) => {
           const q = (res.quotes ?? []).find((x) => x.provider_id === soloProviderId)
@@ -332,8 +332,13 @@ export function PedirPipaPage() {
     }
   }, [request, shared, soloProviderId, locLat, locLng, liters, totalLiters, waterType])
 
-  const cheapest = quotes.length ? Math.min(...quotes.map((q) => q.total)) : 0
-  const medianTotal = median(quotes.map((q) => q.total))
+  // Pipas que pueden salir hoy y pipas que solo se pueden agendar para otro día.
+  const todayQuotes = quotes.filter((q) => q.available_today !== false)
+  const laterQuotes = quotes.filter((q) => q.available_today === false)
+  // Los precios de referencia de una oferta abierta solo cuentan pipas abiertas ahora.
+  const openQuotes = quotes.filter((q) => q.open_now !== false)
+  const cheapest = openQuotes.length ? Math.min(...openQuotes.map((q) => q.total)) : 0
+  const medianTotal = median(openQuotes.map((q) => q.total))
   const offerValue = Number(offerInput) || 0
   /** Lo que me toca de un monto del grupo (proporcional a mis litros). */
   const partOf = (total: number) => (shared && totalLiters > 0 ? (total * liters) / totalLiters : total)
@@ -341,6 +346,9 @@ export function PedirPipaPage() {
   const liveChosen = chosen ? (quotes.find((q) => q.provider_id === chosen.provider_id) ?? chosen) : null
   // Con pipa elegida se puede pagar su precio o proponer el mío; sin pipa elegida solo se propone.
   const isOffer = payChoice === 'offer' || liveChosen === null
+  // Pipa que aún no abre: la entrega se agenda para cuando abra y la oferta solo va a ella.
+  const scheduledAt = liveChosen?.next_open_at ?? null
+  const scheduledLabel = scheduledAt ? openFromLabel(scheduledAt, serverNowS() * 1000) : null
   const counterOffer = isOffer && liveChosen !== null && offerValue > 0 && offerValue < liveChosen.total
   const sendsBid = isOffer && offerValue > 0 && (liveChosen === null || offerValue < liveChosen.total)
 
@@ -374,9 +382,10 @@ export function PedirPipaPage() {
     focusOn(q.lat, q.lng)
   }
 
-  function startConfirm(q: Quote) {
+  function startConfirm(q: Quote, choice: 'listed' | 'offer' = 'listed') {
     setChosen(q)
-    setPayChoice('listed')
+    setPayChoice(choice)
+    setOfferTo('one')
     setOfferInput('')
     setOfferError(null)
     setMinSuggested(null)
@@ -450,6 +459,7 @@ export function PedirPipaPage() {
         water_type: waterType,
         funding_hours: shared ? fundingHours : undefined,
         provider_id: liveChosen && offerTo === 'one' ? liveChosen.provider_id : undefined,
+        scheduled_at: liveChosen && offerTo === 'one' && scheduledAt ? scheduledAt : undefined,
       })
       await finish(order)
     } catch (err) {
@@ -494,6 +504,7 @@ export function PedirPipaPage() {
           address: loc.address,
           water_type: waterType,
           funding_hours: shared ? fundingHours : undefined,
+          scheduled_at: scheduledAt ?? undefined,
         },
       })
       await finish(order)
@@ -540,26 +551,43 @@ export function PedirPipaPage() {
   } else if (step === 2) {
     const sel = quotes.find((q) => q.provider_id === selectedId)
     footer = (
-      <div className="flex flex-col gap-2 sm:flex-row sm:items-stretch">
-        <button
-          type="button"
-          disabled={!sel}
-          onClick={() => sel && startConfirm(sel)}
-          className={`${PRIMARY} sm:min-w-0 sm:flex-1`}
-        >
+      <div className="flex flex-col gap-2">
+        <button type="button" disabled={!sel} onClick={() => sel && startConfirm(sel)} className={PRIMARY}>
           <Truck className="h-4 w-4 shrink-0" aria-hidden />
           <span className="min-w-0 truncate">
-            {sel ? `Elegir ${sel.name} · $${mxn(sel.total)}` : 'Toca una pipa para elegirla'}
+            {sel
+              ? `${sel.next_open_at ? 'Agendar con' : 'Pagar lo que pide'} ${sel.name} · $${mxn(sel.total)}`
+              : 'Toca una pipa para elegirla'}
           </span>
         </button>
-        <button
-          type="button"
-          onClick={startOffer}
-          className="inline-flex min-h-11 items-center justify-center gap-1.5 rounded-xl border border-turquesa-600 bg-surface-raised px-3 py-2 text-center text-xs font-bold leading-tight text-turquesa-700 hover:bg-turquesa-100 sm:w-36 sm:shrink-0"
-        >
-          <HandCoins className="h-4 w-4 shrink-0" aria-hidden />
-          {quotes.length > 0 ? '¿Prefieres proponer tu precio?' : 'Proponer mi precio'}
-        </button>
+        {sel?.next_open_at && (
+          <p className="nota text-ink-muted">
+            Entrega agendada: {openFromLabel(sel.next_open_at, serverNowS() * 1000).toLowerCase()}, cuando el pipero
+            acepte.
+          </p>
+        )}
+        <div className={`grid gap-2 ${sel && !sel.next_open_at ? 'grid-cols-2' : 'grid-cols-1'}`}>
+          {sel && (
+            <button
+              type="button"
+              onClick={() => startConfirm(sel, 'offer')}
+              className="inline-flex min-h-11 items-center justify-center gap-1.5 rounded-xl border border-turquesa-600 bg-surface-raised px-2 py-2 text-center text-xs font-bold leading-tight text-turquesa-700 hover:bg-turquesa-100"
+            >
+              <HandCoins className="h-4 w-4 shrink-0" aria-hidden />
+              <span className="min-w-0 truncate">Ofrecer mi precio a {sel.name}</span>
+            </button>
+          )}
+          {!sel?.next_open_at && (
+            <button
+              type="button"
+              onClick={startOffer}
+              className="inline-flex min-h-11 items-center justify-center gap-1.5 rounded-xl border border-line-strong bg-surface-raised px-2 py-2 text-center text-xs font-bold leading-tight text-ink-muted hover:bg-surface-sunken"
+            >
+              <HandCoins className="h-4 w-4 shrink-0" aria-hidden />
+              {openQuotes.length > 0 ? 'Ofrecer a todas las cercanas' : 'Proponer mi precio'}
+            </button>
+          )}
+        </div>
       </div>
     )
   } else if (step === 3) {
@@ -591,6 +619,92 @@ export function PedirPipaPage() {
       </>
     )
   }
+
+  const quoteList = (list: Quote[]) => (
+    <ul className="mt-2 space-y-2">
+      {list.map((q) => {
+        const active = selectedId === q.provider_id
+        return (
+          <li key={q.provider_id}>
+            <div
+              className={`rounded-2xl border p-3 transition ${
+                active
+                  ? 'border-turquesa-600 bg-turquesa-100/60 ring-2 ring-turquesa-600/20'
+                  : 'border-line bg-surface-raised'
+              }`}
+            >
+              <button
+                type="button"
+                onClick={() => pickQuote(q)}
+                aria-pressed={active}
+                className="block w-full text-left"
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <p className="truncate text-sm font-extrabold text-ink">{q.name}</p>
+                    <p className="truncate nota text-ink-subtle">
+                      {q.driver} · {q.plate}
+                    </p>
+                  </div>
+                  <div className="shrink-0 text-right">
+                    <p className="cifra-md text-ink">${mxn(q.total)}</p>
+                    {shared && (
+                      <p className="nota font-bold text-turquesa-700">Tu parte ≈ ${mxn(partOf(q.total))}</p>
+                    )}
+                  </div>
+                </div>
+                <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1">
+                  <ProviderReputation
+                    rating={q.rating}
+                    count={q.rating_count}
+                    tier={q.tier}
+                    isNew={q.is_new}
+                    penalized={q.penalized}
+                  />
+                  <WaterTypeBadge type={q.water_type} />
+                  {q.capacity_l != null && (
+                    <span className="inline-flex items-center gap-1 text-xs font-semibold text-ink-muted">
+                      <Droplets className="h-3.5 w-3.5" aria-hidden />
+                      Carga {q.capacity_l.toLocaleString('es-MX')} L
+                    </span>
+                  )}
+                  {q.next_open_at ? (
+                    <span className="inline-flex items-center gap-1 rounded-full bg-ambar-50 px-2 py-0.5 text-xs font-bold text-ink ring-1 ring-ambar-500/40">
+                      <Clock className="h-3.5 w-3.5" aria-hidden />
+                      {openFromLabel(q.next_open_at, serverNowS() * 1000)}
+                    </span>
+                  ) : (
+                    <span className="inline-flex items-center gap-1 text-xs font-semibold text-ink-muted">
+                      <Clock className="h-3.5 w-3.5" aria-hidden />
+                      {q.eta_min} min
+                    </span>
+                  )}
+                  <span className="inline-flex items-center gap-1 text-xs text-ink-muted">
+                    <Route className="h-3.5 w-3.5" aria-hidden />
+                    {q.distance_km.toLocaleString('es-MX', { maximumFractionDigits: 1 })} km
+                  </span>
+                </div>
+                <p className="mt-1.5 nota text-ink-subtle">
+                  Agua ${mxn(q.breakdown.water)} · Distancia ${mxn(q.breakdown.distance)} · Servicio $
+                  {mxn(q.breakdown.fixed_fee)}
+                </p>
+                {q.weather && q.weather.label !== 'Clima normal' && (
+                  <div className="mt-1.5">
+                    <WeatherChip weather={q.weather} />
+                  </div>
+                )}
+              </button>
+              {q.taxes && (
+                <div className="mt-1.5">
+                  <TaxBreakdown taxes={q.taxes} weatherAdj={q.breakdown.weather_adj} />
+                </div>
+              )}
+            </div>
+          </li>
+        )
+      })}
+    </ul>
+  )
 
   const stepTitle = ['¿Dónde te entregamos?', '¿Cuántos litros?', 'Elige tu pipa', 'Revisa y pide'][step]
 
@@ -801,82 +915,20 @@ export function PedirPipaPage() {
                           : `Ninguna pipa activa tiene capacidad para ${totalLiters.toLocaleString('es-MX')} L ahora mismo. Prueba con menos litros.`}
                       </p>
                     )}
-                    <ul className="mt-2 space-y-2">
-                      {quotes.map((q) => {
-                        const active = selectedId === q.provider_id
-                        return (
-                          <li key={q.provider_id}>
-                            <div
-                              className={`rounded-2xl border p-3 transition ${
-                                active
-                                  ? 'border-turquesa-600 bg-turquesa-100/60 ring-2 ring-turquesa-600/20'
-                                  : 'border-line bg-surface-raised'
-                              }`}
-                            >
-                              <button
-                                type="button"
-                                onClick={() => pickQuote(q)}
-                                aria-pressed={active}
-                                className="block w-full text-left"
-                              >
-                                <div className="flex items-start justify-between gap-2">
-                                  <div className="min-w-0">
-                                    <p className="truncate text-sm font-extrabold text-ink">{q.name}</p>
-                                    <p className="truncate nota text-ink-subtle">
-                                      {q.driver} · {q.plate}
-                                    </p>
-                                  </div>
-                                  <div className="shrink-0 text-right">
-                                    <p className="cifra-md text-ink">${mxn(q.total)}</p>
-                                    {shared && (
-                                      <p className="nota font-bold text-turquesa-700">Tu parte ≈ ${mxn(partOf(q.total))}</p>
-                                    )}
-                                  </div>
-                                </div>
-                                <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1">
-                                  <ProviderReputation
-                                    rating={q.rating}
-                                    count={q.rating_count}
-                                    tier={q.tier}
-                                    isNew={q.is_new}
-                                    penalized={q.penalized}
-                                  />
-                                  <WaterTypeBadge type={q.water_type} />
-                                  {q.capacity_l != null && (
-                                    <span className="inline-flex items-center gap-1 text-xs font-semibold text-ink-muted">
-                                      <Droplets className="h-3.5 w-3.5" aria-hidden />
-                                      Carga {q.capacity_l.toLocaleString('es-MX')} L
-                                    </span>
-                                  )}
-                                  <span className="inline-flex items-center gap-1 text-xs font-semibold text-ink-muted">
-                                    <Clock className="h-3.5 w-3.5" aria-hidden />
-                                    {q.eta_min} min
-                                  </span>
-                                  <span className="inline-flex items-center gap-1 text-xs text-ink-muted">
-                                    <Route className="h-3.5 w-3.5" aria-hidden />
-                                    {q.distance_km.toLocaleString('es-MX', { maximumFractionDigits: 1 })} km
-                                  </span>
-                                </div>
-                                <p className="mt-1.5 nota text-ink-subtle">
-                                  Agua ${mxn(q.breakdown.water)} · Distancia ${mxn(q.breakdown.distance)} · Servicio $
-                                  {mxn(q.breakdown.fixed_fee)}
-                                </p>
-                                {q.weather && q.weather.label !== 'Clima normal' && (
-                                  <div className="mt-1.5">
-                                    <WeatherChip weather={q.weather} />
-                                  </div>
-                                )}
-                              </button>
-                              {q.taxes && (
-                                <div className="mt-1.5">
-                                  <TaxBreakdown taxes={q.taxes} weatherAdj={q.breakdown.weather_adj} />
-                                </div>
-                              )}
-                            </div>
-                          </li>
-                        )
-                      })}
-                    </ul>
+                    {laterQuotes.length > 0 && todayQuotes.length > 0 && (
+                      <h3 className="mt-3 etiqueta text-ink-subtle">Pueden entregar hoy ({todayQuotes.length})</h3>
+                    )}
+                    {todayQuotes.length > 0 && quoteList(todayQuotes)}
+                    {laterQuotes.length > 0 && (
+                      <div className="mt-4">
+                        <h3 className="etiqueta text-ink-subtle">Disponibles otro día ({laterQuotes.length})</h3>
+                        <p className="mt-1 nota text-ink-subtle">
+                          Si eliges una de estas pipas, se agenda la entrega para cuando abra, una vez que el pipero
+                          acepte tu pedido al verlo.
+                        </p>
+                        {quoteList(laterQuotes)}
+                      </div>
+                    )}
                     {tooSmall.length > 0 && (
                       <div className="mt-4">
                         <h3 className="etiqueta text-ink-subtle">Pipas muy chicas para tu pedido</h3>
@@ -1014,6 +1066,13 @@ export function PedirPipaPage() {
                   )}
                 </div>
 
+                {scheduledLabel && (
+                  <p className="flex items-start gap-2 rounded-xl bg-ambar-50 px-3 py-2 text-xs font-semibold text-ink ring-1 ring-ambar-500/40">
+                    <Clock className="mt-0.5 h-4 w-4 shrink-0 text-ambar-500" aria-hidden />
+                    Entrega agendada: {scheduledLabel.toLowerCase()}, cuando el pipero acepte.
+                  </p>
+                )}
+
                 {shared ? (
                   <fieldset>
                     <legend className="etiqueta text-ink-muted">¿Cuánto tiempo tienen para juntar el pago?</legend>
@@ -1054,11 +1113,11 @@ export function PedirPipaPage() {
                     <div className="mt-1 grid gap-2" role="radiogroup" aria-label="¿Cuánto quieres pagar?">
                       {(
                         [
-                          ['listed', `Pagar el precio de la pipa: $${mxn(liveChosen.total)}`, Truck,
+                          ['listed', `Pagar lo que pide la pipa: $${mxn(liveChosen.total)}`, Truck,
                             shared
                               ? `Tu parte: $${mxn(partOf(liveChosen.total))} de $${mxn(liveChosen.total)}. Se confirma sin regatear.`
                               : 'Sin regatear: la pipa lo acepta y listo.'],
-                          ['offer', 'Proponer mi precio', HandCoins,
+                          ['offer', `Ofrecer mi precio a ${liveChosen.name}`, HandCoins,
                             'Ofrece menos: la pipa acepta, te propone otro precio o lo rechaza; tú eliges.'],
                         ] as const
                       ).map(([val, title, Icon, desc]) => (
@@ -1115,7 +1174,7 @@ export function PedirPipaPage() {
                           className="w-full rounded-xl border border-line-strong bg-surface-raised py-2.5 pr-3 pl-7 text-lg font-extrabold"
                         />
                       </div>
-                      {liveChosen && (
+                      {liveChosen && !scheduledAt && (
                         <div className="grid grid-cols-2 gap-2" role="radiogroup" aria-label="¿A quién le mandas tu oferta?">
                           {(
                             [

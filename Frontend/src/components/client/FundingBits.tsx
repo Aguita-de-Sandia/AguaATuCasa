@@ -94,7 +94,7 @@ export function ScheduleChooser({
     scheduled && order.scheduled_at != null && value === toLocalInput(new Date(order.scheduled_at))
 
   return (
-    <fieldset className="space-y-2">
+    <fieldset className="space-y-1.5">
       <legend className="etiqueta text-ink-muted">¿Cuándo la quieres?</legend>
       <div className="grid grid-cols-1 gap-2 sm:grid-cols-2" role="radiogroup" aria-label="Cuándo entregar">
         {(
@@ -113,7 +113,7 @@ export function ScheduleChooser({
               setPick(val)
               if (val === 'asap' && scheduled) void save({ mode: 'asap' })
             }}
-            className={`flex min-h-11 items-center gap-2 rounded-xl border px-3 py-2 text-left text-sm font-bold ${
+            className={`flex min-h-11 items-center gap-2 rounded-xl border px-3 py-2 text-left text-sm font-bold lg:min-h-9 lg:py-1.5 ${
               pick === val
                 ? 'border-turquesa-600 bg-turquesa-100/60 text-ink ring-2 ring-turquesa-600/20'
                 : 'border-line bg-surface-raised text-ink-muted'

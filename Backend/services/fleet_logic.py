@@ -312,6 +312,24 @@ def is_open(work_days, work_hours, t) -> bool:
     return True
 
 
+def next_open(work_days, work_hours, t, max_days: int = 8):
+    """Primer instante >= t en que la pipa está en horario (hora de CDMX). Si ya está abierta
+    devuelve t. None si nunca abre en los próximos `max_days` días (días mal capturados)."""
+    if is_open(work_days, work_hours, t):
+        return t
+    rng = parse_stored_hours(work_hours) if work_hours else None
+    start = datetime.fromtimestamp(t, MX_TZ).replace(hour=0, minute=0, second=0, microsecond=0)
+    mins = [0] if not rng else sorted({0, rng[0]} if rng[0] > rng[1] else {rng[0]})
+    for d in range(max_days + 1):
+        day = start + timedelta(days=d)
+        for m in mins:
+            cand = day + timedelta(minutes=m)
+            c = cand.timestamp()
+            if c > t and is_open(work_days, work_hours, c):
+                return c
+    return None
+
+
 def parse_iso(value):
     """ISO-8601 -> timestamp epoch (naive se toma como hora de CDMX); None si falla."""
     if not isinstance(value, str) or not value.strip():

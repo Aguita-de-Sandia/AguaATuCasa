@@ -37,7 +37,7 @@ export function TrackingCard({ live, arrived = false }: { live: LiveTracking; ar
 
   return (
     <section className="overflow-hidden rounded-2xl border border-line bg-surface-raised shadow-2xs" aria-label="Seguimiento de la pipa">
-      <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-3">
+      <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-2 lg:py-2">
         <div className="flex items-center gap-2">
           {tracking.phase === 'programada' ? (
             <CalendarClock className="h-5 w-5 text-turquesa-700" aria-hidden />
@@ -66,7 +66,7 @@ export function TrackingCard({ live, arrived = false }: { live: LiveTracking; ar
       </div>
 
       <TrackingMap
-        className="h-56 w-full sm:h-64"
+        className="h-56 w-full sm:h-64 lg:h-48 2xl:h-64"
         route={tracking.route}
         destination={dest}
         truck={truck}
@@ -74,7 +74,7 @@ export function TrackingCard({ live, arrived = false }: { live: LiveTracking; ar
         truckLabel={p?.name}
       />
 
-      <div className="space-y-2 px-4 py-3">
+      <div className="space-y-1.5 px-4 py-2.5">
         {tracking.destination.address && (
           <p className="flex items-start gap-1.5 text-xs text-ink-muted">
             <MapPin className="mt-0.5 h-3.5 w-3.5 shrink-0 text-azul-cielo-400" aria-hidden />

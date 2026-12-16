@@ -505,6 +505,12 @@ export interface Quote {
   weather?: Weather
   taxes?: Taxes
   water_type?: WaterType | null
+  /** Abierta ahora (false si solo se puede agendar para cuando abra). */
+  open_now?: boolean
+  /** Puede entregar hoy (abierta ahora o abre más tarde hoy). */
+  available_today?: boolean
+  /** ISO (CDMX) de cuando abre; null si ya está abierta. */
+  next_open_at?: string | null
 }
 
 export interface TooSmallQuote {

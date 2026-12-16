@@ -46,7 +46,7 @@ def _window_text(sched_ts):
 def create_bid_order(conn, household_id, liters, lat, lng, address, offer_total, sched_ts, t,
                      water_type=None, funding_hours=None, provider_id=None) -> int:
     if provider_id is not None:
-        _check_target(conn, household_id, provider_id, liters, water_type, t)
+        _check_target(conn, household_id, provider_id, liters, water_type, t, sched_ts)
     quotes = build_quotes(conn, liters, lat, lng, t, water_type=water_type)
     if quotes:
         cheapest = min(Decimal(str(q["total"])) for q in quotes)
@@ -86,7 +86,7 @@ def create_bid_order(conn, household_id, liters, lat, lng, address, offer_total,
     return order_id
 
 
-def _check_target(conn, household_id, provider_id, liters, water_type, t) -> None:
+def _check_target(conn, household_id, provider_id, liters, water_type, t, sched_ts=None) -> None:
     p = conn.execute("SELECT * FROM providers WHERE id = %s", (provider_id,)).fetchone()
     if not p or not p["active"] or p["onboarding_completed_at"] is None:
         raise ApiError(404, "provider_not_found", "Esa pipa no está disponible")
@@ -98,6 +98,11 @@ def _check_target(conn, household_id, provider_id, liters, water_type, t) -> Non
     require_water_match(water_type, p)
     if liters > p["capacity_l"]:
         raise capacity_error(p, liters)
+    if sched_ts is not None and not fleet.is_open(p["work_days"], p["work_hours"], sched_ts):
+        raise ApiError(409, "provider_unavailable", "Esa pipa no atiende a la hora que agendaste",
+                       {"details": {"next_open_at": datetime.fromtimestamp(
+                           fleet.next_open(p["work_days"], p["work_hours"], sched_ts) or sched_ts,
+                           fleet.MX_TZ).isoformat()}})
 
 
 # ---------------------------------------------------------------- pipas simuladas

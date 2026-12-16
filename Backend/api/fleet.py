@@ -115,7 +115,9 @@ def get_quotes():
     t = fleet.now()
     weather = weather_service.get_weather(lat, lng)
     with get_conn() as conn:
-        quotes = build_quotes(conn, liters, lat, lng, t, weather=weather, water_type=water)
+        later = request.args.get("include_later", "").lower() in ("1", "true", "yes")
+        quotes = build_quotes(conn, liters, lat, lng, t, weather=weather, water_type=water,
+                              include_later=later)
         small = (build_too_small(conn, liters, lat, lng, t, weather=weather, water_type=water)
                  if request.args.get("include_too_small", "").lower() in ("1", "true", "yes") else None)
         own = _own_provider_id(conn)
@@ -167,7 +169,16 @@ def create_direct():
         contract_service.require_not_blocked(conn, g.household["id"])
         if _own_provider_id(conn) == provider_id:
             raise ApiError(403, "own_provider", "No puedes pedirle agua a tu propia pipa")
-        quotes = build_quotes(conn, liters, lat, lng, t, only_provider=provider_id)
+        quotes = build_quotes(conn, liters, lat, lng, t, only_provider=provider_id, include_later=True)
+        if quotes and not quotes[0]["open_now"]:
+            # Pipa fuera de horario: solo se puede agendar para cuando abra (o después, en horario).
+            opens = fleet.parse_iso(quotes[0]["next_open_at"])
+            prov_row = conn.execute("SELECT work_days, work_hours FROM providers WHERE id = %s",
+                                    (provider_id,)).fetchone()
+            if (sched_ts is None or sched_ts < opens
+                    or not fleet.is_open(prov_row["work_days"], prov_row["work_hours"], sched_ts)):
+                raise ApiError(409, "provider_unavailable", "La pipa está fuera de horario",
+                               {"details": {"next_open_at": quotes[0]["next_open_at"]}})
         if not quotes:
             exists = conn.execute(
                 "SELECT name, capacity_l, active FROM providers WHERE id = %s", (provider_id,)

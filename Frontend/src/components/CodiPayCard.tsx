@@ -61,24 +61,17 @@ function DemoNotice({ charge, amountMxn }: { charge: CodiCharge | null; amountMx
   return (
     <p
       role="note"
-      className="flex gap-2 rounded-xl border border-ambar-500/50 bg-ambar-50 p-2.5 text-xs text-ink"
+      className="flex gap-2 rounded-xl border border-ambar-500/50 bg-ambar-50 px-2.5 py-2 text-xs leading-snug text-ink"
     >
       <FlaskConical className="mt-0.5 h-4 w-4 shrink-0 text-pendiente" aria-hidden />
       <span>
-        <strong>Demo:</strong> cobro real por CoDi a una única{' '}
-        {info.receiver ? info.receiver.charAt(0).toLowerCase() + info.receiver.slice(1) : 'cuenta demo de pey (titular: Ramón)'}.
-        En producción, cada pipa tiene su propia cuenta de pey.{' '}
-        {info.charged < info.amount ? `Aunque el precio sea ${mxn(info.amount)}, solo se cobran ${mxn(info.charged)}.` : ''}
+        <strong>Demo:</strong> se cobra {mxn(info.charged)} a la{' '}
+        {info.receiver ? info.receiver.charAt(0).toLowerCase() + info.receiver.slice(1) : 'cuenta demo de pey (titular: Ramón)'}
+        {info.charged < info.amount ? `; tu parte real es ${mxn(info.amount)}` : ''}. En producción, cada pipa tiene su propia
+        cuenta de pey.
       </span>
     </p>
   )
-}
-
-/** Leyenda siempre visible en el paso de pago: cuánto se cobrará de verdad. */
-function ChargeLegend({ charge, amountMxn }: { charge: CodiCharge | null; amountMxn: number }) {
-  const info = useDemoInfo(charge, amountMxn)
-  if (!info) return null
-  return <p className="text-sm font-extrabold text-ink">Se cobrará {mxn(info.charged)} (demo)</p>
 }
 
 function fmtDateTime(iso: string | null | undefined): string {
@@ -96,11 +89,7 @@ export function CodiPayCard({ orderId, paid, amountMxn, disabled, onPaid, onOrde
   const [phone, setPhone] = useState('')
   // Lo que de verdad se cobra (tope demo): nunca anunciar la parte completa como cobro.
   const pay = useDemoInfo(charge, amountMxn)
-  const chargeText = !pay
-    ? mxn(charge?.charged_amount ?? charge?.amount ?? amountMxn)
-    : pay.charged < pay.amount
-      ? `${mxn(pay.charged)} (demo; tu parte es ${mxn(pay.amount)})`
-      : mxn(pay.charged)
+  const chargeText = mxn(charge?.charged_amount ?? charge?.amount ?? amountMxn)
 
   useEffect(() => {
     if (phase === 'pending' && left === 0) void markExpired()
@@ -153,7 +142,7 @@ export function CodiPayCard({ orderId, paid, amountMxn, disabled, onPaid, onOrde
   const pushForm = (
     <div className="mt-3 space-y-2.5">
       <p className="text-xs text-ink-muted">
-        Te mandamos un cobro CoDi de {chargeText} a tu celular. Lo aceptas desde la app de tu banco,
+        Te mandamos un cobro CoDi{pay ? '' : ` de ${chargeText}`} a tu celular. Lo aceptas desde la app de tu banco,
         sin escanear nada.
       </p>
       <div>
@@ -191,14 +180,12 @@ export function CodiPayCard({ orderId, paid, amountMxn, disabled, onPaid, onOrde
   )
 
   return (
-    <div className="w-full rounded-2xl border border-line bg-surface-raised p-4 shadow-2xs">
+    <div className="w-full rounded-2xl border border-line bg-surface-raised p-3 shadow-2xs lg:p-3.5">
       <div className="flex items-center justify-between gap-3">
-        <h3 className="titulo-md text-ink">Elige cómo pagar tu parte</h3>
+        <h3 className="text-base font-extrabold text-ink">Elige cómo pagar tu parte</h3>
         <img src={peyCodiLogo} alt="pey | CoDi" className="h-6 w-auto shrink-0" />
       </div>
-      <ChargeLegend charge={charge} amountMxn={amountMxn} />
-
-      <div className="mt-2 space-y-3">
+      <div className="mt-2 space-y-2">
         <DemoNotice charge={charge} amountMxn={amountMxn} />
 
         {!hasCharge && (
@@ -216,16 +203,16 @@ export function CodiPayCard({ orderId, paid, amountMxn, disabled, onPaid, onOrde
                 aria-checked={pick === val}
                 onClick={() => setPick(val)}
                 disabled={busy}
-                className={`flex min-h-11 items-start gap-2.5 rounded-xl border p-2.5 text-left transition ${
+                className={`flex min-h-11 items-center gap-2 rounded-xl border px-2.5 py-1.5 text-left transition ${
                   pick === val
                     ? 'border-turquesa-600 bg-turquesa-100/60 ring-2 ring-turquesa-600/20'
                     : 'border-line bg-surface-raised hover:bg-surface-sunken'
                 }`}
               >
-                <Icon className="mt-0.5 h-5 w-5 shrink-0 text-turquesa-600" aria-hidden />
+                <Icon className="h-5 w-5 shrink-0 text-turquesa-600" aria-hidden />
                 <span className="min-w-0">
-                  <span className="block text-sm font-extrabold text-ink">{title}</span>
-                  <span className="block nota text-ink-subtle">{desc}</span>
+                  <span className="block text-sm font-extrabold leading-tight text-ink">{title}</span>
+                  <span className="block text-[11px] leading-tight text-ink-subtle">{desc}</span>
                 </span>
               </button>
             ))}
@@ -236,15 +223,14 @@ export function CodiPayCard({ orderId, paid, amountMxn, disabled, onPaid, onOrde
       {/* ---------------------------------------------- QR */}
       {method === 'qr' && !hasCharge && (
         <>
-          <p className="mt-3 text-xs text-ink-muted">
-            Generamos un QR de cobro CoDi por {chargeText}. Pagas desde la app de tu banco, sin comisión y
-            al instante.
+          <p className="mt-2 text-xs text-ink-muted">
+            Generamos un QR de cobro CoDi{pay ? '' : ` por ${chargeText}`} y pagas desde la app de tu banco, sin comisión y al instante.
           </p>
           <button
             type="button"
             onClick={() => void start()}
             disabled={disabled || busy || cooldown > 0}
-            className="mt-3 inline-flex w-full items-center justify-center gap-2 rounded-xl bg-turquesa-600 px-4 py-3 text-sm font-bold text-white hover:bg-turquesa-700 active:bg-turquesa-800 disabled:cursor-not-allowed disabled:opacity-60 sm:w-auto"
+            className="mt-2 inline-flex w-full items-center justify-center gap-2 rounded-xl bg-turquesa-600 px-4 py-2.5 text-sm font-bold text-white hover:bg-turquesa-700 active:bg-turquesa-800 disabled:cursor-not-allowed disabled:opacity-60 sm:w-auto"
           >
             {busy ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> : <QrCode className="h-4 w-4" aria-hidden />}
             {busy ? 'Generando QR…' : cooldown > 0 ? `Espera ${cooldown} s` : 'Pagar con CoDi'}

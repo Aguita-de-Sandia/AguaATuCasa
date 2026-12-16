@@ -2,7 +2,6 @@ import {
   AlertTriangle,
   ArrowLeft,
   Ban,
-  Bot,
   Check,
   CheckCircle2,
   Copy,
@@ -85,13 +84,13 @@ function NowCard({
           ? 'border-ambar-500/50 bg-ambar-50'
           : 'border-line bg-surface-raised'
   return (
-    <section aria-live="polite" className={`rounded-2xl border p-4 ${ring}`}>
+    <section aria-live="polite" className={`rounded-2xl border p-3 lg:p-3.5 ${ring}`}>
       <p className="etiqueta text-ink-subtle">{tone === 'action' ? 'Te toca a ti' : 'Ahora'}</p>
       <div className="mt-1 flex items-start gap-2.5">
         <span className="mt-0.5 shrink-0 text-turquesa-700">{icon}</span>
         <h2 className="titulo-lg text-ink">{title}</h2>
       </div>
-      {children && <div className="mt-3 space-y-3 text-sm text-ink-muted">{children}</div>}
+      {children && <div className="mt-2 space-y-2 text-sm text-ink-muted">{children}</div>}
     </section>
   )
 }
@@ -137,7 +136,6 @@ function OrderDetailInner() {
 
   const [toast, setToast] = useState<{ tone: 'info' | 'warn' | 'ok'; text: string } | null>(null)
   const [copied, setCopied] = useState(false)
-  const [showFullLog, setShowFullLog] = useState(false)
   const [negotiating, setNegotiating] = useState(false)
   const [accepting, setAccepting] = useState(false)
   const [contractDialog, setContractDialog] = useState<'accept' | 'view' | null>(null)
@@ -573,7 +571,7 @@ function OrderDetailInner() {
     // Oferta lista / fondeando: firmar y pagar son un solo paso (el contrato vale solo con el pago).
     const myShare = myMember ? `$${mxn(myMember.amount_mxn)}` : ''
     const contractNote = (
-      <p className="rounded-xl bg-surface-sunken px-3 py-2 text-xs text-ink-muted">
+      <p className="rounded-xl bg-surface-sunken px-3 py-1.5 text-xs text-ink-muted">
         El contrato solo es válido cuando se completa el pago. Si no se paga, nadie queda comprometido.
       </p>
     )
@@ -806,51 +804,6 @@ function OrderDetailInner() {
     </div>
   ) : null
 
-  const agenteSection =
-    order.negotiation_log.length > 0 ? (
-      <div className="space-y-3 rounded-2xl border border-line bg-surface-raised p-4 shadow-2xs lg:max-h-none">
-        <div className="space-y-1.5">
-          {(showFullLog ? order.negotiation_log : order.negotiation_log.slice(-2)).map((entry) => (
-            <div key={entry.id} className="rounded-xl border border-line bg-surface px-3 py-1.5 text-xs text-ink">
-              <p>{entry.message}</p>
-              <span className="mt-1 block nota text-ink-subtle">{entry.timestamp}</span>
-            </div>
-          ))}
-        </div>
-        {order.negotiation_log.length > 2 && (
-          <button
-            type="button"
-            onClick={() => setShowFullLog((v) => !v)}
-            className="text-xs font-semibold text-turquesa-700 hover:underline"
-          >
-            {showFullLog ? 'Ver menos' : `Ver las ${order.negotiation_log.length} entradas`}
-          </button>
-        )}
-        {order.status === 'no_offer' && (
-          <div className="flex items-start gap-2 rounded-xl border border-error/30 bg-error/10 p-3 text-xs font-semibold text-error">
-            <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0 text-error" aria-hidden />
-            <span>Nadie aceptó tus condiciones, no se cobró nada.</span>
-          </div>
-        )}
-        {isOrganizer &&
-          !contractSigned &&
-          order.mode !== 'direct' &&
-          order.mode !== 'bid' &&
-          order.offer &&
-          ['offer_ready', 'no_offer'].includes(order.status) && (
-            <button
-              type="button"
-              disabled={negotiating}
-              onClick={() => void handleNegotiate()}
-              className="inline-flex min-h-11 items-center gap-1.5 rounded-xl border border-turquesa-600 px-3 py-2 text-xs font-bold text-turquesa-700 hover:bg-turquesa-100 disabled:opacity-50"
-            >
-              <Search className="h-4 w-4" aria-hidden />
-              {negotiating ? 'Negociando...' : 'Volver a buscar pipa'}
-            </button>
-          )}
-      </div>
-    ) : null
-
   const liquidSection =
     settlement && (settlement.paid > 0 || settlement.refunded > 0) ? (
       <div className="space-y-2 rounded-2xl border border-line bg-surface-raised p-4 shadow-2xs">
@@ -903,15 +856,6 @@ function OrderDetailInner() {
       summary: `$${mxn(order.offer.total_mxn)}`,
       flush: true,
       node: pipaSection,
-    })
-  }
-  if (agenteSection) {
-    sideTabs.push({
-      key: 'agente',
-      label: 'Agente',
-      icon: <Bot className="h-4 w-4" aria-hidden />,
-      summary: `${order.negotiation_log.length} entradas`,
-      node: agenteSection,
     })
   }
   if (liquidSection) {
