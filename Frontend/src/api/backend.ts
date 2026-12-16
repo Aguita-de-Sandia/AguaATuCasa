@@ -99,8 +99,7 @@ interface BOrder {
   cancellation?: Cancellation | null
   water_type?: WaterType | null
   funding_deadline?: string | null
-  funding_hours?: number | null
-  funding_extended?: boolean
+  funding_minutes?: number | null
   seconds_to_deadline?: number | null
   delivery_mode?: 'asap' | 'scheduled' | null
   funded_at?: string | null
@@ -337,8 +336,6 @@ export function mapOrder(o: BOrder, me: UserProfile | null): Order {
     cancellation: o.cancellation ?? null,
     water_type: o.water_type ?? null,
     funding_deadline: o.funding_deadline ?? null,
-    funding_hours: o.funding_hours ?? null,
-    funding_extended: Boolean(o.funding_extended),
     funding_deadline_ms:
       typeof o.seconds_to_deadline === 'number'
         ? Date.now() + o.seconds_to_deadline * 1000
@@ -426,7 +423,7 @@ export async function backendApi<T>(
   let m: RegExpMatchArray | null
 
   if (method === 'POST' && path === '/api/orders') {
-    const r = await raw<{ order: BOrder }>(ctx, 'POST', '/api/orders', clean({ text: body.text, liters: body.liters, lat: body.lat, lng: body.lng, address: body.address, water_type: body.water_type, funding_hours: body.funding_hours }))
+    const r = await raw<{ order: BOrder }>(ctx, 'POST', '/api/orders', clean({ text: body.text, liters: body.liters, lat: body.lat, lng: body.lng, address: body.address, water_type: body.water_type }))
     return asOrder(r.order)
   }
 
@@ -444,7 +441,6 @@ export async function backendApi<T>(
           lng: body.lng,
           address: body.address,
           water_type: body.water_type,
-          funding_hours: body.funding_hours,
           max_budget: body.max_budget !== undefined ? Number(body.max_budget) : undefined,
           scheduled_at: body.scheduled_at,
         }),
@@ -465,7 +461,6 @@ export async function backendApi<T>(
         address: body.address,
         offer_total: Number(body.offer_total),
         water_type: body.water_type,
-        funding_hours: body.funding_hours,
         provider_id: body.provider_id !== undefined ? Number(body.provider_id) : undefined,
         scheduled_at: body.scheduled_at,
       }),
@@ -489,12 +484,6 @@ export async function backendApi<T>(
 
   // «Buscar otra pipa»: clona la solicitud rechazada (o sin respuesta) y la abre a las demás pipas.
   if (method === 'POST' && /^\/api\/orders\/[^/]+\/search-another$/.test(path)) {
-    const r = await raw<BOrder | { order: BOrder }>(ctx, 'POST', path, {})
-    return asOrder('order' in r ? r.order : r)
-  }
-
-  // Extender el plazo para juntar el pago: devuelve el pedido.
-  if (method === 'POST' && /^\/api\/orders\/[^/]+\/funding\/extend$/.test(path)) {
     const r = await raw<BOrder | { order: BOrder }>(ctx, 'POST', path, {})
     return asOrder('order' in r ? r.order : r)
   }

@@ -18,10 +18,7 @@ from core.errors import ApiError
 from core.utils import money
 from services import fleet_logic as fleet
 
-HOURS_OPTIONS = (2, 6, 12, 24, 48)
-HOURS_SOLO = 2
-HOURS_SHARED = 24
-EXTENSION_H = 24
+MIN_FUNDING_S = 30 * 60        # mínimo (y plazo de los pedidos 'lo antes posible')
 EXPIRED_REASON = "funding_expired"
 EXPIRED_MESSAGE = "No se juntó el pago a tiempo. Nadie fue sancionado y se devuelve lo pagado."
 
@@ -36,45 +33,31 @@ def reset_sweep_cache() -> None:
     _last_sweep = None
 
 
-# ---------------------------------------------------------------- entrada
-def parse_hours(v):
-    """funding_hours opcional: None si no viene; 400 invalid_funding_hours si no es 2/6/12/24/48."""
-    if v is None or v == "":
-        return None
-    try:
-        if isinstance(v, bool):
-            raise ValueError
-        d = Decimal(str(v).strip())
-        if d != d.to_integral_value():
-            raise ValueError
-        h = int(d)
-    except Exception:
-        h = None
-    if h not in HOURS_OPTIONS:
-        raise ApiError(400, "invalid_funding_hours",
-                       "funding_hours debe ser 2, 6, 12, 24 o 48",
-                       {"details": {"allowed": list(HOURS_OPTIONS)}})
-    return h
-
-
-def default_hours(conn, order_id: int) -> int:
-    """Compra en conjunto (más de un hogar) 24 h; solo, 2 h."""
-    n = conn.execute("SELECT COUNT(*) AS n FROM order_members WHERE order_id = %s",
-                     (order_id,)).fetchone()["n"]
-    return HOURS_SHARED if n > 1 else HOURS_SOLO
-
-
 # ---------------------------------------------------------------- plazo
+def funding_seconds(now: float, scheduled_ts: float | None) -> int:
+    """Segundos para pagar, automáticos: 'lo antes posible' = 30 min; con cita, la mitad del tiempo que falta
+    para la entrega (mínimo 30 min, nunca más allá de la hora de la cita)."""
+    if scheduled_ts is None:
+        return MIN_FUNDING_S
+    left = max(0.0, scheduled_ts - now)
+    return int(min(left, max(MIN_FUNDING_S, left / 2)))
+
+
+def _sched_ts(order):
+    s = order["scheduled_at"]
+    return s.timestamp() if s else None
+
+
 def start_deadline(conn, order_id: int, now: float | None = None) -> None:
-    """El pedido acaba de pasar a 'accepted': fija funding_hours (si no se eligió) y el plazo."""
+    """El pedido acaba de pasar a 'accepted': calcula y fija el plazo (funding_hours queda en NULL)."""
     now = fleet.now() if now is None else now
-    o = conn.execute("SELECT funding_hours FROM orders WHERE id = %s", (order_id,)).fetchone()
-    hours = o["funding_hours"] or default_hours(conn, order_id)
+    o = conn.execute("SELECT scheduled_at FROM orders WHERE id = %s", (order_id,)).fetchone()
+    secs = funding_seconds(now, _sched_ts(o))
     conn.execute(
-        """UPDATE orders SET funding_hours = %s,
-                             funding_deadline = to_timestamp(%s) + make_interval(hours => %s)
+        """UPDATE orders SET funding_hours = NULL,
+                             funding_deadline = to_timestamp(%s) + make_interval(secs => %s)
             WHERE id = %s""",
-        (hours, now, hours, order_id),
+        (now, secs, order_id),
     )
 
 
@@ -99,17 +82,20 @@ def require_not_expired(order, now: float) -> None:
         raise ApiError(409, "funding_expired", EXPIRED_MESSAGE)
 
 
+def funding_minutes_view(order, now: float):
+    """Minutos de plazo como vista previa (antes de que el plazo corra); None cuando ya corre."""
+    if order["funding_deadline"] is not None:
+        return None
+    return round(funding_seconds(now, _sched_ts(order)) / 60)
+
+
 def fields(conn, order, now: float | None = None) -> dict:
     """Campos del plazo y de la entrega para el JSON de la orden."""
     now = fleet.now() if now is None else now
-    hours = order["funding_hours"]
-    if hours is None:
-        hours = default_hours(conn, order["id"])      # vista previa del default (se fija al aceptarse)
     dl = order["funding_deadline"]
     return {
-        "funding_hours": hours,
+        "funding_minutes": funding_minutes_view(order, now),
         "funding_deadline": dl.isoformat() if dl else None,
-        "funding_extended": bool(order["funding_extended"]),
         "seconds_to_deadline": seconds_to_deadline(order, now),
         "delivery_mode": order["delivery_mode"] or "asap",
         "scheduled_at": order["scheduled_at"].isoformat() if order["scheduled_at"] else None,
@@ -163,18 +149,6 @@ def sweep(conn, now: float | None = None, force: bool = False) -> int:
         (now,),
     ).fetchall()
     return sum(1 for r in ids if expire_if_due(conn, r["id"], now))
-
-
-# ---------------------------------------------------------------- extender
-def extend(conn, order) -> None:
-    """Suma 24 h al plazo, una sola vez. La orden ya está bloqueada y no vencida."""
-    if order["funding_extended"]:
-        raise ApiError(409, "already_extended", "El plazo ya se extendió una vez")
-    conn.execute(
-        """UPDATE orders SET funding_deadline = funding_deadline + make_interval(hours => %s),
-                             funding_extended = true, updated_at = now() WHERE id = %s""",
-        (EXTENSION_H, order["id"]),
-    )
 
 
 # ---------------------------------------------------------------- entrega (cuándo)

@@ -108,7 +108,6 @@ export function createBidOrder(
     lng: number
     address: string
     offer_total: number
-    funding_hours?: number
     water_type?: WaterType
     /** Oferta dirigida a una sola pipa. */
     provider_id?: number
@@ -164,11 +163,6 @@ export function searchAnotherPipa(request: Request, orderId: string) {
   return request<Order>(`/api/orders/${orderId}/search-another`, { method: 'POST' })
 }
 
-/** Solo el organizador, una vez: 24 h más para juntar el pago. */
-export function extendFunding(request: Request, orderId: string) {
-  return request<Order>(`/api/orders/${orderId}/funding/extend`, { method: 'POST' })
-}
-
 const FUNDING_ERRORS: Record<string, string> = {
   not_organizer: 'Solo quien organiza el pedido puede hacer esto.',
   provider_not_accepted: 'La pipa todavía no acepta tu pedido. Te avisamos en cuanto responda.',
@@ -176,9 +170,8 @@ const FUNDING_ERRORS: Record<string, string> = {
   already_retried: 'Ya buscaste otra pipa con este pedido: revisa tus pedidos.',
   cannot_search_another: 'Solo se puede buscar otra pipa cuando la pipa rechazó el pedido o aún no responde.',
   schedule_passed: 'La hora que habías elegido ya pasó. Pide de nuevo y elige otra hora.',
-  already_extended: 'El plazo ya se extendió una vez; no se puede extender de nuevo.',
+  extension_disabled: 'El plazo para pagar ya no se puede extender.',
   order_not_pending_funding: 'Este pedido ya no está esperando pagos.',
-  invalid_funding_hours: 'Elige un plazo de 6, 12, 24 o 48 horas.',
   funding_expired: 'El plazo para juntar el pago ya venció.',
 }
 

@@ -47,7 +47,7 @@ def search_another(conn, order, household_id: int, t: float) -> int:
         contract_service.client_cancel(conn, order, household_id, "Buscó otra pipa", t)
     new_id = bid_service.create_bid_order(
         conn, household_id, liters, lat, lng, order["address"], offer, sched_ts, t,
-        order["water_type"], order["funding_hours"], None)
+        order["water_type"], None)
     conn.execute("UPDATE orders SET cancel_reason = %s WHERE id = %s",
                  (order_service.REJECTED_RETRIED if rejected else "search_another", order["id"]))
     return new_id

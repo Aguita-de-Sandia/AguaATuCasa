@@ -5,20 +5,20 @@ Todo el tiempo sale de `fleet_logic.now` (las pruebas lo mueven).
 
 ## 1. Plazo de pago (`funding_deadline`)
 
-- Al crear (`POST /api/orders`, `/api/orders/direct`, `/api/orders/bid`, `/api/orders/<id>/negotiate`) se acepta
-  `funding_hours` opcional ∈ `{2, 6, 12, 24, 48}`; otro valor → `400 invalid_funding_hours`
-  (`{"error":{"code":"invalid_funding_hours","message":"funding_hours debe ser 2, 6, 12, 24 o 48","details":{"allowed":[2,6,12,24,48]}}}`).
-- Sin valor: **24 h si es compra en conjunto (más de un hogar) y 2 h si es solo**. No existe un campo "solo/conjunto"
-  al crear (un pedido puede recibir vecinos después), así que el default se decide **al aceptarse**, según los
-  hogares que tiene en ese momento. Antes de aceptarse, `funding_hours` muestra el default actual como vista previa.
-- `funding_deadline = momento en que el pedido pasa a 'accepted' + funding_hours`. Ese es el instante en que ya se
-  puede pagar (todos los hogares y la pipa firmaron). En pedidos directos con pipa que acepta sola, corre desde que el
-  último hogar firma. Pedidos que ya estaban `accepted` antes de aplicar v8 no tienen plazo (nunca expiran).
+- **El plazo es automático**: el cliente ya no lo elige. `funding_hours` (que antes aceptaban `POST /api/orders`,
+  `/direct`, `/bid` y `/negotiate`) se ignora en silencio por compatibilidad; la columna `orders.funding_hours` queda sin uso (NULL).
+- Pedido "lo antes posible" (`scheduled_at` NULL): **30 min** para pagar.
+- Pedido con cita: **la mitad del tiempo que falta hasta la entrega**, medido desde que corre el plazo (p. ej. corre a las
+  10:00 y la cita es a las 20:00 → 5 h, vence 15:00). Mínimo 30 min y nunca después de la cita.
+- `funding_deadline = momento en que el pedido pasa a 'accepted' + ese plazo`. Es el instante en que ya se puede pagar
+  (todos los hogares y la pipa firmaron). En pedidos directos con pipa que acepta sola, corre desde que el último hogar
+  firma. Pedidos que ya estaban `accepted` antes de aplicar v8 no tienen plazo (nunca expiran).
+  Antes de aceptarse, `funding_minutes` muestra el plazo que tendría con la hora actual (vista previa); luego es `null`.
 - Campos nuevos en el JSON de la orden (`serialize_order`, también en `/api/provider/orders*`):
 
 ```json
-{"funding_hours": 24, "funding_deadline": "2026-12-12T18:00:00+00:00", "funding_extended": false,
- "seconds_to_deadline": 86400,
+{"funding_minutes": null, "funding_deadline": "2026-12-12T18:00:00+00:00",
+ "seconds_to_deadline": 1800,
  "delivery_mode": "asap", "scheduled_at": null, "funded_at": null,
  "contract_status": "firmado_pendiente_pago",
  "cancel_reason": null, "cancel_message": null}
@@ -47,13 +47,9 @@ Con `now > funding_deadline` y la orden sin pagar completo (`accepted`), la orde
 - Pagar con el plazo vencido (`POST .../pay`, `.../codi/charge`, `.../codi/push`) → `409 funding_expired`. Un pago CoDi que ya
   estaba en curso y llega por webhook antes de que la orden se haya cancelado sí se acepta.
 
-### POST /api/orders/<id>/funding/extend  (solo organizador)
-Suma 24 h al plazo, una sola vez. Devuelve la orden. `403 not_organizer`; `409 already_extended`;
-`409 order_not_pending_funding` (no está `accepted`, ya está pagada/cancelada o el plazo ya venció; en ese caso además queda cancelada).
-```json
-{"id": 12, "status": "accepted", "funding_hours": 24, "funding_extended": true,
- "funding_deadline": "2026-12-13T18:00:00+00:00", "seconds_to_deadline": 172800, "...": "..."}
-```
+### POST /api/orders/<id>/funding/extend  (retirado)
+Ya no se puede extender el plazo: siempre responde `409 extension_disabled`
+("El plazo para pagar ya no se puede extender."). La ruta se conserva solo para clientes viejos.
 
 ## 2. Cuándo se entrega: se elige al pedir
 
@@ -73,8 +69,8 @@ Siempre responde `409 schedule_locked` (no organizador → `403 not_organizer`).
   Sin él, `delivery_mode = "asap"` (default).
 - Retraso (`contract_service.is_late`): referencia = `scheduled_at` si es programada; si es `asap`, `funded_at` mientras la pipa no haya salido
   (una vez en camino manda su ETA de viaje, como antes). Retraso = referencia + 60 min.
-- Vistas de la pipa: `GET /api/provider/orders[/<id>]` trae `delivery_mode`, `scheduled_at`, `funding_deadline`, `funding_hours`, `seconds_to_deadline`;
-  cada item de `GET /api/provider/requests` trae `delivery_mode`, `scheduled_at`, `funding_hours`, `funding_deadline` (null mientras no hay oferta aceptada).
+- Vistas de la pipa: `GET /api/provider/orders[/<id>]` trae `delivery_mode`, `scheduled_at`, `funding_deadline`, `funding_minutes`, `seconds_to_deadline`;
+  cada item de `GET /api/provider/requests` trae `delivery_mode`, `scheduled_at`, `funding_deadline` (null mientras no hay oferta aceptada).
   `GET /api/orders/<id>/tracking` agrega `delivery_mode`.
 
 ## 3. Contrato vigente solo con pago completo

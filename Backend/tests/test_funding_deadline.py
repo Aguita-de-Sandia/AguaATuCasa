@@ -28,58 +28,69 @@ def _direct_hours(client, hours):
     return r
 
 
-# ------------------------------------------------------------ horas por defecto y validación
-def test_default_hours_solo_is_2_and_deadline_starts_at_acceptance(client, clock):
+def _dl(j):
+    return datetime.fromisoformat(j["funding_deadline"]).timestamp()
+
+
+# ------------------------------------------------------------ plazo automático
+def test_asap_deadline_is_30_min_and_starts_at_acceptance(client, clock):
     o = _direct(client, clock)
     assert o["funding_deadline"] is None and o["seconds_to_deadline"] is None
-    assert o["funding_hours"] == 2 and o["funding_extended"] is False
+    assert "funding_extended" not in o
     clock.t += 600                        # el deadline no corre mientras no se acepta
     j = _accept(client, o["id"])
-    assert j["status"] == "accepted" and j["funding_hours"] == 2
-    assert datetime.fromisoformat(j["funding_deadline"]).timestamp() == pytest.approx(clock.t + 2 * H)
-    assert j["seconds_to_deadline"] == 2 * H
-    clock.t += 30 * 60
-    assert _get(client, o["id"])["seconds_to_deadline"] == int(1.5 * H)
+    assert j["status"] == "accepted"
+    assert _dl(j) == pytest.approx(clock.t + 30 * 60)
+    assert j["seconds_to_deadline"] == 30 * 60
+    clock.t += 10 * 60
+    assert _get(client, o["id"])["seconds_to_deadline"] == 20 * 60
 
 
-def test_default_hours_shared_is_24(client, clock):
+def test_shared_asap_deadline_is_30_min(client, clock):
     o = _group_signed(client)
-    assert o["funding_hours"] == 24
-    assert datetime.fromisoformat(o["funding_deadline"]).timestamp() == pytest.approx(clock.t + 24 * H)
+    assert _dl(o) == pytest.approx(clock.t + 30 * 60)
 
 
-def test_custom_hours_and_validation(client, clock):
+def test_scheduled_deadline_is_half_of_remaining_time(client, clock):
+    j = _signed(client, clock, hours=6)
+    assert _dl(j) == pytest.approx(clock.t + 3 * H)
+
+
+def test_scheduled_one_hour_ahead_is_30_min(client, clock):
+    j = _signed(client, clock, hours=1)          # cita a 1 h: mínimo 30 min
+    assert _dl(j) == pytest.approx(clock.t + 30 * 60)
+
+
+def test_funding_seconds_rules():
+    f = funding_service.funding_seconds
+    assert f(1000, None) == 1800
+    assert f(0, 10 * H) == 5 * H
+    assert f(0, H) == 1800
+    assert f(0, 1000) == 1000                     # nunca después de la cita
+    assert f(0, 0) == 0
+
+
+def test_client_funding_hours_is_ignored(client, clock):
     _setup_roles(client)
-    for bad in (3, 0, "abc", 72, True, 6.5):
-        r = _direct_hours(client, bad)
-        assert r.status_code == 400 and r.get_json()["error"]["code"] == "invalid_funding_hours", bad
-    r = _direct_hours(client, 12)
-    assert r.status_code == 201 and r.get_json()["funding_hours"] == 12
+    r = _direct_hours(client, 12)                 # antes elegía 12 h; ahora se ignora
+    assert r.status_code == 201
     j = _accept(client, r.get_json()["id"])
-    assert datetime.fromisoformat(j["funding_deadline"]).timestamp() == pytest.approx(clock.t + 12 * H)
-    # el resto de los caminos de creación
-    r = client.post("/api/orders", json={"text": "Necesito 2500 litros en Iztapalapa, máximo 1000 pesos",
-                                         "funding_hours": 6}, headers=LUPITA)
-    assert r.status_code == 201 and r.get_json()["order"]["funding_hours"] == 6
+    assert _dl(j) == pytest.approx(clock.t + 30 * 60)
+    assert _direct_hours(client, "abc").status_code in (201, 409)    # ni siquiera se valida
     r = client.post("/api/orders", json={"text": "Necesito 2500 litros en Iztapalapa, máximo 1000 pesos",
                                          "funding_hours": 5}, headers=LUPITA)
-    assert r.status_code == 400 and r.get_json()["error"]["code"] == "invalid_funding_hours"
+    assert r.status_code == 201
     bid = {"liters": 1000, "lat": IZTA[0], "lng": IZTA[1], "offer_total": 1500}
-    r = client.post("/api/orders/bid", json={**bid, "funding_hours": 48}, headers=LUPITA)
-    assert r.status_code == 201 and r.get_json()["funding_hours"] == 48
-    assert client.post("/api/orders/bid", json={**bid, "funding_hours": 1}, headers=LUPITA).status_code == 400
-    oid = client.post("/api/orders", json={"text": "Necesito 2500 litros en Iztapalapa, máximo 1000 pesos"},
-                      headers=LUPITA).get_json()["order_id"]
-    assert client.post(f"/api/orders/{oid}/negotiate", json={"funding_hours": 7}, headers=LUPITA).status_code == 400
-    r = client.post(f"/api/orders/{oid}/negotiate", json={"funding_hours": 12}, headers=LUPITA)
-    assert r.status_code == 200 and r.get_json()["funding_hours"] == 12
+    assert client.post("/api/orders/bid", json={**bid, "funding_hours": 1}, headers=LUPITA).status_code == 201
+    oid = r.get_json()["order_id"]
+    assert client.post(f"/api/orders/{oid}/negotiate", json={"funding_hours": 7}, headers=LUPITA).status_code == 200
 
 
 # ------------------------------------------------------------ expiración
 def test_expiry_cancels_without_penalty_and_is_idempotent(client, clock):
     j = _signed(client, clock)
     oid = j["id"]
-    clock.t += 2 * H - 5
+    clock.t += 30 * 60 - 5
     assert _get(client, oid)["status"] == "accepted"
     clock.t += 10
     o = _get(client, oid)
@@ -103,7 +114,7 @@ def test_expiry_refunds_members_who_paid(client, clock):
     o = _group_signed(client)
     oid = o["id"]
     _pay(client, oid, LUPITA, "k-l")
-    clock.t += 24 * H + 1
+    clock.t += 31 * 60
     # el pago tardío ya no se acepta (aunque nadie haya abierto la orden todavía)
     r = client.post(f"/api/orders/{oid}/pay", json={"idempotency_key": "k-a"}, headers=ARIANA)
     assert r.status_code == 409 and r.get_json()["error"] == "funding_expired"
@@ -151,42 +162,14 @@ def test_funded_order_never_expires(client, clock):
     assert _get(client, j["id"])["status"] == "funded"
 
 
-# ------------------------------------------------------------ extender
-def test_extend_once_organizer_only(client, clock):
+# ------------------------------------------------------------ extender (ya no existe)
+def test_extend_is_disabled(client, clock):
     o = _group_signed(client)
-    oid = o["id"]
-    dl = datetime.fromisoformat(o["funding_deadline"]).timestamp()
-    r = client.post(f"/api/orders/{oid}/funding/extend", headers=ARIANA)
-    assert r.status_code == 403 and r.get_json()["error"] == "not_organizer"
-    r = client.post(f"/api/orders/{oid}/funding/extend", headers=LUPITA)
-    assert r.status_code == 200
-    j = r.get_json()
-    assert j["funding_extended"] is True
-    assert datetime.fromisoformat(j["funding_deadline"]).timestamp() == pytest.approx(dl + 24 * H)
-    assert j["funding_hours"] == 24
-    r = client.post(f"/api/orders/{oid}/funding/extend", headers=LUPITA)
-    assert r.status_code == 409 and r.get_json()["error"] == "already_extended"
-    # la prórroga mueve la expiración
-    clock.t += 24 * H + 60
-    assert _get(client, oid)["status"] == "accepted"
-    clock.t += 24 * H
-    assert _get(client, oid)["status"] == "cancelled"
-
-
-def test_extend_requires_pending_funding(client, clock):
-    o = _direct(client, clock)           # aún sin aceptar
-    r = client.post(f"/api/orders/{o['id']}/funding/extend", headers=LUPITA)
-    assert r.status_code == 409 and r.get_json()["error"] == "order_not_pending_funding"
-    clock.t += 3 * H                     # la pipa ya no está apartada por el pedido anterior
-    f = _funded(client, clock)
-    r = client.post(f"/api/orders/{f['id']}/funding/extend", headers=LUPITA)
-    assert r.status_code == 409 and r.get_json()["error"] == "order_not_pending_funding"
-    clock.t += 3 * H
-    s = _signed(client, clock)
-    clock.t += 3 * H                      # vencida: no se puede extender y se cancela
-    r = client.post(f"/api/orders/{s['id']}/funding/extend", headers=LUPITA)
-    assert r.status_code == 409 and r.get_json()["error"] == "order_not_pending_funding"
-    assert _get(client, s["id"])["status"] == "cancelled"
+    for h in (LUPITA, ARIANA):
+        r = client.post(f"/api/orders/{o['id']}/funding/extend", headers=h)
+        assert r.status_code == 409
+        assert r.get_json()["error"] == "extension_disabled"
+    assert _dl(_get(client, o["id"])) == pytest.approx(clock.t + 30 * 60)
 
 
 # ------------------------------------------------------------ contrato vigente solo con pago completo

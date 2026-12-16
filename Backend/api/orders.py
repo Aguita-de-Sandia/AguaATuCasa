@@ -113,7 +113,6 @@ def create_order():
     address = body.get("address")
     address = address.strip()[:200] if isinstance(address, str) and address.strip() else None
     water = parse_water_filter(body.get("water_type"))
-    funding_hours = funding_service.parse_hours(body.get("funding_hours"))
     sched_ts, delivery_mode = _legacy_schedule(body)
 
     with get_conn() as conn:
@@ -125,13 +124,13 @@ def create_order():
             row = conn.execute(
                 """INSERT INTO orders (organizer_id, raw_text, liters_total, zone, time_window,
                                        max_budget, status, invite_code, lat, lng, address, water_type,
-                                       funding_hours, scheduled_at, delivery_mode)
-                   VALUES (%s, %s, %s, %s, %s, %s, 'draft', %s, %s, %s, %s, %s, %s,
+                                       scheduled_at, delivery_mode)
+                   VALUES (%s, %s, %s, %s, %s, %s, 'draft', %s, %s, %s, %s, %s,
                            to_timestamp(%s), %s)
                    ON CONFLICT (invite_code) DO NOTHING RETURNING id""",
                 (g.household["id"], text.strip(), liters, parsed.get("zone"),
                  parsed.get("time_window"), max_budget, code, lat, lng, address, water,
-                 funding_hours, sched_ts, delivery_mode),
+                 sched_ts, delivery_mode),
             ).fetchone()
             if row:
                 order_id = row["id"]
@@ -257,13 +256,10 @@ def leave_order(order_id):
 @require_client
 def negotiate_order(order_id):
     body = _body()
-    funding_hours = funding_service.parse_hours(body.get("funding_hours"))
     with get_conn() as conn:
         order = lock_order(conn, order_id)
         _require_organizer(order)
         _require_editable(order)
-        if funding_hours is not None:
-            conn.execute("UPDATE orders SET funding_hours = %s WHERE id = %s", (funding_hours, order_id))
         missing = []
         if not order["liters_total"] or order["liters_total"] <= 0:
             missing.append("liters")
@@ -446,21 +442,8 @@ def get_contract(order_id):
 @bp.post("/api/orders/<int:order_id>/funding/extend")
 @require_client
 def extend_funding(order_id):
-    """Suma 24 h al plazo para juntar el pago; solo el organizador y solo una vez."""
-    expired = False
-    with get_conn() as conn:
-        order = lock_order(conn, order_id)
-        _require_organizer(order)
-        if funding_service.expire_if_due(conn, order_id):
-            expired = True
-        elif not funding_service.is_pending(order):
-            raise ApiError(409, "order_not_pending_funding",
-                           "Este pedido no está esperando el pago completo")
-        else:
-            funding_service.extend(conn, order)
-            return jsonify(serialize_order(conn, order_id, g.household["id"]))
-    if expired:    # la cancelación ya se guardó; ahora sí se responde el error
-        raise ApiError(409, "order_not_pending_funding", funding_service.EXPIRED_MESSAGE)
+    """Ya no hay prórroga: el plazo es automático y corto. Se conserva la ruta para clientes viejos."""
+    raise ApiError(409, "extension_disabled", "El plazo para pagar ya no se puede extender.")
 
 
 @bp.put("/api/orders/<int:order_id>/schedule")

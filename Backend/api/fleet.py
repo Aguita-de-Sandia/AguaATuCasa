@@ -16,7 +16,7 @@ from core.errors import ApiError
 from core.utils import money, new_invite_code, num
 from repositories.orders_repo import lock_order, touch
 from services import fleet_logic as fleet
-from services import contract_service, funding_service, reputation_service, settlement_service, weather_service
+from services import contract_service, reputation_service, settlement_service, weather_service
 from services.fleet_service import (SIM_EVIDENCE, busy_now, load_bookings, check_schedule, parse_scheduled, quote_slots, require_free, active_trips, auto_accept, build_quotes,
                                     build_too_small, capacity_error, parse_water_filter,
                                     require_water_match,
@@ -164,7 +164,6 @@ def create_direct():
     lng = _coord(body.get("lng"), "lng", -180, 180)
     address = body.get("address")
     address = address.strip()[:200] if isinstance(address, str) and address.strip() else None
-    funding_hours = funding_service.parse_hours(body.get("funding_hours"))
     t = fleet.now()
     sched_ts = parse_scheduled(body.get("scheduled_at"), t)   # None = lo antes posible
     budget = body.get("max_budget")
@@ -217,14 +216,14 @@ def create_direct():
                 f"""INSERT INTO orders (organizer_id, raw_text, liters_total, zone, time_window,
                                        max_budget, status, provider_id, version, total_price,
                                        invite_code, lat, lng, address, scheduled_at, mode, water_type,
-                                       funding_hours, delivery_mode, created_at)
+                                       delivery_mode, created_at)
                    VALUES (%s, %s, %s, %s, %s, %s, 'offered', %s, 1, %s, %s, %s, %s, %s,
-                           {sched_sql}, 'direct', %s, %s, %s, to_timestamp(%s))
+                           {sched_sql}, 'direct', %s, %s, to_timestamp(%s))
                    ON CONFLICT (invite_code) DO NOTHING RETURNING id""",
                 (g.household["id"], f"Pedido directo a {prov['name']}", liters, prov["zone"],
                  _window_text(sched_ts), budget if budget is not None else total, provider_id,
                  total, new_invite_code(), lat, lng, address, sched_ts, water,
-                 funding_hours, "scheduled" if sched_ts is not None else "asap", t),
+                 "scheduled" if sched_ts is not None else "asap", t),
             ).fetchone()
             if row:
                 order_id = row["id"]

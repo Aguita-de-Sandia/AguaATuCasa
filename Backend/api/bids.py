@@ -10,7 +10,7 @@ from core.db import get_conn
 from core.errors import ApiError
 from core.utils import money
 from repositories.orders_repo import get_my_member, get_order, lock_order
-from services import bid_service, contract_service, funding_service, retry_service
+from services import bid_service, contract_service, retry_service
 from services.fleet_service import parse_scheduled, parse_water_filter
 from services import fleet_logic as fleet
 from services.order_view import serialize_order
@@ -41,7 +41,6 @@ def create_bid():
     water = parse_water_filter(body.get("water_type"))
     address = body.get("address")
     address = address.strip()[:200] if isinstance(address, str) and address.strip() else None
-    funding_hours = funding_service.parse_hours(body.get("funding_hours"))
     provider_id = body.get("provider_id")
     if provider_id in ("", None):
         provider_id = None
@@ -52,8 +51,7 @@ def create_bid():
     with get_conn() as conn:
         contract_service.require_not_blocked(conn, g.household["id"])
         order_id = bid_service.create_bid_order(conn, g.household["id"], liters, lat, lng, address,
-                                                offer, sched_ts, t, water, funding_hours,
-                                                provider_id)
+                                                offer, sched_ts, t, water, provider_id)
         out = serialize_order(conn, order_id, g.household["id"])
     return jsonify(out), 201
 

@@ -31,6 +31,15 @@ export function formatRemaining(seconds: number): string {
   return `${h} h ${String(m).padStart(2, '0')} min`
 }
 
+/** Frase del plazo para pagar, ya automático: 30 min si es lo antes posible; la mitad del tiempo que falta si es con cita. */
+export function fundingWindowText(scheduledAtIso: string | null, nowMs: number): string {
+  if (!scheduledAtIso) return 'tienes 30 min para pagar'
+  const leftS = (new Date(scheduledAtIso).getTime() - nowMs) / 1000
+  if (!Number.isFinite(leftS)) return 'tienes la mitad del tiempo que falta para la entrega para pagar'
+  const secs = Math.min(Math.max(leftS, 0), Math.max(30 * 60, leftS / 2))
+  return `tienes la mitad del tiempo que falta para la entrega para pagar (hoy serían unas ${formatRemaining(secs)})`
+}
+
 /** ¿El pedido sigue esperando que se junte el pago? */
 export function isPendingFunding(order: Order): boolean {
   return (

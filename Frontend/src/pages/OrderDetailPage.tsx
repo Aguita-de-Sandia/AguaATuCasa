@@ -20,7 +20,7 @@ import {
 } from 'lucide-react'
 import { useEffect, useState, type ReactNode } from 'react'
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom'
-import { ApiError, extendFunding, fundingErrorMessage, searchAnotherPipa, useApi } from '../api'
+import { ApiError, fundingErrorMessage, searchAnotherPipa, useApi } from '../api'
 import { OfertaCard } from '../components/OfertaCard'
 import { RatingCard } from '../components/RatingCard'
 import { TrackingCard } from '../components/TrackingCard'
@@ -143,7 +143,6 @@ function OrderDetailInner() {
   const [contractDialog, setContractDialog] = useState<'accept' | 'view' | null>(null)
   const [cancelOpen, setCancelOpen] = useState(false)
   const [tab, setTab] = useState<string | null>(null)
-  const [extending, setExtending] = useState(false)
   const [searchingAnother, setSearchingAnother] = useState(false)
   const isDesktop = useMediaQuery('(min-width: 1024px)')
 
@@ -320,19 +319,6 @@ function OrderDetailInner() {
       showToast('warn', fundingErrorMessage(err, 'No se pudo buscar otra pipa.'))
     } finally {
       setSearchingAnother(false)
-    }
-  }
-
-  async function handleExtend() {
-    if (!order) return
-    setExtending(true)
-    try {
-      setOrder(await extendFunding(request, order.id))
-      showToast('ok', 'Listo: tienen 24 h más para juntar el pago.')
-    } catch (err) {
-      showToast('warn', fundingErrorMessage(err, 'No se pudo extender el plazo.'))
-    } finally {
-      setExtending(false)
     }
   }
 
@@ -979,16 +965,6 @@ function OrderDetailInner() {
           }`}
         >
           <FundingCountdown order={order} />
-          {isOrganizer && !order.funding_extended && (
-            <button
-              type="button"
-              disabled={extending}
-              onClick={() => void handleExtend()}
-              className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-turquesa-600 px-3 py-1.5 font-bold text-turquesa-700 hover:bg-turquesa-100 disabled:opacity-50"
-            >
-              {extending ? 'Extendiendo...' : 'Extender 24 h'}
-            </button>
-          )}
         </div>
       )}
     </section>

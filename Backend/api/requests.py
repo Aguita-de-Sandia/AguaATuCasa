@@ -63,7 +63,6 @@ def _item(conn, o, p, view):
         "water_type": o["water_type"],
         "delivery_mode": o["delivery_mode"] or "asap",
         "scheduled_at": o["scheduled_at"].isoformat() if o["scheduled_at"] else None,
-        "funding_hours": o["funding_hours"] or funding_service.default_hours(conn, o["id"]),
         "funding_deadline": o["funding_deadline"].isoformat() if o["funding_deadline"] else None,
         "targeted": o.get("target_provider_id") is not None,
         "client_offer": budget if o["mode"] == "bid" else None,

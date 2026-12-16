@@ -80,7 +80,7 @@ def test_new_order_waits_for_sim_pipa_then_client_signs_and_pays(client, clock, 
     j = j.get_json()
     assert j["status"] == "accepted" and j["contract_signed"] is True
     # el plazo para juntar el pago arranca con la aceptación, no con la creación del pedido
-    assert j["funding_deadline"] is not None and j["seconds_to_deadline"] == 2 * H
+    assert j["funding_deadline"] is not None and j["seconds_to_deadline"] == 30 * 60
     assert _pay(client, oid).get_json()["status"] == "funded"
 
 

@@ -60,7 +60,7 @@ Consultamos a legal@pey.mx y respondieron el 15-dic-2026 (detalle en [CONSULTA_L
 1. Pide una pipa **solo o en grupo** (tipo de agua, litros por hogar, ubicación) y deja que el agente negocie.
 2. Invita a vecinos con un enlace `#/unirse/<código>`.
 3. **Firma y paga en un solo paso**, eligiendo QR o notificación CoDi. Cada hogar paga su parte.
-4. **Plazo para juntar el pago** (2, 6, 12, 24 o 48 h; 24 h en compra conjunta y 2 h si es solo). Si no se junta, el pedido se **cancela solo, sin sanción**, y la pipa reembolsa a quien ya pagó. El organizador puede ampliar el plazo una vez, 24 h.
+4. **Plazo para juntar el pago** (automático: 30 min si es lo antes posible; con cita, la mitad del tiempo que falta para la entrega). Si no se junta, el pedido se **cancela solo, sin sanción**, y la pipa reembolsa a quien ya pagó. No se puede extender.
 5. **Agenda la entrega** (lo antes posible o programada) al pagar.
 6. Seguimiento en el mapa, **confirmación de entrega**, calificación o reporte.
 

@@ -34,6 +34,7 @@ import { useFleet } from '../hooks/useFleet'
 import { useAddressSuggestion } from '../hooks/useAddressSuggestion'
 import { useLocate } from '../hooks/useLocate'
 import { mxn, scheduleLabel } from '../lib/format'
+import { fundingWindowText } from '../lib/funding'
 import {
   composeAddress,
   isAddressValid,
@@ -56,7 +57,6 @@ import type {
 
 const LITER_CHIPS = [1000, 2500, 5000, 10000]
 const GROUP_CHIPS = [5000, 10000, 15000, 20000]
-const FUNDING_HOURS = [6, 12, 24, 48]
 const STEPS = ['Ubicación', 'Litros', 'Horario', 'Pipa', 'Confirmar']
 
 function median(nums: number[]): number {
@@ -217,7 +217,6 @@ export function PedirPipaPage() {
   const [offerError, setOfferError] = useState<string | null>(null)
   const [minSuggested, setMinSuggested] = useState<number | null>(null)
   const [offering, setOffering] = useState(false)
-  const [fundingHours, setFundingHours] = useState<number>(24)
   // Cuándo la quiere (se elige en el paso 2, junto a los litros): null = lo antes posible (hoy), o la hora
   // programada (ISO). El paso de pipas solo lista las que pueden a ese momento.
   const [schedAt, setSchedAt] = useState<string | null>(null)
@@ -414,7 +413,6 @@ export function PedirPipaPage() {
     setOfferInput('')
     setOfferError(null)
     setMinSuggested(null)
-    setFundingHours(24)
     setSubmitError(null)
     setCollapsed(false)
     setStep(4)
@@ -426,7 +424,6 @@ export function PedirPipaPage() {
     setPayChoice('offer')
     setOfferError(null)
     setMinSuggested(null)
-    setFundingHours(24)
     setSubmitError(null)
     setStep(4)
   }
@@ -482,7 +479,6 @@ export function PedirPipaPage() {
         address: loc.address,
         offer_total: Math.round(amount * 100) / 100,
         water_type: waterType,
-        funding_hours: shared ? fundingHours : undefined,
         provider_id: liveChosen && offerTo === 'one' ? liveChosen.provider_id : undefined,
         scheduled_at: scheduledAt ?? undefined,
       })
@@ -528,8 +524,7 @@ export function PedirPipaPage() {
           lng: loc.lng,
           address: loc.address,
           water_type: waterType,
-          funding_hours: shared ? fundingHours : undefined,
-          scheduled_at: scheduledAt ?? undefined,
+            scheduled_at: scheduledAt ?? undefined,
         },
       })
       await finish(order)
@@ -1194,38 +1189,14 @@ export function PedirPipaPage() {
                   </span>
                 </p>
 
-                {shared ? (
-                  <fieldset>
-                    <legend className="etiqueta text-ink-muted">¿Cuánto tiempo tienen para juntar el pago?</legend>
-                    <div className="mt-1 grid grid-cols-4 gap-2" role="radiogroup" aria-label="Tiempo para juntar el pago">
-                      {FUNDING_HOURS.map((h) => (
-                        <button
-                          key={h}
-                          type="button"
-                          role="radio"
-                          aria-checked={fundingHours === h}
-                          onClick={() => setFundingHours(h)}
-                          className={`min-h-11 rounded-xl px-2 py-2.5 text-sm font-bold transition ${
-                            fundingHours === h
-                              ? 'bg-turquesa-600 text-white'
-                              : 'bg-surface-sunken text-ink-muted ring-1 ring-line hover:bg-azul-cielo-100'
-                          }`}
-                        >
-                          {h} h
-                        </button>
-                      ))}
-                    </div>
-                    <p className="mt-1.5 nota text-ink-subtle">
-                      Cuenta desde que la pipa acepte. Si no se junta el pago a tiempo, el pedido se cancela sin sanción y
-                      se devuelve lo pagado.
-                    </p>
-                  </fieldset>
-                ) : (
-                  <p className="flex items-start gap-2 rounded-xl bg-surface-sunken px-3 py-2 text-xs text-ink-muted">
-                    <Clock className="mt-0.5 h-4 w-4 shrink-0 text-turquesa-600" aria-hidden />
-                    Primero la pipa acepta tu pedido; luego firmas el contrato y tienes 2 horas para pagar.
-                  </p>
-                )}
+                <p className="flex items-start gap-2 rounded-xl bg-surface-sunken px-3 py-2 text-xs text-ink-muted">
+                  <Clock className="mt-0.5 h-4 w-4 shrink-0 text-turquesa-600" aria-hidden />
+                  <span>
+                    Primero la pipa acepta tu pedido; luego firmas el contrato y {fundingWindowText(scheduledAt, nowMs)}.
+                    {shared &&
+                      ' Si no se junta el pago a tiempo, el pedido se cancela sin sanción y se devuelve lo pagado.'}
+                  </span>
+                </p>
 
                 {/* ¿Cuánto quieres pagar? El precio de la pipa o el mío */}
                 <fieldset>

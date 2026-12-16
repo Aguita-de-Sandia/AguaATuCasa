@@ -255,8 +255,6 @@ export interface Order {
   water_type?: WaterType | null
   /** Plazo para juntar el pago (desde que la pipa acepta). */
   funding_deadline?: string | null
-  funding_hours?: number | null
-  funding_extended?: boolean
   /** Momento local (ms) en que vence el plazo: evita depender del reloj del servidor. */
   funding_deadline_ms?: number | null
   delivery_mode?: 'asap' | 'scheduled'

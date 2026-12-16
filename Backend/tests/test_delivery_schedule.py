@@ -67,6 +67,8 @@ def test_put_schedule_is_locked_after_acceptance(client, clock):
 def test_scheduled_switches_to_asap_when_funded_late(client, clock):
     j = _signed(client, clock, hours=1)
     clock.t += 45 * 60                 # faltan 15 min (< 30) cuando termina de pagarse
+    # con el plazo automático esto ya no es alcanzable pagando a tiempo; se alarga el plazo a mano
+    _sql("UPDATE orders SET funding_deadline = funding_deadline + interval '1 hour' WHERE id = %s", (j["id"],))
     f = _pay(client, j["id"])
     assert f["status"] == "funded" and f["delivery_mode"] == "asap" and f["scheduled_at"] is None
     assert _sql("SELECT dispatched_at IS NOT NULL FROM orders WHERE id = %s", (j["id"],))[0][0] is True
@@ -97,7 +99,7 @@ def test_lateness_reference_is_schedule_when_scheduled(client, clock):
 
 def test_lateness_reference_is_funded_at_when_asap(client, clock):
     j = _signed(client, clock)
-    clock.t += 30 * 60
+    clock.t += 20 * 60
     _pay(client, j["id"])
     # pagado sin que la pipa haya salido (caso excepcional): cuenta 60 min desde funded_at
     _sql("UPDATE orders SET dispatched_at = NULL, dispatched_from = NULL WHERE id = %s", (j["id"],))
@@ -126,11 +128,10 @@ def test_provider_views_show_schedule_and_deadline(client, clock):
     assert o["delivery_mode"] == "scheduled" and o["scheduled_at"] and o["funding_deadline"]
     assert o["seconds_to_deadline"] == 2 * H and o["contract_status"] == "firmado_pendiente_pago"
     d = client.get(f"/api/provider/orders/{j['id']}", headers=BETO).get_json()
-    assert d["delivery_mode"] == "scheduled" and d["funding_hours"] == 2
+    assert d["delivery_mode"] == "scheduled"
     # solicitudes abiertas
-    b = client.post("/api/orders/bid", json={"liters": 1000, "lat": 19.35, "lng": -99.08, "offer_total": 1500,
-                                             "funding_hours": 6}, headers=ARIANA).get_json()
+    b = client.post("/api/orders/bid", json={"liters": 1000, "lat": 19.35, "lng": -99.08, "offer_total": 1500}, headers=ARIANA).get_json()
     reqs = client.get("/api/provider/requests", headers=BETO).get_json()["requests"]
     item = next(i for i in reqs if i["id"] == b["id"])
     assert item["delivery_mode"] == "asap" and item["scheduled_at"] is None
-    assert item["funding_hours"] == 6 and item["funding_deadline"] is None
+    assert item["funding_deadline"] is None
