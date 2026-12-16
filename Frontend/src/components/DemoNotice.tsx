@@ -128,7 +128,7 @@ export function DemoNoticeChip({ className = '' }: { className?: string }) {
       type="button"
       onClick={openDemoNotice}
       aria-label="Aviso de demostración"
-      className={`inline-flex min-h-11 items-center gap-1 rounded-full bg-ambar-50 px-2.5 text-[11px] font-bold text-ink ring-1 ring-ambar-500/50 hover:bg-ambar-50/70 ${className}`}
+      className={`inline-flex min-h-11 items-center gap-1 rounded-full bg-ambar-50 px-2 text-[11px] font-bold text-ink ring-1 ring-ambar-500/50 hover:bg-ambar-50/70 ${className}`}
     >
       <Info className="h-3.5 w-3.5" aria-hidden />
       Demo

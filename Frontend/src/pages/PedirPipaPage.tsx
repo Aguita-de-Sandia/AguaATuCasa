@@ -566,7 +566,7 @@ export function PedirPipaPage() {
             acepte.
           </p>
         )}
-        <div className={`grid gap-2 ${sel && !sel.next_open_at ? 'grid-cols-2' : 'grid-cols-1'}`}>
+        <div className={`grid grid-cols-1 gap-2 ${sel && !sel.next_open_at ? 'min-[480px]:grid-cols-2 lg:grid-cols-2' : ''}`}>
           {sel && (
             <button
               type="button"
@@ -574,7 +574,7 @@ export function PedirPipaPage() {
               className="inline-flex min-h-11 items-center justify-center gap-1.5 rounded-xl border border-turquesa-600 bg-surface-raised px-2 py-2 text-center text-xs font-bold leading-tight text-turquesa-700 hover:bg-turquesa-100"
             >
               <HandCoins className="h-4 w-4 shrink-0" aria-hidden />
-              <span className="min-w-0 truncate">Ofrecer mi precio a {sel.name}</span>
+              <span className="min-w-0 break-words">Ofrecer mi precio a {sel.name}</span>
             </button>
           )}
           {!sel?.next_open_at && (
@@ -712,7 +712,7 @@ export function PedirPipaPage() {
     <div className="flex h-full min-h-0 w-full flex-col overflow-hidden lg:flex-row">
       {/* Mapa: arriba (~40 % de la altura) en móvil y tableta; a la derecha, a toda la altura, en escritorio */}
       <div
-        className={`isolate min-h-32 lg:h-auto lg:flex-1 ${collapsed ? 'flex-1' : 'h-[40dvh] shrink-0'}`}
+        className={`isolate min-h-28 lg:h-auto lg:flex-1 ${collapsed ? 'flex-1' : step === 0 ? 'basis-[38%] shrink-0 grow-0' : 'basis-[26%] shrink-0 grow-0'}`}
       >
         <MapBase center={pos} zoom={14} label="Mapa de pipas disponibles">
           <PinLayer
@@ -729,12 +729,12 @@ export function PedirPipaPage() {
       {/* Panel de pasos: debajo del mapa (móvil/tableta) o columna izquierda con scroll propio (escritorio) */}
       <aside
         aria-label="Pedir pipa"
-        className={`relative z-10 flex min-h-0 flex-col border-t border-line bg-surface-raised shadow-[0_-6px_20px_rgba(11,37,69,0.12)] lg:order-first lg:w-[26rem] lg:flex-none lg:border-r lg:border-t-0 lg:shadow-none xl:w-[30rem] ${
+        className={`relative z-10 flex min-h-0 flex-col overflow-hidden border-t border-line bg-surface-raised shadow-[0_-6px_20px_rgba(11,37,69,0.12)] lg:order-first lg:w-[26rem] lg:flex-none lg:border-r lg:border-t-0 lg:shadow-none xl:w-[30rem] ${
           collapsed ? 'shrink-0' : 'flex-1'
         }`}
       >
-        <div className="px-4 pt-2 pb-2">
-          <div className="mb-1 flex items-center justify-between gap-2">
+        <div className="shrink-0 px-4 pt-1.5 pb-2">
+          <div className="mb-0.5 flex items-center justify-between gap-2">
             <div className="flex min-w-0 items-center gap-1">
               {step > 0 && (
                 <button
@@ -762,7 +762,7 @@ export function PedirPipaPage() {
         </div>
 
         <div className={`min-h-0 flex-1 flex-col lg:flex ${collapsed ? 'hidden' : 'flex'}`}>
-          <div className="min-h-0 flex-1 space-y-3 overflow-y-auto overscroll-contain px-4 pb-3 pt-1">
+          <div className="min-h-0 flex-1 space-y-3 overflow-y-auto overscroll-contain px-4 pb-4 pt-2">
             <PenaltyBanner />
 
             {step > 0 && loc && <ConfirmedLocationCard address={loc.address} onChange={changeLocation} compact />}
@@ -1272,7 +1272,11 @@ export function PedirPipaPage() {
             )}
           </div>
 
-          {footer && <div className="border-t border-line bg-surface-raised px-4 py-3 lg:pb-4">{footer}</div>}
+          {footer && (
+            <div className="shrink-0 border-t border-line bg-surface-raised px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] lg:pb-4">
+              {footer}
+            </div>
+          )}
         </div>
       </aside>
     </div>

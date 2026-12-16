@@ -14,7 +14,22 @@ export function StepIndicator({
   label?: string
 }) {
   return (
-    <ol aria-label={label} className="flex items-center gap-1">
+    <>
+    {/* Móvil: texto corto + puntos (la lista completa queda solo para lectores de pantalla) */}
+    <div aria-hidden className="flex items-center justify-between gap-3 sm:hidden">
+      <p className="etiqueta min-w-0 truncate text-ink-muted">
+        Paso {current + 1} de {steps.length} · <span className="text-ink">{steps[current]}</span>
+      </p>
+      <div className="flex shrink-0 items-center gap-1.5">
+        {steps.map((name, i) => (
+          <span
+            key={name}
+            className={`h-2 rounded-full ${i === current ? 'w-5 bg-ink' : i < current ? 'w-2 bg-turquesa-600' : 'w-2 bg-line-strong'}`}
+          />
+        ))}
+      </div>
+    </div>
+    <ol aria-label={label} className="flex items-center gap-1 max-sm:sr-only">
       {steps.map((name, i) => {
         const done = i < current
         const active = i === current
@@ -48,5 +63,6 @@ export function StepIndicator({
         )
       })}
     </ol>
+    </>
   )
 }

@@ -40,10 +40,16 @@ export function SideSwitcher({ compact = false }: { compact?: boolean }) {
       <button
         type="button"
         onClick={() => setOpen(true)}
-        className="inline-flex min-h-11 items-center gap-1 rounded-full border border-line px-3 py-1 text-xs md:min-h-9 font-bold text-ink-muted hover:border-turquesa-600 hover:text-turquesa-700"
+        aria-label={compact ? `Cambiar a modo ${LABEL[other]}` : undefined}
+        className="inline-flex min-h-11 items-center gap-1 rounded-full border border-line px-2.5 py-1 text-xs md:min-h-9 md:px-3 font-bold text-ink-muted hover:border-turquesa-600 hover:text-turquesa-700"
       >
         <ArrowLeftRight className="h-3.5 w-3.5" aria-hidden />
-        {compact ? `Modo ${LABEL[other]}` : hasOther ? `Cambiar a modo ${LABEL[other]}` : `¿También eres ${LABEL[other]}?`}
+        {compact ? (
+          <>
+            <span className="max-[480px]:hidden">Modo {LABEL[other]}</span>
+            <span className="capitalize min-[481px]:hidden">{LABEL[other]}</span>
+          </>
+        ) : hasOther ? `Cambiar a modo ${LABEL[other]}` : `¿También eres ${LABEL[other]}?`}
       </button>
 
       <Dialog

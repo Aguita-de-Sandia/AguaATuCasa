@@ -45,9 +45,9 @@ export function Layout() {
       <header className="col-span-full flex items-center justify-between gap-2 border-b border-line bg-surface-raised px-4 py-1.5 md:py-2">
         <Link to="/mis-pedidos" className="flex min-h-11 min-w-0 items-center gap-2" aria-label="Agua en tu Casa, ir a mis pedidos">
           <Logo size={30} decorative />
-          <span className="titulo-md truncate text-ink max-[420px]:sr-only">Agua en tu Casa</span>
+          <span className="titulo-md truncate text-ink max-[480px]:sr-only">Agua en tu Casa</span>
         </Link>
-        <div className="flex shrink-0 items-center gap-2">
+        <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
           <DemoNoticeChip />
           <Show when="signed-in">
             <SideSwitcher compact />
@@ -83,7 +83,7 @@ export function Layout() {
         aria-label="Secciones"
         className="row-start-3 border-t border-line bg-surface-raised pb-[env(safe-area-inset-bottom)] md:row-start-2 md:border-r md:border-t-0 md:pb-0"
       >
-        <ul className="grid grid-cols-3 md:grid-cols-1 md:gap-1 md:p-2">
+        <ul className="grid grid-cols-2 md:grid-cols-1 md:gap-1 md:p-2">
           {NAV_ITEMS.map(({ to, label, short, icon: Icon }) => (
             <li key={to}>
               <NavLink
@@ -128,8 +128,18 @@ export function Layout() {
             }`}
           >
             <Suspense fallback={<RouteFallback />}>
-            <Outlet />
-          </Suspense>
+              <Outlet />
+            </Suspense>
+            {/* Móvil: lo que en escritorio vive en la barra lateral */}
+            <footer className="mt-6 flex flex-wrap items-center justify-center gap-x-4 gap-y-1 border-t border-line pt-3 text-[11px] text-ink-subtle md:hidden">
+              <Link to="/privacidad" className="inline-flex min-h-11 items-center gap-1.5 font-bold hover:text-ink">
+                <ShieldCheck className="h-3.5 w-3.5" aria-hidden />
+                Aviso de privacidad
+              </Link>
+              <span className="inline-flex items-center gap-2">
+                Pagos con <img src={peyCodiLogo} alt="pey | CoDi" className="h-5 w-auto" />
+              </span>
+            </footer>
           </div>
         )}
       </main>
