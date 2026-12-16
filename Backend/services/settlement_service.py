@@ -207,7 +207,7 @@ def _json(row, penalties=None, now_ts=None) -> dict:
         "period_end": row["period_end"].isoformat(),
         "commission": num(row["commission"]), "commission_iva": num(row["commission_iva"]),
         "penalties": num(row["penalties"]), "total": num(row["total"]), "status": row["status"],
-        "due_at": due.isoformat(), "overdue": row["status"] == "pendiente" and due.timestamp() < now_ts,
+        "due_at": due.astimezone(fleet.MX_TZ).isoformat(), "overdue": row["status"] == "pendiente" and due.timestamp() < now_ts,
         "days_left": int((due.timestamp() - now_ts) // 86400) if open_ else None,
         "reported_at": row["reported_at"].isoformat() if row["reported_at"] else None,
         "reference": row["reference"],
@@ -247,7 +247,7 @@ def summary(conn, provider_id: int, now_ts: float) -> dict:
         "overdue_count": len(overdue),
         "overdue_total": num(sum((money(r["total"]) for r in overdue), Decimal("0"))),
         "suspended": bool(overdue),
-        "next_due_at": pending[0]["due_at"].isoformat() if pending else None,
+        "next_due_at": pending[0]["due_at"].astimezone(fleet.MX_TZ).isoformat() if pending else None,
     }
 
 
