@@ -14,7 +14,8 @@ from repositories.orders_repo import get_my_member, lock_order, touch
 from services import agent_service as agent
 from services import contract_service, funding_service
 from services import fleet_logic as fleet
-from services.fleet_service import capacity_error, check_schedule, parse_water_filter
+from services.fleet_service import capacity_error, parse_water_filter
+from services import order_service
 from services.order_service import recalc_liters, reset_to_draft, upsert_member
 from services.order_view import public_name, serialize_order
 
@@ -76,8 +77,8 @@ def _require_organizer(order: dict):
 
 
 def _legacy_schedule(body: dict):
-    """`scheduled_at` en la creación sigue aceptándose (compatibilidad); la entrega ahora se elige al
-    pagar con PUT /api/orders/<id>/schedule. -> (timestamp | None, delivery_mode)."""
+    """`scheduled_at` en la creación sigue aceptándose (compatibilidad); la entrega se decide al pedir
+    y la pipa la acepta junto con el pedido (ya no se cambia al pagar). -> (timestamp | None, delivery_mode)."""
     raw = body.get("scheduled_at")
     if raw in (None, ""):
         return None, "asap"
@@ -338,8 +339,10 @@ def my_orders():
                 ORDER BY o.created_at DESC, o.id DESC""",
             (g.household["id"],),
         ).fetchall()
+        responses = {r["id"]: order_service.provider_response(conn, r) for r in rows}
     return jsonify([
         {
+            "provider_response": responses[r["id"]],
             "id": r["id"],
             "status": r["status"],
             "liters_total": r["liters_total"],
@@ -463,31 +466,11 @@ def extend_funding(order_id):
 @bp.put("/api/orders/<int:order_id>/schedule")
 @require_client
 def set_schedule(order_id):
-    """Elige cuándo se entrega: lo antes posible o a una hora (1 h a 7 días). Antes de que salga la pipa."""
-    body = _body()
-    now = fleet.now()
-    mode, ts = funding_service.validate_schedule(body, now)
-    expired = False
+    """Ya no se elige al pagar: la entrega se decide al pedir y la pipa la acepta junto con el pedido.
+    Se conserva la ruta para responder claro (409) a clientes viejos."""
     with get_conn() as conn:
         order = lock_order(conn, order_id)
         _require_organizer(order)
-        if funding_service.expire_if_due(conn, order_id, now):
-            expired = True
-        elif order["status"] not in ("accepted", "funded"):
-            raise ApiError(409, "order_not_schedulable",
-                           "Solo se puede elegir la entrega cuando el pedido está aceptado o pagado")
-        elif order["dispatched_at"] is not None:
-            raise ApiError(409, "already_dispatched", "La pipa ya salió: la entrega ya no se puede cambiar")
-        else:
-            if mode == "scheduled" and order["provider_id"] is not None:
-                prov = conn.execute("SELECT name, work_days, work_hours FROM providers WHERE id = %s",
-                                    (order["provider_id"],)).fetchone()
-                if prov:
-                    check_schedule(prov, ts, now)      # dentro del horario de la pipa elegida
-            funding_service.set_schedule(conn, order, mode, ts, now)
-            if order["status"] == "funded":
-                from services.fleet_service import maybe_dispatch
-                maybe_dispatch(conn, order_id, now)
-            return jsonify(serialize_order(conn, order_id, g.household["id"]))
-    if expired:
-        raise ApiError(409, "order_not_schedulable", funding_service.EXPIRED_MESSAGE)
+    raise ApiError(409, "schedule_locked",
+                   "La entrega se elige al pedir la pipa y ya no se puede cambiar. "
+                   "Si necesitas otra hora, cancela la solicitud y pide de nuevo.")

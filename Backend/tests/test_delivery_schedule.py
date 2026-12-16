@@ -1,4 +1,4 @@
-"""API v8: cuándo se entrega (se elige al pagar), cambio a asap y referencia de retraso."""
+"""API v8: cuándo se entrega (se elige al pedir; la pipa lo acepta), paso a asap y referencia de retraso."""
 
 from datetime import datetime, timedelta
 
@@ -36,55 +36,36 @@ def test_default_is_asap_and_funding_sets_funded_at(client, clock):
     assert _sql("SELECT dispatched_at IS NOT NULL FROM orders WHERE id = %s", (o["id"],))[0][0] is True
 
 
-def test_schedule_while_pending_funding_then_pay(client, clock):
-    j = _signed(client, clock)
-    r = _put(client, j["id"], {"mode": "scheduled", "scheduled_at": _iso(clock, 3 * H)})
-    assert r.status_code == 200, r.get_json()
-    o = r.get_json()
-    assert o["delivery_mode"] == "scheduled" and o["status"] == "accepted"
-    assert datetime.fromisoformat(o["scheduled_at"]).timestamp() == pytest.approx(clock.t + 3 * H)
+def test_schedule_chosen_at_order_time_is_kept_through_payment(client, clock):
+    j = _signed(client, clock, hours=3)
+    assert j["delivery_mode"] == "scheduled" and j["status"] == "accepted"
+    assert datetime.fromisoformat(j["scheduled_at"]).timestamp() == pytest.approx(clock.t + 3 * H)
     f = _pay(client, j["id"])
     assert f["status"] == "funded" and f["delivery_mode"] == "scheduled" and f["scheduled_at"]
     # cita lejana: la pipa no sale todavía
     assert _sql("SELECT dispatched_at FROM orders WHERE id = %s", (j["id"],))[0][0] is None
-    # volver a lo antes posible estando pagado y sin salir: despacha ya
-    o = _put(client, j["id"], {"mode": "asap"}).get_json()
-    assert o["delivery_mode"] == "asap" and o["scheduled_at"] is None
-    assert _sql("SELECT dispatched_at IS NOT NULL FROM orders WHERE id = %s", (j["id"],))[0][0] is True
-    # ya salió: no se puede cambiar
-    r = _put(client, j["id"], {"mode": "scheduled", "scheduled_at": _iso(clock, 3 * H)})
-    assert r.status_code == 409 and r.get_json()["error"] == "already_dispatched"
 
 
-def test_schedule_validation_and_permissions(client, clock):
+def test_put_schedule_is_locked_after_acceptance(client, clock):
+    """El cliente ya no cambia la hora al pagar: PUT /schedule responde 409 en cualquier estado."""
     d = _direct(client, clock)
     ok = {"mode": "scheduled", "scheduled_at": _iso(clock, 2 * H)}
-    # aún ofrecido: no se puede
-    r = _put(client, d["id"], ok)
-    assert r.status_code == 409 and r.get_json()["error"] == "order_not_schedulable"
+    for _ in range(2):
+        r = _put(client, d["id"], ok)                    # ofrecido (esperando o ya aceptado por la pipa)
+        assert r.status_code == 409 and r.get_json()["error"] == "schedule_locked"
     _accept(client, d["id"])
-    assert _put(client, d["id"], ok).status_code == 200
-    assert _put(client, d["id"], ok, ARIANA).status_code == 403
-    assert _put(client, d["id"], ok, ARIANA).get_json()["error"] == "not_organizer"
-    for body in ({"mode": "scheduled", "scheduled_at": _iso(clock, 59 * 60)},       # < 1 h
-                 {"mode": "scheduled", "scheduled_at": _iso(clock, 7 * 24 * H + 60)},  # > 7 días
-                 {"mode": "scheduled", "scheduled_at": _iso(clock, -H)},
-                 {"mode": "scheduled"}, {"mode": "scheduled", "scheduled_at": "mañana"}):
-        r = _put(client, d["id"], body)
-        assert r.status_code == 400 and r.get_json()["error"] == "invalid_scheduled_at", body
-    assert _put(client, d["id"], {"mode": "luego"}).get_json()["error"] == "invalid_mode"
-    assert _put(client, d["id"], {}).status_code == 400
-    # límites incluidos
-    assert _put(client, d["id"], {"mode": "scheduled", "scheduled_at": _iso(clock, H)}).status_code == 200
-    assert _put(client, d["id"], {"mode": "scheduled", "scheduled_at": _iso(clock, 7 * 24 * H)}).status_code == 200
-    # cancelada: no
-    client.post(f"/api/orders/{d['id']}/cancel", json={}, headers=LUPITA)
+    r = _put(client, d["id"], ok)                         # firmado, por pagar
+    assert r.status_code == 409 and r.get_json()["error"] == "schedule_locked"
     assert _put(client, d["id"], {"mode": "asap"}).status_code == 409
+    assert _put(client, d["id"], ok, ARIANA).status_code == 403   # solo el organizador (y aun así 409)
+    _pay(client, d["id"])
+    assert _put(client, d["id"], {"mode": "asap"}).get_json()["error"] == "schedule_locked"   # pagado
+    got = client.get(f"/api/orders/{d['id']}", headers=LUPITA).get_json()
+    assert got["delivery_mode"] == "asap" and got["scheduled_at"] is None   # nada cambió
 
 
 def test_scheduled_switches_to_asap_when_funded_late(client, clock):
-    j = _signed(client, clock)
-    _put(client, j["id"], {"mode": "scheduled", "scheduled_at": _iso(clock, H)})
+    j = _signed(client, clock, hours=1)
     clock.t += 45 * 60                 # faltan 15 min (< 30) cuando termina de pagarse
     f = _pay(client, j["id"])
     assert f["status"] == "funded" and f["delivery_mode"] == "asap" and f["scheduled_at"] is None
@@ -92,17 +73,15 @@ def test_scheduled_switches_to_asap_when_funded_late(client, clock):
 
 
 def test_scheduled_kept_when_funded_with_margin(client, clock):
-    j = _signed(client, clock)
-    _put(client, j["id"], {"mode": "scheduled", "scheduled_at": _iso(clock, 2 * H)})
+    j = _signed(client, clock, hours=2)
     clock.t += 60 * 60                 # faltan 60 min (>= 30): se conserva
     f = _pay(client, j["id"])
     assert f["delivery_mode"] == "scheduled" and f["scheduled_at"]
 
 
 def test_lateness_reference_is_schedule_when_scheduled(client, clock):
-    j = _signed(client, clock)
+    j = _signed(client, clock, hours=3)
     total = j["offer"]["total"]
-    _put(client, j["id"], {"mode": "scheduled", "scheduled_at": _iso(clock, 3 * H)})
     t_sched = clock.t + 3 * H
     _pay(client, j["id"])
     # 61 min después de pagar NO es retraso (la referencia es la cita, no el pago)
@@ -141,8 +120,7 @@ def test_legacy_scheduled_at_on_creation_still_works(client, clock):
 
 
 def test_provider_views_show_schedule_and_deadline(client, clock):
-    j = _signed(client, clock)
-    _put(client, j["id"], {"mode": "scheduled", "scheduled_at": _iso(clock, 4 * H)})
+    j = _signed(client, clock, hours=4)
     lst = client.get("/api/provider/orders", headers=BETO).get_json()
     o = next(x for x in lst if x["id"] == j["id"])
     assert o["delivery_mode"] == "scheduled" and o["scheduled_at"] and o["funding_deadline"]

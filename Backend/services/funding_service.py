@@ -1,6 +1,7 @@
 """Plazo para juntar el pago, entrega "cuándo" y expiración (API_V8.md).
 
-- El plazo (`funding_deadline`) corre desde que el pedido pasa a 'accepted' (ya se puede pagar).
+- El plazo (`funding_deadline`) corre desde que el pedido pasa a 'accepted': la pipa ya aceptó el pedido,
+  el cliente firmó y ya se puede pagar. Mientras la pipa no responde ('offered') no corre ningún plazo.
 - Si vence sin estar pagado completo, el pedido se cancela solo (`cancel_reason = 'funding_expired'`):
   sin sanción, sin strike, no cuenta para el bloqueo y con reembolso del 100 % a quien ya pagó
   (los reembolsos quedan 'pendiente' y los marca la pipa, igual que cualquier cancelación previa al pago).
@@ -24,8 +25,6 @@ EXTENSION_H = 24
 EXPIRED_REASON = "funding_expired"
 EXPIRED_MESSAGE = "No se juntó el pago a tiempo. Nadie fue sancionado y se devuelve lo pagado."
 
-SCHED_MIN_S = 3600                  # scheduled_at >= ahora + 1 h
-SCHED_MAX_S = 7 * 86400             # ... y <= ahora + 7 días
 ASAP_SWITCH_S = 30 * 60             # al pagar completo, una cita a menos de 30 min pasa a 'asap'
 
 SWEEP_EVERY_S = 300
@@ -183,34 +182,6 @@ def window_text(sched_ts) -> str:
     if sched_ts is None:
         return "lo antes posible"
     return datetime.fromtimestamp(sched_ts, fleet.MX_TZ).strftime("%d/%m %H:%M")
-
-
-def validate_schedule(body: dict, now: float):
-    """-> ('asap', None) | ('scheduled', ts). 400 invalid_mode / invalid_scheduled_at."""
-    mode = body.get("mode")
-    if mode == "asap":
-        return "asap", None
-    if mode != "scheduled":
-        raise ApiError(400, "invalid_mode", "mode debe ser 'asap' o 'scheduled'")
-    ts = fleet.parse_iso(body.get("scheduled_at"))
-    if ts is None or ts < now + SCHED_MIN_S or ts > now + SCHED_MAX_S:
-        raise ApiError(400, "invalid_scheduled_at",
-                       "scheduled_at debe ser una fecha ISO-8601 entre 1 hora y 7 días a partir de ahora")
-    return "scheduled", ts
-
-
-def set_schedule(conn, order, mode: str, ts, now: float) -> None:
-    """Guarda la entrega elegida. La orden ya está bloqueada y validada."""
-    if mode == "asap":
-        conn.execute(
-            """UPDATE orders SET delivery_mode = 'asap', scheduled_at = NULL,
-                                 time_window = %s, updated_at = now() WHERE id = %s""",
-            (window_text(None), order["id"]))
-    else:
-        conn.execute(
-            """UPDATE orders SET delivery_mode = 'scheduled', scheduled_at = to_timestamp(%s),
-                                 time_window = %s, updated_at = now() WHERE id = %s""",
-            (ts, window_text(ts), order["id"]))
 
 
 def mark_funded(conn, order_id: int, now: float | None = None) -> None:

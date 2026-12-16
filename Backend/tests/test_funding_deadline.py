@@ -177,9 +177,11 @@ def test_extend_requires_pending_funding(client, clock):
     o = _direct(client, clock)           # aún sin aceptar
     r = client.post(f"/api/orders/{o['id']}/funding/extend", headers=LUPITA)
     assert r.status_code == 409 and r.get_json()["error"] == "order_not_pending_funding"
+    clock.t += 3 * H                     # la pipa ya no está apartada por el pedido anterior
     f = _funded(client, clock)
     r = client.post(f"/api/orders/{f['id']}/funding/extend", headers=LUPITA)
     assert r.status_code == 409 and r.get_json()["error"] == "order_not_pending_funding"
+    clock.t += 3 * H
     s = _signed(client, clock)
     clock.t += 3 * H                      # vencida: no se puede extender y se cancela
     r = client.post(f"/api/orders/{s['id']}/funding/extend", headers=LUPITA)

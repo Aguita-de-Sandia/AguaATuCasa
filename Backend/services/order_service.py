@@ -1,7 +1,14 @@
 """Reglas de negocio de órdenes: recalcular litros, invalidar ofertas, miembros."""
 
+from core.errors import ApiError
 from services import contract_service, funding_service
-from services.fleet_service import maybe_dispatch, requote_direct
+from services.fleet_service import is_simulated, maybe_dispatch, requote_direct
+
+# Pipa de demo (sembrada): "contesta" el pedido unos segundos después de recibirlo, igual que las
+# pipas con cuenta real en demo (bid_service.DEMO_AUTO_ANSWER_S). Las pruebas lo ponen en 0.
+SIM_ANSWER_DELAY_S = 20
+REJECTED_REASON = "provider_rejected"
+REJECTED_RETRIED = "provider_rejected_retried"     # ya se usó "Buscar otra pipa" con este pedido
 
 
 def recalc_liters(conn, order_id: int) -> int:
@@ -62,9 +69,54 @@ def fund_if_complete(conn, order_id: int) -> bool:
     return True
 
 
+def is_rejected(order) -> bool:
+    return order["status"] == "cancelled" and str(order.get("cancel_reason") or "").startswith(REJECTED_REASON)
+
+
+def awaiting_provider(conn, order) -> bool:
+    """¿El pedido ya se envió pero la pipa todavía no lo acepta? Mientras sea True el cliente no puede
+    firmar ni pagar. Pipa real: espera su aceptación. Pipa de demo: contesta tras SIM_ANSWER_DELAY_S
+    (se cuenta desde la última ronda registrada del pedido: creación, recotización o elección)."""
+    if order["status"] != "offered" or order["provider_id"] is None:
+        return False
+    p = conn.execute("SELECT * FROM providers WHERE id = %s", (order["provider_id"],)).fetchone()
+    if p is None:
+        return False
+    if not is_simulated(p):
+        return order["provider_accepted_version"] != order["version"]
+    if SIM_ANSWER_DELAY_S <= 0:
+        return False
+    row = conn.execute(
+        """SELECT (now() - MAX(created_at)) < make_interval(secs => %s) AS waiting
+             FROM negotiation_log WHERE order_id = %s""",
+        (SIM_ANSWER_DELAY_S, order["id"]),
+    ).fetchone()
+    return bool(row and row["waiting"])
+
+
+def provider_response(conn, order) -> str | None:
+    """'pending' | 'accepted' | 'rejected' | None (todavía no hay pipa a quien preguntarle)."""
+    if is_rejected(order):
+        return "rejected"
+    if order["provider_id"] is None or order["status"] in ("draft", "no_offer"):
+        return None
+    if order["status"] == "cancelled":
+        return None
+    return "pending" if awaiting_provider(conn, order) else "accepted"
+
+
+def require_provider_accepted(conn, order) -> None:
+    """409 si la pipa aún no acepta: el cliente solo firma y paga cuando la pipa ya dijo que sí."""
+    if awaiting_provider(conn, order):
+        raise ApiError(409, "provider_not_accepted",
+                       "La pipa todavía no acepta tu pedido. Te avisamos en cuanto responda.")
+
+
 def maybe_mark_accepted(conn, order: dict) -> None:
     o = conn.execute("SELECT * FROM orders WHERE id = %s", (order["id"],)).fetchone()
     if o["status"] != "offered" or o["provider_accepted_version"] != o["version"]:
+        return
+    if awaiting_provider(conn, o):
         return
     members = conn.execute(
         "SELECT accepted_version FROM order_members WHERE order_id = %s", (o["id"],)

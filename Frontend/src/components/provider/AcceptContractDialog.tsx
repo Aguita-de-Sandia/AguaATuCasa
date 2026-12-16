@@ -132,7 +132,7 @@ function AcceptContractBody({
       {info?.policy && <CancelPolicyTable policy={info.policy} side="provider" headingAs="h2" />}
       {info && (
         <p className="rounded-xl bg-ambar-50 px-3 py-2 text-xs text-pendiente">
-          Al firmar, el precio y los litros quedan fijos. Si cancelas antes de que el pedido esté pagado completo,
+          Al aceptar, el cliente firma el contrato y paga; entonces el precio y los litros quedan fijos. Si cancelas antes de que el pedido esté pagado completo,
           es sin costo y sin sanción para nadie. Si cancelas con el pedido ya pagado, la amonestación se suma a tu
           liquidación semanal con la plataforma (línea &quot;Amonestaciones&quot;) y recibes un strike.
         </p>

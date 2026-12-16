@@ -58,10 +58,7 @@ function fmtWhen(iso: string | null | undefined): string {
   })
 }
 
-/** Texto del horario elegido ("En cuanto se complete el pago" o "Programada: lun 14 dic, 10:00"). */
+/** Cuándo se entrega, ya decidido al pedir ("lo antes posible" o "jue, 17 dic, 09:00"). */
 export function deliveryLabel(order: Order): string {
-  return order.delivery_mode === 'scheduled' && order.scheduled_at
-    ? `Programada: ${fmtWhen(order.scheduled_at)}`
-    : 'En cuanto se complete el pago'
+  return order.delivery_mode === 'scheduled' && order.scheduled_at ? fmtWhen(order.scheduled_at) : 'lo antes posible'
 }
-

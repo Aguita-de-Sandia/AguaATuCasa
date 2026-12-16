@@ -19,6 +19,7 @@ interface MyOrderItem {
   funding_deadline?: string | null
   seconds_to_deadline?: number | null
   cancel_reason?: string | null
+  provider_response?: 'pending' | 'accepted' | 'rejected' | null
 }
 
 type Tone = 'slate' | 'sky' | 'emerald' | 'amber' | 'rose' | 'indigo'
@@ -26,7 +27,7 @@ type Tone = 'slate' | 'sky' | 'emerald' | 'amber' | 'rose' | 'indigo'
 /** Estado + lo que le toca hacer a mi hogar en cada uno. */
 const LABEL: Record<string, { text: string; tone: Tone; next: string }> = {
   draft: { text: 'Esperando búsqueda', tone: 'slate', next: 'Falta encontrar pipa' },
-  offered: { text: 'Oferta lista', tone: 'amber', next: 'Firma el contrato y paga tu parte' },
+  offered: { text: 'Oferta lista', tone: 'amber', next: 'Revisa tu pedido' },
   no_offer: { text: 'Sin oferta válida', tone: 'rose', next: 'Sube tu máximo o busca otra pipa' },
   accepted: { text: 'Por pagar', tone: 'sky', next: 'Paga tu parte para que el contrato quede vigente' },
   funded: { text: 'Pagado', tone: 'emerald', next: 'Sigue la pipa y confirma al recibir' },
@@ -40,7 +41,18 @@ const CLOSED = ['delivered', 'settled', 'cancelled']
 function OrderRow({ o, nowMs, loadedAt }: { o: MyOrderItem; nowMs: number; loadedAt: number }) {
   const base = LABEL[o.status] ?? { text: o.status, tone: 'slate' as const, next: '' }
   const expired = o.status === 'cancelled' && o.cancel_reason === 'funding_expired'
-  const label = expired ? { ...base, text: 'No se juntó el pago', tone: 'amber' as const, next: '' } : base
+  const rejected = o.status === 'cancelled' && (o.cancel_reason ?? '').startsWith('provider_rejected')
+  const waitingPipa = o.status === 'offered' && o.provider_response === 'pending'
+  const acceptedPipa = o.status === 'offered' && o.provider_response === 'accepted'
+  const label = expired
+    ? { ...base, text: 'No se juntó el pago', tone: 'amber' as const, next: '' }
+    : rejected
+      ? { text: 'Rechazado', tone: 'rose' as const, next: 'La pipa rechazó el pedido: entra para buscar otra pipa' }
+      : waitingPipa
+        ? { text: 'Esperando respuesta', tone: 'amber' as const, next: 'Esperando a que la pipa acepte tu pedido' }
+        : acceptedPipa
+          ? { text: 'Aceptado', tone: 'emerald' as const, next: 'La pipa aceptó: firma el contrato y paga tu parte' }
+          : base
   // Plazo para juntar el pago (solo mientras el pedido espera pagos).
   const deadlineMs =
     typeof o.seconds_to_deadline === 'number'

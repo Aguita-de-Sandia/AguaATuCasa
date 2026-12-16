@@ -138,3 +138,12 @@ def _no_real_network(monkeypatch):
         raise AssertionError("Prueba intentó una llamada HTTP real (pey no tiene sandbox)")
 
     monkeypatch.setattr(requests.sessions.Session, "request", _blocked)
+
+
+@pytest.fixture(autouse=True)
+def _sim_answers_instantly(monkeypatch):
+    """Las pipas de demo contestan a los 20 s; en la mayoría de las pruebas contestan al instante para no
+    esperar. test_provider_acceptance.py pone el retraso real."""
+    from services import order_service
+
+    monkeypatch.setattr(order_service, "SIM_ANSWER_DELAY_S", 0)

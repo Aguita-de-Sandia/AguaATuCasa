@@ -260,6 +260,10 @@ export const acceptOrder = (request: Request, orderId: string, version: number) 
     body: { version, accept_contract: true },
   })
 
+/** Rechaza un pedido que aún no tiene contrato: queda cancelado por rechazo, sin costo para nadie. */
+export const rejectOrder = (request: Request, orderId: string, reason: string) =>
+  request<unknown>(`/api/provider/orders/${orderId}/reject`, { method: 'POST', body: { reason } })
+
 export const cancelProviderOrder = (request: Request, orderId: string, reason: string) =>
   request<{ order?: unknown; cancellation: Cancellation }>(`/api/provider/orders/${orderId}/cancel`, {
     method: 'POST',

@@ -49,9 +49,9 @@ def _paid_last_week(client, clock, total=None, old_provider=True, penalty=150):
 def _funded_real(client, clock, real):
     """Pedido firmado y pagado con una pipa real (firma explícita, no automática)."""
     o = _direct(client, clock, hours=3)
-    _accept(client, o["id"])
-    assert client.post(f"/api/provider/orders/{o['id']}/accept",
+    assert client.post(f"/api/provider/orders/{o['id']}/accept",      # primero acepta la pipa real
                        json={"version": 1, "accept_contract": True}, headers=real).status_code == 200
+    _accept(client, o["id"])
     r = client.post(f"/api/orders/{o['id']}/pay", json={"idempotency_key": f"k-{o['id']}"}, headers=LUPITA)
     assert r.get_json()["status"] == "funded", r.get_json()
     return r.get_json()

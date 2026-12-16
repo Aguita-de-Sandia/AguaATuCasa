@@ -8,7 +8,7 @@ from decimal import Decimal
 
 from core.errors import ApiError
 from core.utils import num
-from services import contract_service, funding_service
+from services import contract_service, funding_service, order_service
 from services import fleet_logic as fleet
 from services import tax_service, weather_service
 from services.fleet_service import provider_brief
@@ -31,6 +31,7 @@ def serialize_order(conn, order_id: int, household_id: int | None = None) -> dic
     if funding_service.expire_if_due(conn, order_id, now):   # plazo vencido: se cancela al mirarla
         o = conn.execute("SELECT * FROM orders WHERE id = %s", (order_id,)).fetchone()
 
+    response = order_service.provider_response(conn, o)
     offer = None
     if o["provider_id"] is not None:
         p = conn.execute("SELECT * FROM providers WHERE id = %s", (o["provider_id"],)).fetchone()
@@ -48,7 +49,8 @@ def serialize_order(conn, order_id: int, household_id: int | None = None) -> dic
             "total": num(o["total_price"]),
             # Cargo fijo de traslado de la pipa (incluido en total): no se oculta.
             "fixed_fee": num(p["fixed_fee"]),
-            "provider_accepted_version": o["provider_accepted_version"],
+            # Aceptación efectiva: mientras la pipa (o la pipa demo) no responde, va en null.
+            "provider_accepted_version": None if response == "pending" else o["provider_accepted_version"],
             "taxes": taxes,
             "weather_label": weather_label,
         }
@@ -163,6 +165,10 @@ def serialize_order(conn, order_id: int, household_id: int | None = None) -> dic
         "target_provider_id": o.get("target_provider_id"),
         "my_report": my_report,
         "can_report": can_report,
+        # 'pending' (esperando a la pipa) | 'accepted' | 'rejected' | None (aún sin pipa).
+        "provider_response": response,
+        "provider_name": offer["provider"]["name"] if offer else None,
+        "can_search_another": bool(response == "rejected" and o["cancel_reason"] == order_service.REJECTED_REASON),
         "contract_signed": o["contract_signed_at"] is not None,
         "contract_folio": (contract_service.json_value(o["contract"]) or {}).get("folio"),
         "cancellation": contract_service.order_cancellation(conn, order_id) if o["status"] == "cancelled" else None,

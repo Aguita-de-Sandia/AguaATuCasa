@@ -55,14 +55,18 @@ Suma 24 h al plazo, una sola vez. Devuelve la orden. `403 not_organizer`; `409 a
  "funding_deadline": "2026-12-13T18:00:00+00:00", "seconds_to_deadline": 172800, "...": "..."}
 ```
 
-## 2. Cuándo se entrega: se elige al pagar
+## 2. Cuándo se entrega: se elige al pedir
 
-### PUT /api/orders/<id>/schedule  (solo organizador)
-Body `{"mode": "asap"}` o `{"mode": "scheduled", "scheduled_at": "2026-12-12T10:00:00-06:00"}`. Devuelve la orden.
-- Estados permitidos: `accepted` (pendiente de pago) o `funded` con la pipa sin salir. Otros → `409 order_not_schedulable`;
-  con la pipa ya despachada → `409 already_dispatched`.
-- `scheduled_at` debe estar entre ahora + 1 h y ahora + 7 días → `400 invalid_scheduled_at`. `mode` inválido → `400 invalid_mode`. No organizador → `403 not_organizer`.
-- `asap` borra `scheduled_at` (queda `null`) y, si ya está pagada, despacha de inmediato. También actualiza `time_window` ("lo antes posible" o "dd/mm HH:MM").
+### PUT /api/orders/<id>/schedule  (obsoleto)
+Ya no se elige al pagar: la entrega (`scheduled_at` / `delivery_mode`) se decide al crear el pedido y la pipa la acepta con él.
+Siempre responde `409 schedule_locked` (no organizador → `403 not_organizer`).
+
+## Aceptación de la pipa antes de firmar y pagar
+- Pedido nuevo (`offered`) → `provider_response: "pending"`; `POST /accept`, `/pay` y `/codi/*` → `409` (`provider_not_accepted` al firmar).
+- La pipa real acepta con `POST /api/provider/orders/<id>/accept`; la pipa demo contesta sola a los 20 s → `provider_response: "accepted"`. Luego el cliente firma (`status: accepted`, arranca el plazo de pago) y paga.
+- La pipa rechaza con `POST /api/provider/orders/<id>/reject` → `status: cancelled`, `cancel_reason: provider_rejected`, `provider_response: "rejected"`, `can_search_another: true`.
+- `POST /api/orders/<id>/search-another` (organizador): clona la solicitud (ubicación, litros, agua, horario, plazo y precio) como oferta abierta a todas las pipas y devuelve la nueva orden (201). Válido con pedido rechazado o aún sin respuesta.
+
 - Al quedar **pagada completa**: si `delivery_mode = scheduled` y `scheduled_at < ahora + 30 min` pasa a `asap` (`scheduled_at = null`) y la pipa sale.
   `funded_at` guarda el momento del pago completo.
 - Compatibilidad: `scheduled_at` en `POST /api/orders`, `/direct` y `/bid` se sigue aceptando (futuro; si no, `400 invalid_scheduled_at`) y deja `delivery_mode = "scheduled"`.

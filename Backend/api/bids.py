@@ -10,8 +10,8 @@ from core.db import get_conn
 from core.errors import ApiError
 from core.utils import money
 from repositories.orders_repo import get_my_member, get_order, lock_order
-from services import bid_service, contract_service, funding_service
-from services.fleet_service import parse_water_filter
+from services import bid_service, contract_service, funding_service, retry_service
+from services.fleet_service import parse_scheduled, parse_water_filter
 from services import fleet_logic as fleet
 from services.order_view import serialize_order
 
@@ -48,12 +48,7 @@ def create_bid():
     elif isinstance(provider_id, bool) or not isinstance(provider_id, int) or provider_id <= 0:
         raise ApiError(400, "invalid_provider_id", "provider_id debe ser un entero positivo")
     t = fleet.now()
-    sched_ts = None
-    if body.get("scheduled_at") not in (None, ""):
-        sched_ts = fleet.parse_iso(body["scheduled_at"])
-        if sched_ts is None or sched_ts <= t:
-            raise ApiError(400, "invalid_scheduled_at",
-                           "scheduled_at debe ser una fecha futura (ISO-8601): elige una hora que aún no pase")
+    sched_ts = parse_scheduled(body.get("scheduled_at"), t)   # None = lo antes posible; 400 si pasó o < 1 h
     with get_conn() as conn:
         contract_service.require_not_blocked(conn, g.household["id"])
         order_id = bid_service.create_bid_order(conn, g.household["id"], liters, lat, lng, address,
@@ -123,3 +118,18 @@ def open_to_all(order_id):
         bid_service.open_to_all(conn, order, fleet.now())
         out = serialize_order(conn, order_id, g.household["id"])
     return jsonify(out)
+
+
+@bp.post("/api/orders/<int:order_id>/search-another")
+@require_client
+def search_another(order_id):
+    """«Buscar otra pipa»: clona la solicitud (misma ubicación, litros, agua, horario y precio) y la abre a
+    las demás pipas. Solo si la pipa rechazó el pedido o aún no responde. Responde la solicitud nueva."""
+    with get_conn() as conn:
+        order = lock_order(conn, order_id)
+        if order["organizer_id"] != g.household["id"]:
+            raise ApiError(403, "not_organizer", "Solo el organizador puede hacer esto")
+        contract_service.require_not_blocked(conn, g.household["id"])
+        new_id = retry_service.search_another(conn, order, g.household["id"], fleet.now())
+        out = serialize_order(conn, new_id, g.household["id"])
+    return jsonify(out), 201

@@ -5,6 +5,7 @@ API_PIPAS.md; la lógica pura está en services/fleet_logic.py.
 """
 
 import math
+from datetime import datetime
 from decimal import Decimal
 
 from flask import Blueprint, g, jsonify, request
@@ -16,7 +17,7 @@ from core.utils import money, new_invite_code, num
 from repositories.orders_repo import lock_order, touch
 from services import fleet_logic as fleet
 from services import contract_service, funding_service, reputation_service, settlement_service, weather_service
-from services.fleet_service import (SIM_EVIDENCE, check_schedule, active_trips, auto_accept, build_quotes,
+from services.fleet_service import (SIM_EVIDENCE, check_schedule, parse_scheduled, quote_slots, require_free, active_trips, auto_accept, build_quotes,
                                     build_too_small, capacity_error, parse_water_filter,
                                     require_water_match,
                                     dispatch_due, dispatch_order, effective_tier, is_simulated,
@@ -115,15 +116,29 @@ def get_quotes():
     t = fleet.now()
     weather = weather_service.get_weather(lat, lng)
     with get_conn() as conn:
+        # `at` (ISO) = entrega agendada; sin `at` = lo antes posible (ahora). Solo salen las pipas que
+        # pueden a esa hora (en horario y sin otra entrega traslapada). `include_later=1` es el modo
+        # viejo (todas las pipas, también fuera de horario, con next_open_at / open_windows).
+        at_ts = parse_scheduled(request.args.get("at"), t)
         later = request.args.get("include_later", "").lower() in ("1", "true", "yes")
-        quotes = build_quotes(conn, liters, lat, lng, t, weather=weather, water_type=water,
-                              include_later=later)
+        if later:
+            quotes = build_quotes(conn, liters, lat, lng, t, weather=weather, water_type=water,
+                                  include_later=True)
+            slots = {}
+        else:
+            quotes = build_quotes(conn, liters, lat, lng, t, weather=weather, water_type=water,
+                                  at=at_ts if at_ts is not None else t, check_busy=True)
+            slots = quote_slots(conn, liters, lat, lng, t, at_ts, water)
         small = (build_too_small(conn, liters, lat, lng, t, weather=weather, water_type=water)
                  if request.args.get("include_too_small", "").lower() in ("1", "true", "yes") else None)
         own = _own_provider_id(conn)
     quotes = [q for q in quotes if q["provider_id"] != own]
     out = {"server_time": t, "liters": liters, "water_type": water, "origin": {"lat": lat, "lng": lng},
            "weather": weather, "quotes": quotes}
+    if not later:
+        out["at"] = datetime.fromtimestamp(at_ts, fleet.MX_TZ).isoformat() if at_ts is not None else None
+        out["unavailable_count"] = slots["unavailable_count"]
+        out["alternatives"] = slots["alternatives"]
     if small is not None:
         out["too_small"] = [s for s in small if s["provider_id"] != own]
     return jsonify(out)
@@ -148,13 +163,7 @@ def create_direct():
     address = address.strip()[:200] if isinstance(address, str) and address.strip() else None
     funding_hours = funding_service.parse_hours(body.get("funding_hours"))
     t = fleet.now()
-    sched_raw = body.get("scheduled_at")
-    sched_ts = None
-    if sched_raw not in (None, ""):
-        sched_ts = fleet.parse_iso(sched_raw)
-        if sched_ts is None or sched_ts <= t:
-            raise ApiError(400, "invalid_scheduled_at",
-                           "scheduled_at debe ser una fecha futura (ISO-8601): elige una hora que aún no pase")
+    sched_ts = parse_scheduled(body.get("scheduled_at"), t)   # None = lo antes posible
     budget = body.get("max_budget")
     if budget not in (None, ""):
         try:
@@ -172,14 +181,17 @@ def create_direct():
             raise ApiError(403, "own_provider", "No puedes pedirle agua a tu propia pipa")
         quotes = build_quotes(conn, liters, lat, lng, t, only_provider=provider_id, include_later=True)
         if quotes:
-            prov_row = conn.execute("SELECT name, work_days, work_hours FROM providers WHERE id = %s",
-                                    (provider_id,)).fetchone()
+            prov_row = conn.execute("SELECT * FROM providers WHERE id = %s", (provider_id,)).fetchone()
+            require_water_match(water, prov_row)
             if sched_ts is not None:
-                check_schedule(prov_row, sched_ts, t)       # futura, <= 7 días y dentro de su horario
+                # futura (>= 1 h), <= 7 días, dentro de su horario y sin traslapar otra entrega
+                check_schedule(prov_row, sched_ts, t, conn)
             elif not quotes[0]["open_now"]:
                 raise ApiError(409, "provider_unavailable",
                                f"{prov_row['name']} está fuera de horario. Elige para cuándo la quieres.",
                                {"details": {"next_open_at": quotes[0]["next_open_at"]}})
+            else:
+                require_free(conn, provider_id, t, t)       # lo antes posible: que no esté ocupada
         if not quotes:
             exists = conn.execute(
                 "SELECT name, capacity_l, active FROM providers WHERE id = %s", (provider_id,)
@@ -202,14 +214,14 @@ def create_direct():
                 f"""INSERT INTO orders (organizer_id, raw_text, liters_total, zone, time_window,
                                        max_budget, status, provider_id, version, total_price,
                                        invite_code, lat, lng, address, scheduled_at, mode, water_type,
-                                       funding_hours, delivery_mode)
+                                       funding_hours, delivery_mode, created_at)
                    VALUES (%s, %s, %s, %s, %s, %s, 'offered', %s, 1, %s, %s, %s, %s, %s,
-                           {sched_sql}, 'direct', %s, %s, %s)
+                           {sched_sql}, 'direct', %s, %s, %s, to_timestamp(%s))
                    ON CONFLICT (invite_code) DO NOTHING RETURNING id""",
                 (g.household["id"], f"Pedido directo a {prov['name']}", liters, prov["zone"],
                  _window_text(sched_ts), budget if budget is not None else total, provider_id,
                  total, new_invite_code(), lat, lng, address, sched_ts, water,
-                 funding_hours, "scheduled" if sched_ts is not None else "asap"),
+                 funding_hours, "scheduled" if sched_ts is not None else "asap", t),
             ).fetchone()
             if row:
                 order_id = row["id"]
@@ -233,7 +245,6 @@ def create_direct():
 def _window_text(sched_ts):
     if sched_ts is None:
         return "lo antes posible"
-    from datetime import datetime
     return datetime.fromtimestamp(sched_ts, fleet.MX_TZ).strftime("%d/%m %H:%M")
 
 

@@ -159,13 +159,9 @@ export function reportOrder(
   return request<ReportResponse>(`/api/orders/${orderId}/report`, { method: 'POST', body: input })
 }
 
-/** Solo el organizador: cuándo quiere la pipa (en cuanto se complete el pago o programada). */
-export function setOrderSchedule(
-  request: Request,
-  orderId: string,
-  input: { mode: 'asap' } | { mode: 'scheduled'; scheduled_at: string },
-) {
-  return request<Order>(`/api/orders/${orderId}/schedule`, { method: 'PUT', body: input })
+/** Solo el organizador: reutiliza el pedido rechazado (o sin respuesta) y lo abre a las demás pipas. Responde la solicitud nueva. */
+export function searchAnotherPipa(request: Request, orderId: string) {
+  return request<Order>(`/api/orders/${orderId}/search-another`, { method: 'POST' })
 }
 
 /** Solo el organizador, una vez: 24 h más para juntar el pago. */
@@ -175,10 +171,11 @@ export function extendFunding(request: Request, orderId: string) {
 
 const FUNDING_ERRORS: Record<string, string> = {
   not_organizer: 'Solo quien organiza el pedido puede hacer esto.',
-  already_dispatched: 'La pipa ya salió: ya no se puede cambiar el horario.',
-  invalid_scheduled_at: 'Elige una fecha y hora de 1 hora a 7 días a partir de ahora.',
-  invalid_mode: 'Elige "En cuanto se complete el pago" o "Programar".',
-  order_not_schedulable: 'Todavía no se puede elegir el horario de este pedido.',
+  provider_not_accepted: 'La pipa todavía no acepta tu pedido. Te avisamos en cuanto responda.',
+  schedule_locked: 'La entrega se elige al pedir la pipa y ya no se puede cambiar.',
+  already_retried: 'Ya buscaste otra pipa con este pedido: revisa tus pedidos.',
+  cannot_search_another: 'Solo se puede buscar otra pipa cuando la pipa rechazó el pedido o aún no responde.',
+  schedule_passed: 'La hora que habías elegido ya pasó. Pide de nuevo y elige otra hora.',
   already_extended: 'El plazo ya se extendió una vez; no se puede extender de nuevo.',
   order_not_pending_funding: 'Este pedido ya no está esperando pagos.',
   invalid_funding_hours: 'Elige un plazo de 6, 12, 24 o 48 horas.',

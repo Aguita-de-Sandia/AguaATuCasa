@@ -263,7 +263,14 @@ export interface Order {
   funded_at?: string | null
   contract_status?: ContractStatus | null
   cancel_reason?: string | null
+  /** Respuesta de la pipa al pedido: esperando, aceptó o rechazó (null: aún no hay pipa). */
+  provider_response?: ProviderResponse | null
+  provider_name?: string | null
+  /** Rechazado por la pipa y todavía se puede «Buscar otra pipa». */
+  can_search_another?: boolean
 }
+
+export type ProviderResponse = 'pending' | 'accepted' | 'rejected'
 
 export type ContractStatus = 'pendiente_firma' | 'firmado_pendiente_pago' | 'vigente' | 'cancelado'
 
@@ -534,6 +541,12 @@ export interface QuotesResponse {
   origin: { lat: number; lng: number }
   quotes: Quote[]
   too_small?: TooSmallQuote[]
+  /** ISO (CDMX) de la hora pedida; null = lo antes posible. */
+  at?: string | null
+  /** Pipas cercanas que no pueden a esa hora (cerradas u ocupadas). */
+  unavailable_count?: number
+  /** Horarios cercanos con pipas libres; at null = lo antes posible. */
+  alternatives?: { at: string | null; count: number }[]
 }
 
 export type TrackingPhase = 'esperando_fondeo' | 'programada' | 'en_camino' | 'llego' | 'entregada'

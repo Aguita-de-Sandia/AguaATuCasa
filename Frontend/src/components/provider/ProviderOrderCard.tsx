@@ -11,7 +11,7 @@ const ORDER_STATUS: Record<OrderStatus, { label: string; tone: Tone }> = {
   confirmed: { label: 'Por ofertar', tone: 'slate' },
   negotiating: { label: 'Negociando', tone: 'amber' },
   no_offer: { label: 'Sin oferta', tone: 'slate' },
-  offer_ready: { label: 'Oferta lista', tone: 'sky' },
+  offer_ready: { label: 'Por aceptar', tone: 'sky' },
   funding: { label: 'Fondeando', tone: 'amber' },
   funded: { label: 'Fondeado', tone: 'emerald' },
   delivering: { label: 'En entrega', tone: 'sky' },
@@ -32,11 +32,12 @@ interface Props {
   contract?: ContractInfo
   busy: boolean
   onAccept: () => void
+  onReject: () => void
   onCancel: () => void
   onRefundDone: (memberId: string | number) => void
 }
 
-export function ProviderOrderCard({ order, contract, busy, onAccept, onCancel, onRefundDone }: Props) {
+export function ProviderOrderCard({ order, contract, busy, onAccept, onReject, onCancel, onRefundDone }: Props) {
   const pct =
     order.funding.total > 0
       ? Math.min(100, Math.round((order.funding.confirmed / order.funding.total) * 100))
@@ -45,6 +46,7 @@ export function ProviderOrderCard({ order, contract, busy, onAccept, onCancel, o
   const folio = contract?.contract?.folio ?? order.contract_folio ?? null
   const signed = contract?.signed ?? order.contract_signed ?? false
   const canCancel = signed && (contract?.phase === 'firmado' || contract?.phase === 'en_camino') && order.status !== 'cancelled'
+  const canReject = order.status === 'offer_ready' && !signed
   const refunds = refundsOf(order)
   const pending = refunds.filter((r) => r.refund_status === 'pendiente')
 
@@ -80,7 +82,7 @@ export function ProviderOrderCard({ order, contract, busy, onAccept, onCancel, o
 
       {order.cancellation && (
         <p className="rounded-lg bg-error/10 px-3 py-1.5 text-xs font-semibold text-error">
-          Cancelado por {order.cancellation.by === 'provider' ? 'ti' : 'el cliente'}
+          {order.cancellation.by === 'provider' && order.cancellation.phase === 'sin_contrato' ? 'Rechazado por ti' : `Cancelado por ${order.cancellation.by === 'provider' ? 'ti' : 'el cliente'}`}
           {order.cancellation.penalty > 0 ? ` · amonestación ${mxn(order.cancellation.penalty)}` : ''}
         </p>
       )}
@@ -115,6 +117,17 @@ export function ProviderOrderCard({ order, contract, busy, onAccept, onCancel, o
       )}
 
       <div className="flex flex-wrap items-center gap-2 border-t border-line pt-2.5">
+        {canReject && (
+          <button
+            type="button"
+            disabled={busy}
+            onClick={onReject}
+            className="inline-flex items-center gap-1.5 rounded-xl border border-error/40 bg-surface-raised px-3.5 py-2 text-xs font-bold text-error hover:bg-error/10 disabled:opacity-50"
+          >
+            <Ban className="h-4 w-4" aria-hidden />
+            Rechazar
+          </button>
+        )}
         {order.status !== 'cancelled' && (
           <button
             type="button"
@@ -123,7 +136,7 @@ export function ProviderOrderCard({ order, contract, busy, onAccept, onCancel, o
             className="inline-flex items-center gap-1.5 rounded-xl bg-aceptado px-3.5 py-2 text-xs font-bold text-white hover:bg-aceptado/90 disabled:opacity-50"
           >
             <CheckCircle2 className="h-4 w-4" aria-hidden />
-            {order.provider_accepted ? `Aceptado v${order.version}` : 'Aceptar pedido'}
+            {order.provider_accepted ? 'Aceptado: esperando la firma del cliente' : 'Aceptar pedido'}
           </button>
         )}
         {order.status !== 'cancelled' && (

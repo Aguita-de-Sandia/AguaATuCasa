@@ -106,6 +106,9 @@ interface BOrder {
   funded_at?: string | null
   contract_status?: ContractStatus | null
   cancel_reason?: string | null
+  provider_response?: 'pending' | 'accepted' | 'rejected' | null
+  provider_name?: string | null
+  can_search_another?: boolean
 }
 
 interface BSettlementRow {
@@ -346,6 +349,9 @@ export function mapOrder(o: BOrder, me: UserProfile | null): Order {
     funded_at: o.funded_at ?? null,
     contract_status: o.contract_status ?? null,
     cancel_reason: o.cancel_reason ?? null,
+    provider_response: o.provider_response ?? null,
+    provider_name: o.provider_name ?? null,
+    can_search_another: Boolean(o.can_search_another),
   }
 }
 
@@ -481,12 +487,13 @@ export async function backendApi<T>(
     return asOrder('order' in r ? r.order : r)
   }
 
-  // Cuándo la quiere (solo organizador) y extender el plazo para juntar el pago: devuelven el pedido.
-  if (method === 'PUT' && /^\/api\/orders\/[^/]+\/schedule$/.test(path)) {
-    const r = await raw<BOrder | { order: BOrder }>(ctx, 'PUT', path, clean({ mode: body.mode, scheduled_at: body.scheduled_at }))
+  // «Buscar otra pipa»: clona la solicitud rechazada (o sin respuesta) y la abre a las demás pipas.
+  if (method === 'POST' && /^\/api\/orders\/[^/]+\/search-another$/.test(path)) {
+    const r = await raw<BOrder | { order: BOrder }>(ctx, 'POST', path, {})
     return asOrder('order' in r ? r.order : r)
   }
 
+  // Extender el plazo para juntar el pago: devuelve el pedido.
   if (method === 'POST' && /^\/api\/orders\/[^/]+\/funding\/extend$/.test(path)) {
     const r = await raw<BOrder | { order: BOrder }>(ctx, 'POST', path, {})
     return asOrder('order' in r ? r.order : r)

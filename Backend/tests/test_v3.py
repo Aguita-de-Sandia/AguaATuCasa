@@ -446,7 +446,8 @@ def test_provider_cancel_without_contract_is_free(client, clock):
     r = client.post(f"/api/provider/orders/{o['id']}/cancel", json={"reason": "no me da tiempo"}, headers=BETO)
     assert r.status_code == 200, r.get_json()
     j = r.get_json()
-    assert j["order"]["status"] == "no_offer" and j["order"]["cancellation"] is None
+    assert j["order"]["status"] == "cancelled" and j["order"]["cancel_reason"] == "provider_rejected"
+    assert j["order"]["cancellation"]["reason"] == "no me da tiempo"
     assert j["cancellation"]["by"] == "provider" and j["cancellation"]["phase"] == "sin_contrato"
     assert j["cancellation"]["penalty"] == 0
     assert _sql("SELECT strikes FROM providers WHERE clerk_user_id = 'demo_beto'")[0][0] == 0

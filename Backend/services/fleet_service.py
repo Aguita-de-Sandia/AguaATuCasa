@@ -235,9 +235,67 @@ def availability(p, view, t) -> dict:
 SCHED_MAX_S = 7 * 86400   # una entrega agendada se pide con máximo 7 días de anticipación
 
 
-def check_schedule(prov, sched_ts, t) -> None:
+SCHED_MIN_S = 3600        # y con al menos 1 hora de anticipación
+BOOKING_S = 2 * 3600      # ventana de una entrega: 2 h desde la hora agendada (o desde que sale, si es
+                          # "lo antes posible"): trayecto + descarga + regreso. Dos entregas de la misma
+                          # pipa no pueden traslaparse (ventanas [inicio, inicio + BOOKING_S)).
+BOOKING_STATUSES = ("offered", "accepted", "funded")   # pedidos con la pipa ya asignada y sin entregar
+
+
+def parse_scheduled(raw, t):
+    """`scheduled_at` / `at` del cliente -> timestamp, o None si viene vacío (= lo antes posible).
+    400 invalid_scheduled_at si no es ISO, ya pasó o falta menos de 1 hora."""
+    if raw in (None, ""):
+        return None
+    ts = fleet.parse_iso(raw)
+    if ts is None or ts < t + SCHED_MIN_S:
+        raise ApiError(400, "invalid_scheduled_at",
+                       "La hora de entrega debe ser dentro de al menos 1 hora a partir de ahora: elige una hora que aún no pase")
+    return ts
+
+
+def load_bookings(conn, t, provider_ids=None) -> dict:
+    """provider_id -> [(inicio, fin, order_id)] de las entregas que aún no terminan a la hora t.
+    Cuentan los pedidos activos de la pipa (offered/accepted/funded) y las ofertas dirigidas a ella
+    que esperan su respuesta (draft con target_provider_id). Inicio = hora agendada, o cuándo salió
+    la pipa, o cuándo se creó el pedido."""
+    rows = conn.execute(
+        """SELECT id, COALESCE(provider_id, target_provider_id) AS pid,
+                  EXTRACT(EPOCH FROM COALESCE(scheduled_at, dispatched_at, created_at)) AS start_ts
+             FROM orders
+            WHERE (status = ANY(%s) AND provider_id IS NOT NULL)
+               OR (status = 'draft' AND provider_id IS NULL AND target_provider_id IS NOT NULL)""",
+        (list(BOOKING_STATUSES),),
+    ).fetchall()
+    out = {}
+    for r in rows:
+        if provider_ids is not None and r["pid"] not in provider_ids:
+            continue
+        s0 = float(r["start_ts"])
+        if s0 + BOOKING_S <= t:
+            continue
+        out.setdefault(r["pid"], []).append((s0, s0 + BOOKING_S, r["id"]))
+    return out
+
+
+def overlaps(bookings_of_provider, start, exclude_order_id=None) -> bool:
+    """¿La ventana [start, start + BOOKING_S) se traslapa con alguna entrega de la pipa?"""
+    end = start + BOOKING_S
+    return any(a < end and start < b for a, b, oid in (bookings_of_provider or [])
+               if oid != exclude_order_id)
+
+
+def require_free(conn, provider_id, start, t, exclude_order_id=None) -> None:
+    """409 provider_busy si la pipa ya tiene una entrega que se traslapa con la hora `start`."""
+    if overlaps(load_bookings(conn, t, {provider_id}).get(provider_id), start, exclude_order_id):
+        raise ApiError(409, "provider_busy",
+                       "La pipa ya tiene una entrega a esa hora; elige otro horario.")
+
+
+def check_schedule(prov, sched_ts, t, conn=None, exclude_order_id=None) -> None:
     """Valida la hora que el cliente propone para una entrega agendada con `prov` (fila de providers):
-    futura, dentro de los próximos 7 días y dentro de los días y horas en que trabaja la pipa.
+    futura, dentro de los próximos 7 días, dentro de los días y horas en que trabaja la pipa y, si se
+    pasa `conn`, sin traslapar otra entrega de la pipa (409 provider_busy).
     409 con un mensaje claro si no; devuelve None si todo está bien."""
     if sched_ts <= t:
         raise ApiError(409, "scheduled_in_past", "Esa hora ya pasó. Elige una hora futura para la entrega.")
@@ -249,6 +307,8 @@ def check_schedule(prov, sched_ts, t) -> None:
         raise ApiError(409, "provider_unavailable",
                        f"{prov['name']} no atiende a esa hora. Elige un día y hora dentro de su horario.",
                        {"details": {"next_open_at": nxt_iso}})
+    if conn is not None and prov.get("id") is not None:
+        require_free(conn, prov["id"], sched_ts, t, exclude_order_id)
 
 
 QUOTE_RANGE_KM = 60.0   # solo se cotizan pipas a esta distancia o menos del punto de entrega (el país es grande)
@@ -260,9 +320,12 @@ def in_range(view, lat, lng) -> bool:
 
 
 def build_quotes(conn, liters, lat, lng, t, only_provider=None, weather=None, water_type=None,
-                 include_later=False) -> list:
+                 include_later=False, at=None, check_busy=False) -> list:
     """Cotizaciones por tarifa. Con include_later=True también salen las pipas fuera de horario,
-    con `open_now`, `available_today` y `next_open_at` (por defecto se omiten, como siempre)."""
+    con `open_now`, `available_today` y `next_open_at` (por defecto se omiten, como siempre).
+
+    Con `at` (timestamp de la entrega) solo salen las pipas en horario a esa hora y, con
+    check_busy=True, sin otra entrega que se traslape. `at=t` es "lo antes posible"."""
     if weather is None:
         weather = weather_service.get_weather(lat, lng)
     providers = conn.execute(
@@ -270,6 +333,7 @@ def build_quotes(conn, liters, lat, lng, t, only_provider=None, weather=None, wa
     ).fetchall()
     trips = active_trips(conn)
     suspended = settlement_service.suspended_ids(conn, t)   # adeudo vencido con la plataforma
+    booked = load_bookings(conn, t) if (at is not None and check_busy) else {}
     out = []
     for p in providers:
         if only_provider is not None and p["id"] != only_provider:
@@ -281,8 +345,13 @@ def build_quotes(conn, liters, lat, lng, t, only_provider=None, weather=None, wa
         v = provider_view(p, trips.get(p["id"]), t)
         if not in_range(v, lat, lng):
             continue
+        if at is not None:
+            if not fleet.is_open(p["work_days"], p["work_hours"], at):
+                continue
+            if check_busy and overlaps(booked.get(p["id"]), at):
+                continue
         av = availability(p, v, t)
-        if v["status"] == "fuera_de_horario" and not (include_later and av["next_open_at"]):
+        if at is None and v["status"] == "fuera_de_horario" and not (include_later and av["next_open_at"]):
             continue
         item = {**quote_for(p, v, liters, lat, lng, weather), **av}
         if include_later:
@@ -296,6 +365,55 @@ def build_quotes(conn, liters, lat, lng, t, only_provider=None, weather=None, wa
     for q in out:
         q.pop("_total")
     return out
+
+
+ALT_MAX = 4   # cuántos horarios alternativos se sugieren
+
+
+def quote_slots(conn, liters, lat, lng, t, at, water_type=None) -> dict:
+    """Para el filtro de horario de /api/quotes: cuántas pipas cercanas (agua, capacidad, rango, sin
+    castigo) NO pueden a la hora `at` (None = lo antes posible) y los horarios cercanos con más
+    opciones: [{"at": ISO | None, "count": n}] (None = lo antes posible). Primero "lo antes posible"
+    (si alguien puede ahora), luego, por cada uno de los próximos días, la primera hora (de 30 min,
+    desde dentro de 1 h) con al menos una pipa libre."""
+    providers = conn.execute(
+        "SELECT * FROM providers WHERE active AND onboarding_completed_at IS NOT NULL AND capacity_l >= %s ORDER BY id",
+        (liters,)).fetchall()
+    trips = active_trips(conn)
+    suspended = settlement_service.suspended_ids(conn, t)
+    booked = load_bookings(conn, t)
+    near = []
+    for p in providers:
+        if not fleet.water_ok(water_type, p) or is_excluded(p, t) or p["id"] in suspended:
+            continue
+        if in_range(provider_view(p, trips.get(p["id"]), t), lat, lng):
+            near.append(p)
+
+    def free(p, ts):
+        return fleet.is_open(p["work_days"], p["work_hours"], ts) and not overlaps(booked.get(p["id"]), ts)
+
+    here = t if at is None else at
+    unavailable = sum(1 for p in near if not free(p, here))
+    alts = []
+    if at is not None:
+        n = sum(1 for p in near if free(p, t))
+        if n:
+            alts.append({"at": None, "count": n})
+    step = 1800
+    cur = -(-int(t + SCHED_MIN_S) // step) * step    # primer múltiplo de 30 min >= ahora + 1 h
+    end = t + SCHED_MAX_S
+    seen_days = set()
+    while cur <= end and len(alts) < ALT_MAX:
+        day = datetime.fromtimestamp(cur, fleet.MX_TZ).date()
+        if day not in seen_days and (at is None or abs(cur - at) >= step):
+            n = sum(1 for p in near if free(p, cur))
+            if n:
+                seen_days.add(day)
+                alts.append({"at": datetime.fromtimestamp(cur, fleet.MX_TZ).isoformat(), "count": n})
+        cur += step
+    if at is None:
+        alts = [a for a in alts if a["at"] is not None]
+    return {"unavailable_count": unavailable, "alternatives": alts}
 
 
 def build_too_small(conn, liters, lat, lng, t, weather=None, water_type=None) -> list:

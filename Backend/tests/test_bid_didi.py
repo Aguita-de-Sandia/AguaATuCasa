@@ -108,7 +108,8 @@ def test_targeted_offer_to_simulated_pipa(client, clock):
     b = _get(client, oid)
     assert [x["provider"]["id"] for x in b["bids"]] == [pid] and b["bids"][0]["kind"] == "accept"
     assert b["target_provider_id"] == pid
-    # oferta baja a otra pipa dirigida: rechaza
+    # oferta baja a otra pipa dirigida: rechaza (2 h después: la pipa ya no está apartada por la primera)
+    clock.t += 2 * 3600
     oid2 = _post_bid(client, quote * 0.4, provider_id=pid).get_json()["id"]
     clock.t += 5
     b = _get(client, oid2)

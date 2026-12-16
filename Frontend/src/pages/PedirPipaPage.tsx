@@ -1,5 +1,6 @@
 import {
   ArrowLeft,
+  CalendarClock,
   CheckCircle2,
   ChevronDown,
   ChevronUp,
@@ -7,11 +8,13 @@ import {
   Droplets,
   HandCoins,
   Home,
+  Info,
   Loader2,
   Navigation,
   Route,
   Truck,
   Users,
+  Zap,
 } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
@@ -30,8 +33,7 @@ import { IZTAPALAPA, serverNowS, syncServerClock } from '../fleet/sim'
 import { useFleet } from '../hooks/useFleet'
 import { useAddressSuggestion } from '../hooks/useAddressSuggestion'
 import { useLocate } from '../hooks/useLocate'
-import { mxn, openFromLabel } from '../lib/format'
-import { slotsFor } from '../lib/schedule'
+import { mxn, scheduleLabel } from '../lib/format'
 import {
   composeAddress,
   isAddressValid,
@@ -55,7 +57,7 @@ import type {
 const LITER_CHIPS = [1000, 2500, 5000, 10000]
 const GROUP_CHIPS = [5000, 10000, 15000, 20000]
 const FUNDING_HOURS = [6, 12, 24, 48]
-const STEPS = ['Ubicación', 'Litros', 'Elegir pipa', 'Confirmar']
+const STEPS = ['Ubicación', 'Litros y horario', 'Elegir pipa', 'Confirmar']
 
 function median(nums: number[]): number {
   if (nums.length === 0) return 0
@@ -216,9 +218,12 @@ export function PedirPipaPage() {
   const [minSuggested, setMinSuggested] = useState<number | null>(null)
   const [offering, setOffering] = useState(false)
   const [fundingHours, setFundingHours] = useState<number>(24)
-  // Cuándo la quiere: lo antes posible (pipa abierta) o una hora que el cliente propone dentro del horario de la pipa.
-  const [asap, setAsap] = useState(true)
-  const [schedValue, setSchedValue] = useState<string | null>(null)
+  // Cuándo la quiere (se elige en el paso 2, junto a los litros): null = lo antes posible (hoy), o la hora
+  // programada (ISO). El paso de pipas solo lista las que pueden a ese momento.
+  const [schedAt, setSchedAt] = useState<string | null>(null)
+  const [scheduleStale, setScheduleStale] = useState(false)
+  const [unavailableCount, setUnavailableCount] = useState(0)
+  const [alternatives, setAlternatives] = useState<{ at: string | null; count: number }[]>([])
   const [submitting, setSubmitting] = useState(false)
   const [submitError, setSubmitError] = useState<string | null>(null)
 
@@ -283,15 +288,25 @@ export function PedirPipaPage() {
       if (showSpinner) setLoadingQuotes(true)
       try {
         const res = await request<QuotesResponse>(
-          `/api/quotes?lat=${locLat.toFixed(6)}&lng=${locLng.toFixed(6)}&liters=${Math.max(1, Math.round(totalLiters))}&water_type=${waterType}&include_too_small=1&include_later=1`,
+          `/api/quotes?lat=${locLat.toFixed(6)}&lng=${locLng.toFixed(6)}&liters=${Math.max(1, Math.round(totalLiters))}&water_type=${waterType}&include_too_small=1${schedAt ? `&at=${encodeURIComponent(schedAt)}` : ''}`,
         )
         if (cancelled) return
         syncServerClock(res.server_time)
         setQuotes(res.quotes ?? [])
         setTooSmall(res.too_small ?? [])
+        setUnavailableCount(res.unavailable_count ?? 0)
+        setAlternatives(res.alternatives ?? [])
         setQuotesError(null)
       } catch (err) {
-        if (!cancelled) setQuotesError(err instanceof Error ? err.message : 'No se pudieron cotizar pipas.')
+        if (cancelled) return
+        if (err instanceof ApiError && err.code === 'invalid_scheduled_at') {
+          // La hora elegida ya quedó a menos de 1 h (pasó el tiempo): hay que elegir otra.
+          setSchedAt(null)
+          setScheduleStale(true)
+          setStep((s) => (s >= 2 ? 1 : s))
+        } else {
+          setQuotesError(err instanceof Error ? err.message : 'No se pudieron cotizar pipas.')
+        }
       } finally {
         if (!cancelled) setLoadingQuotes(false)
       }
@@ -303,7 +318,7 @@ export function PedirPipaPage() {
       window.clearTimeout(t)
       window.clearInterval(iv)
     }
-  }, [request, locLat, locLng, totalLiters, waterType])
+  }, [request, locLat, locLng, totalLiters, waterType, schedAt])
 
   useEffect(() => {
     let cancelled = false
@@ -329,7 +344,7 @@ export function PedirPipaPage() {
     let cancelled = false
     const t = window.setTimeout(() => {
       request<QuotesResponse>(
-        `/api/quotes?lat=${locLat.toFixed(6)}&lng=${locLng.toFixed(6)}&liters=${Math.max(1, Math.round(liters))}&water_type=${waterType}&include_later=1`,
+        `/api/quotes?lat=${locLat.toFixed(6)}&lng=${locLng.toFixed(6)}&liters=${Math.max(1, Math.round(liters))}&water_type=${waterType}${schedAt ? `&at=${encodeURIComponent(schedAt)}` : ''}`,
       )
         .then((res) => {
           const q = (res.quotes ?? []).find((x) => x.provider_id === soloProviderId)
@@ -343,13 +358,10 @@ export function PedirPipaPage() {
       cancelled = true
       window.clearTimeout(t)
     }
-  }, [request, shared, soloProviderId, locLat, locLng, liters, totalLiters, waterType])
+  }, [request, shared, soloProviderId, locLat, locLng, liters, totalLiters, waterType, schedAt])
 
-  // Pipas que pueden salir hoy y pipas que solo se pueden agendar para otro día.
-  const todayQuotes = quotes.filter((q) => q.available_today !== false)
-  const laterQuotes = quotes.filter((q) => q.available_today === false)
-  // Los precios de referencia de una oferta abierta solo cuentan pipas abiertas ahora.
-  const openQuotes = quotes.filter((q) => q.open_now !== false)
+  // El servidor ya solo manda las pipas que pueden a la hora elegida: son las de referencia para ofertar.
+  const openQuotes = quotes
   const cheapest = openQuotes.length ? Math.min(...openQuotes.map((q) => q.total)) : 0
   const medianTotal = median(openQuotes.map((q) => q.total))
   const offerValue = Number(offerInput) || 0
@@ -359,15 +371,9 @@ export function PedirPipaPage() {
   const liveChosen = chosen ? (quotes.find((q) => q.provider_id === chosen.provider_id) ?? chosen) : null
   // Con pipa elegida se puede pagar su precio o proponer el mío; sin pipa elegida solo se propone.
   const isOffer = payChoice === 'offer' || liveChosen === null
-  // Pipa que aún no abre: la entrega se agenda dentro de su horario (por defecto, cuando abre) y la oferta solo va a ella.
-  const isLater = Boolean(liveChosen?.next_open_at)
   const nowMs = serverNowS() * 1000
-  const slots = slotsFor(liveChosen, nowMs)
-  const scheduling = isLater || !asap
-  // La hora elegida debe seguir en la lista (las horas pasadas salen al refrescar); si no, la de apertura o la primera libre.
-  const wantMs = schedValue ? Date.parse(schedValue) : liveChosen?.next_open_at ? Date.parse(liveChosen.next_open_at) : NaN
-  const schedSlot = slots.find((x) => Date.parse(x.iso) === wantMs) ?? slots[0]
-  const scheduledAt = liveChosen && scheduling ? (schedSlot?.iso ?? null) : null
+  // null = lo antes posible; así se manda (sin scheduled_at) en pedido directo, oferta a una pipa y oferta a todas.
+  const scheduledAt = schedAt
   const counterOffer = isOffer && liveChosen !== null && offerValue > 0 && offerValue < liveChosen.total
   const sendsBid = isOffer && offerValue > 0 && (liveChosen === null || offerValue < liveChosen.total)
 
@@ -404,8 +410,6 @@ export function PedirPipaPage() {
   function startConfirm(q: Quote, choice: 'listed' | 'offer' = 'listed') {
     setChosen(q)
     setPayChoice(choice)
-    setAsap(!q.next_open_at)
-    setSchedValue(null)
     setOfferTo('one')
     setOfferInput('')
     setOfferError(null)
@@ -577,16 +581,11 @@ export function PedirPipaPage() {
           <Truck className="h-4 w-4 shrink-0" aria-hidden />
           <span className="min-w-0 truncate">
             {sel
-              ? `${sel.next_open_at ? 'Agendar con' : 'Pagar lo que pide'} ${sel.name} · $${mxn(sel.total)}`
+              ? `Pagar lo que pide ${sel.name} · $${mxn(sel.total)}`
               : 'Toca una pipa para elegirla'}
           </span>
         </button>
-        {sel?.next_open_at && (
-          <p className="nota text-ink-muted">
-            {openFromLabel(sel.next_open_at, serverNowS() * 1000)}. En el siguiente paso eliges la hora de entrega.
-          </p>
-        )}
-        <div className={`grid grid-cols-1 gap-2 ${sel && !sel.next_open_at ? 'min-[480px]:grid-cols-2 lg:grid-cols-2' : ''}`}>
+        <div className={`grid grid-cols-1 gap-2 ${sel ? 'min-[480px]:grid-cols-2 lg:grid-cols-2' : ''}`}>
           {sel && (
             <button
               type="button"
@@ -597,22 +596,19 @@ export function PedirPipaPage() {
               <span className="min-w-0 break-words">Ofrecer mi precio a {sel.name}</span>
             </button>
           )}
-          {!sel?.next_open_at && (
-            <button
-              type="button"
-              onClick={startOffer}
-              className="inline-flex min-h-11 items-center justify-center gap-1.5 rounded-xl border border-line-strong bg-surface-raised px-2 py-2 text-center text-xs font-bold leading-tight text-ink-muted hover:bg-surface-sunken"
-            >
-              <HandCoins className="h-4 w-4 shrink-0" aria-hidden />
-              {openQuotes.length > 0 ? 'Ofrecer a todas las cercanas' : 'Proponer mi precio'}
-            </button>
-          )}
+          <button
+            type="button"
+            onClick={startOffer}
+            className="inline-flex min-h-11 items-center justify-center gap-1.5 rounded-xl border border-line-strong bg-surface-raised px-2 py-2 text-center text-xs font-bold leading-tight text-ink-muted hover:bg-surface-sunken"
+          >
+            <HandCoins className="h-4 w-4 shrink-0" aria-hidden />
+            {openQuotes.length > 0 ? 'Ofrecer a todas las cercanas' : 'Proponer mi precio'}
+          </button>
         </div>
       </div>
     )
   } else if (step === 3) {
     const needsPrice = isOffer && !(offerValue > 0)
-    const needsTime = scheduling && liveChosen !== null && !scheduledAt
     footer = (
       <>
         {submitError && (
@@ -620,13 +616,11 @@ export function PedirPipaPage() {
             {submitError}
           </p>
         )}
-        <button type="button" disabled={busy || needsPrice || needsTime} onClick={() => void handleConfirm()} className={PRIMARY}>
+        <button type="button" disabled={busy || needsPrice} onClick={() => void handleConfirm()} className={PRIMARY}>
           {sendsBid ? <HandCoins className="h-4 w-4" aria-hidden /> : <Navigation className="h-4 w-4" aria-hidden />}
           {needsPrice
             ? 'Escribe tu precio'
-            : needsTime
-              ? 'Elige día y hora'
-              : sendsBid
+            : sendsBid
               ? busy
                 ? 'Enviando oferta...'
                 : `Ofertar $${mxn(offerValue)}`
@@ -691,15 +685,15 @@ export function PedirPipaPage() {
                       Carga {q.capacity_l.toLocaleString('es-MX')} L
                     </span>
                   )}
-                  {q.next_open_at ? (
-                    <span className="inline-flex items-center gap-1 rounded-full bg-ambar-50 px-2 py-0.5 text-xs font-bold text-ink ring-1 ring-ambar-500/40">
-                      <Clock className="h-3.5 w-3.5" aria-hidden />
-                      {openFromLabel(q.next_open_at, serverNowS() * 1000)}
+                  {schedAt ? (
+                    <span className="inline-flex items-center gap-1 rounded-full bg-turquesa-100/60 px-2 py-0.5 text-xs font-bold text-ink ring-1 ring-turquesa-600/30">
+                      <CalendarClock className="h-3.5 w-3.5" aria-hidden />
+                      Agendada · {scheduleLabel(schedAt, serverNowS() * 1000)}
                     </span>
                   ) : (
-                    <span className="inline-flex items-center gap-1 text-xs font-semibold text-ink-muted">
-                      <Clock className="h-3.5 w-3.5" aria-hidden />
-                      {q.eta_min} min
+                    <span className="inline-flex items-center gap-1 rounded-full bg-turquesa-100/60 px-2 py-0.5 text-xs font-bold text-ink ring-1 ring-turquesa-600/30">
+                      <Zap className="h-3.5 w-3.5" aria-hidden />
+                      Entrega inmediata · {q.eta_min} min
                     </span>
                   )}
                   <span className="inline-flex items-center gap-1 text-xs text-ink-muted">
@@ -888,6 +882,28 @@ export function PedirPipaPage() {
                     </p>
                   </>
                 )}
+
+                {scheduleStale && (
+                  <p role="alert" className="rounded-xl border border-ambar-500/40 bg-ambar-50 px-3 py-2 text-xs font-semibold text-ink">
+                    La hora que elegiste ya no está disponible (debe ser dentro de al menos 1 hora). Elige otra.
+                  </p>
+                )}
+                <SchedulePicker
+                  value={schedAt}
+                  nowMs={nowMs}
+                  onAsap={() => {
+                    setScheduleStale(false)
+                    setSchedAt(null)
+                    setChosen(null)
+                    setSelectedId(null)
+                  }}
+                  onSchedule={(iso) => {
+                    setScheduleStale(false)
+                    setSchedAt(iso)
+                    setChosen(null)
+                    setSelectedId(null)
+                  }}
+                />
               </>
             )}
 
@@ -906,10 +922,18 @@ export function PedirPipaPage() {
                     onClick={() => setStep(1)}
                     className="inline-flex min-h-11 items-center text-xs font-semibold text-turquesa-700 hover:underline"
                   >
-                    Cambiar litros o tipo de agua
+                    Cambiar litros, tipo de agua u horario
                   </button>
                   <WeatherChip weather={weather ?? undefined} label={weather ? weather.label : undefined} />
                 </div>
+                <p className="flex items-center gap-1.5 rounded-xl bg-surface-sunken px-3 py-2 text-xs font-semibold text-ink">
+                  {schedAt ? (
+                    <CalendarClock className="h-4 w-4 shrink-0 text-turquesa-600" aria-hidden />
+                  ) : (
+                    <Zap className="h-4 w-4 shrink-0 text-turquesa-600" aria-hidden />
+                  )}
+                  {schedAt ? `Entrega agendada: ${scheduleLabel(schedAt, nowMs)}` : 'Entrega: lo antes posible (hoy)'}
+                </p>
 
                 {(
                   <div>
@@ -931,25 +955,45 @@ export function PedirPipaPage() {
                     )}
                     {!loadingQuotes && !quotesError && quotes.length === 0 && (
                       <p className="mt-2 rounded-xl bg-surface-sunken px-3 py-3 text-sm text-ink-muted">
-                        {tooSmall.length > 0
+                        {unavailableCount > 0 && tooSmall.length === 0
+                          ? `Ninguna pipa cercana puede ${schedAt ? 'a esa hora' : 'entregar ahora'}. Prueba otro horario.`
+                          : tooSmall.length > 0
                           ? `Ninguna pipa carga ${totalLiters.toLocaleString('es-MX')} L. La más grande disponible carga ${Math.max(
                               ...tooSmall.map((s) => s.capacity_l),
                             ).toLocaleString('es-MX')} L; pide esa cantidad o menos.`
                           : `Ninguna pipa activa tiene capacidad para ${totalLiters.toLocaleString('es-MX')} L ahora mismo. Prueba con menos litros.`}
                       </p>
                     )}
-                    {laterQuotes.length > 0 && todayQuotes.length > 0 && (
-                      <h3 className="mt-3 etiqueta text-ink-subtle">Pueden entregar hoy ({todayQuotes.length})</h3>
-                    )}
-                    {todayQuotes.length > 0 && quoteList(todayQuotes)}
-                    {laterQuotes.length > 0 && (
-                      <div className="mt-4">
-                        <h3 className="etiqueta text-ink-subtle">Disponibles otro día ({laterQuotes.length})</h3>
-                        <p className="mt-1 nota text-ink-subtle">
-                          Si eliges una de estas pipas, se agenda la entrega para cuando abra, una vez que el pipero
-                          acepte tu pedido al verlo.
+                    {quotes.length > 0 && quoteList(quotes)}
+                    {!loadingQuotes && !quotesError && unavailableCount > 0 && (
+                      <div className="mt-3 space-y-2 rounded-xl bg-ambar-50 px-3 py-2.5 ring-1 ring-ambar-500/40">
+                        <p className="text-xs font-semibold text-ink">
+                          {unavailableCount === 1
+                            ? 'Hay 1 pipa cercana que no puede '
+                            : `Hay ${unavailableCount} pipas cercanas que no pueden `}
+                          {schedAt ? 'a esa hora' : 'entregar ahora'} (fuera de horario o con otra entrega).
                         </p>
-                        {quoteList(laterQuotes)}
+                        {alternatives.length > 0 && (
+                          <div className="flex flex-wrap gap-1.5" aria-label="Otros horarios">
+                            {alternatives.map((a) => (
+                              <button
+                                key={a.at ?? 'asap'}
+                                type="button"
+                                onClick={() => {
+                                  setSchedAt(a.at)
+                                  setChosen(null)
+                                  setSelectedId(null)
+                                }}
+                                className="inline-flex min-h-11 items-center rounded-full bg-surface-raised px-3 py-1 text-xs font-bold text-ink ring-1 ring-line hover:bg-azul-cielo-100"
+                              >
+                                {a.at
+                                  ? scheduleLabel(a.at, serverNowS() * 1000).replace(/^./, (c) => c.toUpperCase())
+                                  : 'Lo antes posible'}{' '}
+                                · {a.count} {a.count === 1 ? 'pipa' : 'pipas'}
+                              </button>
+                            ))}
+                          </div>
+                        )}
                       </div>
                     )}
                     {tooSmall.length > 0 && (
@@ -1089,18 +1133,37 @@ export function PedirPipaPage() {
                   )}
                 </div>
 
-                {liveChosen && (
-                  <SchedulePicker
-                    slots={slots}
-                    value={scheduledAt}
-                    onChange={setSchedValue}
-                    asap={!scheduling}
-                    onAsap={setAsap}
-                    allowAsap={!isLater}
-                    nowMs={nowMs}
-                    providerName={liveChosen.name}
-                  />
-                )}
+                <div className="flex items-start justify-between gap-2 rounded-xl bg-surface-sunken px-3 py-2.5">
+                  <p className="flex min-w-0 items-start gap-1.5 text-xs font-semibold text-ink">
+                    {scheduledAt ? (
+                      <CalendarClock className="mt-0.5 h-4 w-4 shrink-0 text-turquesa-600" aria-hidden />
+                    ) : (
+                      <Zap className="mt-0.5 h-4 w-4 shrink-0 text-turquesa-600" aria-hidden />
+                    )}
+                    <span className="min-w-0 break-words">
+                      {scheduledAt
+                        ? `Entrega agendada: ${scheduleLabel(scheduledAt, nowMs)}`
+                        : 'Entrega: lo antes posible'}
+                    </span>
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => setStep(1)}
+                    className="inline-flex min-h-11 shrink-0 items-center text-xs font-semibold text-turquesa-700 hover:underline"
+                  >
+                    Cambiar
+                  </button>
+                </div>
+
+                <p className="flex items-start gap-2 rounded-xl border border-turquesa-600/30 bg-turquesa-100/60 px-3 py-2 text-xs text-ink">
+                  <Info className="mt-0.5 h-4 w-4 shrink-0 text-turquesa-600" aria-hidden />
+                  <span>
+                    {liveChosen && !(sendsBid && offerTo === 'all')
+                      ? `${liveChosen.name} tiene que aceptar tu pedido; también puede rechazarlo.`
+                      : 'Una pipa tiene que aceptar tu oferta; también pueden rechazarla.'}{' '}
+                    Te avisamos y, si acepta, firmas el contrato y pagas.
+                  </span>
+                </p>
 
                 {shared ? (
                   <fieldset>
@@ -1131,7 +1194,7 @@ export function PedirPipaPage() {
                 ) : (
                   <p className="flex items-start gap-2 rounded-xl bg-surface-sunken px-3 py-2 text-xs text-ink-muted">
                     <Clock className="mt-0.5 h-4 w-4 shrink-0 text-turquesa-600" aria-hidden />
-                    Tendrás 2 horas para pagar cuando la pipa acepte.
+                    Primero la pipa acepta tu pedido; luego firmas el contrato y tienes 2 horas para pagar.
                   </p>
                 )}
 
@@ -1203,7 +1266,7 @@ export function PedirPipaPage() {
                           className="w-full rounded-xl border border-line-strong bg-surface-raised py-2.5 pr-3 pl-7 text-lg font-extrabold"
                         />
                       </div>
-                      {liveChosen && !isLater && (
+                      {liveChosen && (
                         <div className="grid grid-cols-2 gap-2" role="radiogroup" aria-label="¿A quién le mandas tu oferta?">
                           {(
                             [

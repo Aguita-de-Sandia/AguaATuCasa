@@ -527,6 +527,7 @@ def test_patch_my_liters_blocked_after_paying_or_not_editable(client, clock):
     _fund(client, o["id"])
     r = client.patch(f"/api/orders/{o['id']}/members/me", json={"liters": 1000}, headers=LUPITA)
     assert r.status_code == 409 and r.get_json()["error"] in ("contract_locked", "order_not_editable", "already_paid")
+    clock.t += 3 * 3600            # la pipa ya no está apartada por la primera entrega
     o2 = _direct(client)
     client.post(f"/api/orders/{o2['id']}/accept", json={"version": 1, "accept_contract": True}, headers=LUPITA)
     r = client.post(f"/api/orders/{o2['id']}/pay", json={"idempotency_key": "kk1"}, headers=LUPITA)
@@ -650,6 +651,7 @@ def test_admin_endpoints_and_verification(client, clock, monkeypatch):
     assert rp["penalized"] is True and rp["tier"] == "observacion" and rp["strikes"] == 1
     assert rp["penalty_reason"] and rp["reports"] == {"pendiente": 0, "verificado": 1, "descartado": 0}
     assert rp["is_new"] is False and rp["advice"] and isinstance(rp["recent"], list)
+    clock.t += 3 * 3600            # ya terminó la entrega de este pedido: la pipa vuelve a cotizar
     beto = next(q for q in _quotes(client)["quotes"] if q["name"] == "Pipas Don Beto")
     assert beto["penalized"] is True and beto["tier"] == "observacion"
     names = [q["name"] for q in _quotes(client)["quotes"]]
@@ -659,8 +661,10 @@ def test_admin_endpoints_and_verification(client, clock, monkeypatch):
 def test_discarded_or_other_category_does_not_penalize(client, clock, monkeypatch):
     monkeypatch.setenv("ADMIN_TOKEN", "s3cret")
     H = {"X-Admin-Token": "s3cret"}
-    o1, o2 = _direct(client), _direct(client)
+    o1 = _direct(client)
     _fund(client, o1["id"])
+    clock.t += 3 * 3600            # la pipa ya no está apartada por la primera entrega
+    o2 = _direct(client)
     _fund(client, o2["id"], 1)
     r1 = client.post(f"/api/orders/{o1['id']}/report", json={"category": "calidad_agua"}, headers=LUPITA).get_json()["report"]
     r2 = client.post(f"/api/orders/{o2['id']}/report", json={"category": "trato"}, headers=LUPITA).get_json()["report"]

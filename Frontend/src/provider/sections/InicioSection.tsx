@@ -173,7 +173,7 @@ export function InicioSection({ justOnboarded = false }: { justOnboarded?: boole
               <ActionRow
                 icon={CheckCircle2}
                 label="Pedidos por aceptar"
-                detail={toAccept > 0 ? 'Acepta la versión vigente para firmar el contrato' : 'Nada pendiente de aceptar'}
+                detail={toAccept > 0 ? 'Acepta o rechaza; al aceptar, el cliente firma y paga' : 'Nada pendiente de aceptar'}
                 value={toAccept}
                 to="/proveedor/pedidos"
                 urgent={toAccept > 0}

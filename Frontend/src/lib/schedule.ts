@@ -1,8 +1,7 @@
 import { dayChipLabel, mxDayKey, mxHour } from './format'
-import type { Quote } from '../types'
 
 export interface Slot {
-  /** ISO con zona de CDMX. */
+  /** ISO (UTC) del instante. */
   iso: string
   /** AAAA-MM-DD en CDMX. */
   day: string
@@ -11,20 +10,17 @@ export interface Slot {
 }
 
 const STEP_MS = 30 * 60 * 1000
-/** Margen mínimo para que la pipa vea el pedido y pueda aceptarlo. */
-const MIN_LEAD_MS = 30 * 60 * 1000
+/** Anticipación mínima de una entrega agendada (el servidor rechaza lo que cae antes). */
+export const MIN_LEAD_MS = 60 * 60 * 1000
+const HORIZON_MS = 7 * 24 * 60 * 60 * 1000
 
-/** Horas de entrega que se pueden proponer a una pipa: cada 30 min dentro de sus días y horas de trabajo. */
-export function slotsFor(quote: Quote | null | undefined, nowMs: number): Slot[] {
-  if (!quote) return []
+/** Horas que se pueden elegir para programar: cada 30 min, desde dentro de 1 h y hasta 7 días. */
+export function scheduleSlots(nowMs: number): Slot[] {
   const out: Slot[] = []
-  for (const w of quote.open_windows ?? []) {
-    const end = Date.parse(w.end)
-    for (let t = Date.parse(w.start); t < end; t += STEP_MS) {
-      if (t < nowMs + MIN_LEAD_MS) continue
-      const iso = new Date(t).toISOString()
-      out.push({ iso, day: mxDayKey(iso), hour: mxHour(iso) })
-    }
+  const first = Math.ceil((nowMs + MIN_LEAD_MS) / STEP_MS) * STEP_MS
+  for (let t = first; t <= nowMs + HORIZON_MS; t += STEP_MS) {
+    const iso = new Date(t).toISOString()
+    out.push({ iso, day: mxDayKey(iso), hour: mxHour(iso) })
   }
   return out
 }

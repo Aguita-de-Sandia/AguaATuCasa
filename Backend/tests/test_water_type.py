@@ -74,6 +74,7 @@ def test_direct_order_stores_and_checks_water_type(client, clock):
     assert r.status_code == 201 and r.get_json()["water_type"] == "potable"
     r = _direct(client, "Pipas Don Beto", "tratada")
     assert r.status_code == 409 and r.get_json()["error"]["code"] == "water_type_mismatch"
+    clock.t += 3 * 3600                          # la pipa ya no está apartada por el primer pedido
     assert _direct(client, "Pipas Don Beto").get_json()["water_type"] is None
     assert _direct(client, "Pipas Don Beto", "xx").status_code == 400
 
