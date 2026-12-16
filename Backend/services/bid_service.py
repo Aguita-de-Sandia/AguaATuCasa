@@ -13,7 +13,7 @@ from core.utils import money, new_invite_code, num, split
 from services import contract_service
 from services import fleet_logic as fleet
 from services import settlement_service, weather_service
-from services.fleet_service import (active_trips, auto_accept, record_adjustment, build_quotes, capacity_error,
+from services.fleet_service import (active_trips, check_schedule, auto_accept, record_adjustment, build_quotes, capacity_error,
                                     is_excluded,
                                     is_simulated, provider_brief, provider_view, quote_for,
                                     require_water_match)
@@ -98,11 +98,8 @@ def _check_target(conn, household_id, provider_id, liters, water_type, t, sched_
     require_water_match(water_type, p)
     if liters > p["capacity_l"]:
         raise capacity_error(p, liters)
-    if sched_ts is not None and not fleet.is_open(p["work_days"], p["work_hours"], sched_ts):
-        raise ApiError(409, "provider_unavailable", "Esa pipa no atiende a la hora que agendaste",
-                       {"details": {"next_open_at": datetime.fromtimestamp(
-                           fleet.next_open(p["work_days"], p["work_hours"], sched_ts) or sched_ts,
-                           fleet.MX_TZ).isoformat()}})
+    if sched_ts is not None:
+        check_schedule(p, sched_ts, t)
 
 
 # ---------------------------------------------------------------- pipas simuladas
@@ -131,12 +128,13 @@ def _simulated_candidates(conn, order, t):
     momento en que se creó la orden: determinista).
 
     Estricto: abiertas, con capacidad, dentro de horario y a 25 km o menos. Si pasan menos de 3,
-    se completa (hasta SIM_MAX_BIDS) con las más cercanas, hasta 60 km y sin importar el horario:
+    se completa (hasta SIM_MAX_BIDS) con las más cercanas, hasta 60 km y sin importar el horario (con entrega agendada, el horario es el de esa hora):
     en el demo siempre debe haber respuestas. La capacidad nunca se relaja (no hay multiviaje).
     Orden dirigida a una pipa: solo esa pipa, si es simulada."""
     created = order["created_at"].timestamp()
     lat, lng = order_point(order)
     target = order.get("target_provider_id")
+    sched = order["scheduled_at"].timestamp() if order.get("scheduled_at") else None
     suspended = settlement_service.suspended_ids(conn, t)
     if target:
         rows = conn.execute("SELECT * FROM providers WHERE id = %s", (target,)).fetchall()
@@ -154,7 +152,9 @@ def _simulated_candidates(conn, order, t):
         item = (dist, p["id"], p, v)
         if target:
             strict.append(item)
-        elif v["status"] != "fuera_de_horario" and dist <= SIM_RANGE_KM:
+        elif dist <= SIM_RANGE_KM and (
+                fleet.is_open(p["work_days"], p["work_hours"], sched) if sched is not None
+                else v["status"] != "fuera_de_horario"):
             strict.append(item)
         elif dist <= SIM_FALLBACK_KM:
             loose.append(item)
@@ -428,6 +428,10 @@ def place_provider_bid(conn, order, p, total, t) -> dict:
     require_water_match(order["water_type"], p)
     if order["liters_total"] > p["capacity_l"]:
         raise capacity_error(p, order["liters_total"])
+    if order.get("scheduled_at") and not fleet.is_open(p["work_days"], p["work_hours"],
+                                                       order["scheduled_at"].timestamp()):
+        raise ApiError(409, "provider_unavailable",
+                       "Esta entrega está agendada para una hora fuera de tu horario")
     client_offer = money(order["max_budget"])
     total = client_offer if total is None else money(total)
     kind = "accept" if total == client_offer else "counter"

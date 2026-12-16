@@ -52,7 +52,8 @@ def create_bid():
     if body.get("scheduled_at") not in (None, ""):
         sched_ts = fleet.parse_iso(body["scheduled_at"])
         if sched_ts is None or sched_ts <= t:
-            raise ApiError(400, "invalid_scheduled_at", "scheduled_at debe ser una fecha futura (ISO-8601)")
+            raise ApiError(400, "invalid_scheduled_at",
+                           "scheduled_at debe ser una fecha futura (ISO-8601): elige una hora que aún no pase")
     with get_conn() as conn:
         contract_service.require_not_blocked(conn, g.household["id"])
         order_id = bid_service.create_bid_order(conn, g.household["id"], liters, lat, lng, address,

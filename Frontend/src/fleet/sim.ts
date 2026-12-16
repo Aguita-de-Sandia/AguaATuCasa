@@ -92,8 +92,9 @@ export function truckPositionAt(
   truck: Pick<FleetTruck, 'route' | 'period_s' | 'phase' | 'lat' | 'lng' | 'status'>,
   tS: number,
 ): PolylinePoint {
-  // En servicio: el backend ya manda su posición en el viaje; no hay vuelta.
-  if (truck.status === 'en_servicio' || truck.route.length < 2 || !truck.period_s) {
+  // En servicio o fuera de horario: el backend manda la posición fija (viaje o
+  // estacionada); no hay vuelta. Al abrir, el siguiente refresco la pone a circular.
+  if (truck.status === 'en_servicio' || truck.status === 'fuera_de_horario' || truck.route.length < 2 || !truck.period_s) {
     return { lat: truck.lat, lng: truck.lng, heading: 0 }
   }
   const f = (((tS / truck.period_s + truck.phase) % 1) + 1) % 1

@@ -12,6 +12,7 @@ import time
 import unicodedata
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal
+from functools import lru_cache
 
 from core.utils import money, num
 
@@ -294,11 +295,16 @@ def parse_stored_hours(text):
     return (a * 60 + b, c * 60 + d)
 
 
+@lru_cache(maxsize=256)
+def _days_cached(text):
+    return parse_days(text)
+
+
 def is_open(work_days, work_hours, t) -> bool:
     """¿Está dentro de su horario (hora de Ciudad de México)? Sin datos = abierto."""
     dt = datetime.fromtimestamp(t, MX_TZ)
     if work_days:
-        days = parse_days(work_days)
+        days = _days_cached(work_days)
         if days and dt.weekday() not in days:
             return False
     rng = parse_stored_hours(work_hours) if work_hours else None
@@ -328,6 +334,27 @@ def next_open(work_days, work_hours, t, max_days: int = 8):
             if c > t and is_open(work_days, work_hours, c):
                 return c
     return None
+
+
+def open_windows(work_days, work_hours, t, days: int = 7, step_min: int = 30):
+    """Tramos [(inicio, fin)] (epoch) de los próximos `days` días en que la pipa está en horario,
+    en pasos de `step_min` minutos, desde el siguiente múltiplo de `step_min` posterior a t.
+    Con esto el cliente propone una hora de entrega que cae dentro del horario de la pipa."""
+    step = step_min * 60
+    cur = (int(t) // step + 1) * step
+    end = t + days * 86400
+    out, start = [], None
+    while cur <= end:
+        if is_open(work_days, work_hours, cur):
+            if start is None:
+                start = cur
+        elif start is not None:
+            out.append((start, cur))
+            start = None
+        cur += step
+    if start is not None:
+        out.append((start, cur))
+    return out
 
 
 def parse_iso(value):

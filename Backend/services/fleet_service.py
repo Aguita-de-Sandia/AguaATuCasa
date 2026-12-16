@@ -153,6 +153,9 @@ def provider_view(p, trip, t) -> dict:
         status = "fuera_de_horario"
     else:
         status = "disponible"
+    if pos is None and status == "fuera_de_horario":
+        # Pipa cerrada: estacionada en un punto fijo de su ruta (no depende del reloj).
+        pos = fleet.position_at_fraction(route, phase)
     if pos is None:
         pos = fleet.truck_position(route, period, phase, t)
     return {"route": route, "period_s": period, "phase": phase, "tier": tier,
@@ -229,6 +232,25 @@ def availability(p, view, t) -> dict:
             "next_open_at": datetime.fromtimestamp(nxt, fleet.MX_TZ).isoformat()}
 
 
+SCHED_MAX_S = 7 * 86400   # una entrega agendada se pide con máximo 7 días de anticipación
+
+
+def check_schedule(prov, sched_ts, t) -> None:
+    """Valida la hora que el cliente propone para una entrega agendada con `prov` (fila de providers):
+    futura, dentro de los próximos 7 días y dentro de los días y horas en que trabaja la pipa.
+    409 con un mensaje claro si no; devuelve None si todo está bien."""
+    if sched_ts <= t:
+        raise ApiError(409, "scheduled_in_past", "Esa hora ya pasó. Elige una hora futura para la entrega.")
+    if sched_ts > t + SCHED_MAX_S:
+        raise ApiError(409, "scheduled_too_far", "Solo se puede agendar dentro de los próximos 7 días.")
+    if not fleet.is_open(prov["work_days"], prov["work_hours"], sched_ts):
+        nxt = fleet.next_open(prov["work_days"], prov["work_hours"], sched_ts)
+        nxt_iso = datetime.fromtimestamp(nxt, fleet.MX_TZ).isoformat() if nxt else None
+        raise ApiError(409, "provider_unavailable",
+                       f"{prov['name']} no atiende a esa hora. Elige un día y hora dentro de su horario.",
+                       {"details": {"next_open_at": nxt_iso}})
+
+
 def build_quotes(conn, liters, lat, lng, t, only_provider=None, weather=None, water_type=None,
                  include_later=False) -> list:
     """Cotizaciones por tarifa. Con include_later=True también salen las pipas fuera de horario,
@@ -252,7 +274,14 @@ def build_quotes(conn, liters, lat, lng, t, only_provider=None, weather=None, wa
         av = availability(p, v, t)
         if v["status"] == "fuera_de_horario" and not (include_later and av["next_open_at"]):
             continue
-        out.append({**quote_for(p, v, liters, lat, lng, weather), **av})
+        item = {**quote_for(p, v, liters, lat, lng, weather), **av}
+        if include_later:
+            # Tramos de los próximos 7 días en que la pipa trabaja: el cliente propone la hora ahí dentro.
+            item["open_windows"] = [
+                {"start": datetime.fromtimestamp(a, fleet.MX_TZ).isoformat(),
+                 "end": datetime.fromtimestamp(b, fleet.MX_TZ).isoformat()}
+                for a, b in fleet.open_windows(p["work_days"], p["work_hours"], t)]
+        out.append(item)
     out.sort(key=lambda q: (fleet.tier_rank(q["tier"]), q["_total"], q["eta_min"]))
     for q in out:
         q.pop("_total")

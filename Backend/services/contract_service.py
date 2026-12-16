@@ -17,7 +17,7 @@ Solo las cancelaciones con after_payment = true cuentan para el bloqueo y llevan
 """
 
 import json
-from datetime import timedelta
+from datetime import datetime, timedelta
 from decimal import Decimal
 
 from core import config
@@ -172,6 +172,15 @@ def contract_status(conn, order, household_id=None) -> str:
         if m and m["accepted_version"] is not None and m["accepted_version"] == order["version"]:
             return "firmado_pendiente_pago"
     return "pendiente_firma"
+
+
+def _when_text(iso) -> str:
+    """'entrega agendada para el 16/12/2026 a las 09:00 (hora de CDMX)' a partir de un ISO o fecha."""
+    ts = iso.timestamp() if hasattr(iso, "timestamp") else fleet.parse_iso(iso)
+    if ts is None:
+        return str(iso)
+    d = datetime.fromtimestamp(ts, fleet.MX_TZ)
+    return f"entrega agendada para el {d:%d/%m/%Y} a las {d:%H:%M}, hora de CDMX"
 
 
 def is_late(conn, order, now: float) -> bool:
@@ -360,7 +369,7 @@ def terms(conn, order) -> list:
         "financiar el soporte y la verificación de reportes. Antes del pago completo, cancelar no tiene "
         "costo ni strike.",
         "Retraso: si la pipa no llega 60 minutos después de la hora pactada" +
-        (f" ({when})" if when else "") + " o de su tiempo estimado de llegada, puedes cancelar "
+        (f" ({_when_text(when)})" if when else "") + " o de su tiempo estimado de llegada, puedes cancelar "
         "gratis, recibes el 100 % y la amonestación se carga a la pipa.",
         "Reembolsos: como el dinero nunca pasa por la plataforma, los reembolsos los hace "
         "la pipa directamente a cada hogar; quedan registrados como pendientes hasta que la pipa los "

@@ -119,6 +119,18 @@ def test_fleet_endpoint(client, clock):
     assert client.get("/api/fleet").status_code == 401
 
 
+def test_closed_pipa_parks_and_open_pipa_moves(client, clock):
+    def pos(body, name):
+        t = {x["name"]: x for x in body["trucks"]}[name]
+        return (t["lat"], t["lng"])
+
+    a = _fleet(client, clock)
+    clock.t = T0 + 300  # 5 min despues, mismo dia y hora abierta/cerrada
+    b = _fleet(client, clock)
+    assert pos(a, "Pipas Nueva Era") == pos(b, "Pipas Nueva Era")  # cerrada: estacionada
+    assert pos(a, "Pipas Don Beto") != pos(b, "Pipas Don Beto")  # abierta: se mueve
+
+
 def test_quotes_ordering_and_min_total(client, clock):
     r = client.get(f"/api/quotes?lat={IZTA[0]}&lng={IZTA[1]}&liters=2500", headers=LUPITA)
     assert r.status_code == 200, r.get_json()

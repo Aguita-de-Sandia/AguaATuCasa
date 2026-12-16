@@ -511,6 +511,8 @@ export interface Quote {
   available_today?: boolean
   /** ISO (CDMX) de cuando abre; null si ya está abierta. */
   next_open_at?: string | null
+  /** Tramos (ISO, CDMX) de los próximos 7 días en que la pipa trabaja; con include_later. */
+  open_windows?: { start: string; end: string }[]
 }
 
 export interface TooSmallQuote {

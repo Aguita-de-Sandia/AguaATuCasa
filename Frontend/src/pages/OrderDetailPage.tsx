@@ -43,7 +43,7 @@ import { useAppAuth } from '../context/authState'
 import { useOrder } from '../hooks/useOrder'
 import { useMediaQuery } from '../hooks/useMediaQuery'
 import { useTracking } from '../hooks/useTracking'
-import { mxn } from '../lib/format'
+import { mxn, scheduleLabel } from '../lib/format'
 import { WATER_TYPE_HELP, type Order, type Settlement } from '../types'
 
 const STATUS_LABEL: Record<Order['status'], string> = {
@@ -397,6 +397,11 @@ function OrderDetailInner() {
             : phase === 'programada'
               ? 'Pagado al 100%. La pipa está programada.'
               : 'Pagado al 100%. La pipa está por salir.'
+  // Entrega agendada: se muestra la hora acordada, nunca "lo antes posible".
+  const whenText =
+    order.delivery_mode === 'scheduled' && order.scheduled_at
+      ? `Entrega agendada: ${scheduleLabel(order.scheduled_at)}`
+      : order.schedule
   const scheduleNode = hideSchedule ? null : (
     <ScheduleChooser
       order={order}
@@ -993,7 +998,7 @@ function OrderDetailInner() {
             )}
           </div>
           <p className="break-words text-xs text-ink-muted">
-            {order.liters.toLocaleString('es-MX')} L · {order.schedule} · {isBid ? 'Tu oferta' : 'Máximo total'}:{' '}
+            {order.liters.toLocaleString('es-MX')} L · {whenText} · {isBid ? 'Tu oferta' : 'Máximo total'}:{' '}
             <strong>${order.max_budget.toLocaleString('es-MX')} MXN</strong> · Organiza: {order.organizer_name}
           </p>
           {order.total_adjustment && !isCancelled && (

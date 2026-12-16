@@ -14,7 +14,7 @@ from repositories.orders_repo import get_my_member, lock_order, touch
 from services import agent_service as agent
 from services import contract_service, funding_service
 from services import fleet_logic as fleet
-from services.fleet_service import capacity_error, parse_water_filter
+from services.fleet_service import capacity_error, check_schedule, parse_water_filter
 from services.order_service import recalc_liters, reset_to_draft, upsert_member
 from services.order_view import public_name, serialize_order
 
@@ -479,6 +479,11 @@ def set_schedule(order_id):
         elif order["dispatched_at"] is not None:
             raise ApiError(409, "already_dispatched", "La pipa ya salió: la entrega ya no se puede cambiar")
         else:
+            if mode == "scheduled" and order["provider_id"] is not None:
+                prov = conn.execute("SELECT name, work_days, work_hours FROM providers WHERE id = %s",
+                                    (order["provider_id"],)).fetchone()
+                if prov:
+                    check_schedule(prov, ts, now)      # dentro del horario de la pipa elegida
             funding_service.set_schedule(conn, order, mode, ts, now)
             if order["status"] == "funded":
                 from services.fleet_service import maybe_dispatch

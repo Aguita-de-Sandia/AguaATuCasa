@@ -440,6 +440,7 @@ export async function backendApi<T>(
           water_type: body.water_type,
           funding_hours: body.funding_hours,
           max_budget: body.max_budget !== undefined ? Number(body.max_budget) : undefined,
+          scheduled_at: body.scheduled_at,
         }),
       ),
     )
@@ -460,6 +461,7 @@ export async function backendApi<T>(
         water_type: body.water_type,
         funding_hours: body.funding_hours,
         provider_id: body.provider_id !== undefined ? Number(body.provider_id) : undefined,
+        scheduled_at: body.scheduled_at,
       }),
     )
     return asOrder('order' in r ? r.order : r)

@@ -18,6 +18,7 @@ import { useLocation, useNavigate } from 'react-router-dom'
 import { ApiError, createBidOrder, getWeather, updateMyLiters, useApi } from '../api'
 import { ConfirmedLocationCard, LocationFields } from '../components/client/LocationFields'
 import { PenaltyBanner } from '../components/client/PenaltyBanner'
+import { SchedulePicker } from '../components/client/SchedulePicker'
 import { StepIndicator } from '../components/client/StepIndicator'
 import { TaxBreakdown, WeatherChip } from '../components/client/TaxBreakdown'
 import { WaterTypeBadge, WaterTypeSelector } from '../components/client/WaterTypeBadge'
@@ -30,6 +31,7 @@ import { useFleet } from '../hooks/useFleet'
 import { useAddressSuggestion } from '../hooks/useAddressSuggestion'
 import { useLocate } from '../hooks/useLocate'
 import { mxn, openFromLabel } from '../lib/format'
+import { slotsFor } from '../lib/schedule'
 import {
   composeAddress,
   isAddressValid,
@@ -195,6 +197,14 @@ export function PedirPipaPage() {
     }
   }, [loadingQuotes])
   const [selectedId, setSelectedId] = useState<number | null>(null)
+  // Al elegir una pipa (en el mapa o en la lista) su tarjeta se lleva a la vista. Solo cuando cambia la selección.
+  useEffect(() => {
+    if (selectedId === null) return
+    const el = document.getElementById(`pipa-card-${selectedId}`)
+    if (!el) return
+    const calm = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
+    el.scrollIntoView({ block: 'nearest', behavior: calm ? 'auto' : 'smooth' })
+  }, [selectedId])
 
   // Paso 4: confirmar; ¿cuánto quieres pagar? El precio de la pipa o el mío (estilo DiDi)
   const [chosen, setChosen] = useState<Quote | null>(null)
@@ -206,6 +216,9 @@ export function PedirPipaPage() {
   const [minSuggested, setMinSuggested] = useState<number | null>(null)
   const [offering, setOffering] = useState(false)
   const [fundingHours, setFundingHours] = useState<number>(24)
+  // Cuándo la quiere: lo antes posible (pipa abierta) o una hora que el cliente propone dentro del horario de la pipa.
+  const [asap, setAsap] = useState(true)
+  const [schedValue, setSchedValue] = useState<string | null>(null)
   const [submitting, setSubmitting] = useState(false)
   const [submitError, setSubmitError] = useState<string | null>(null)
 
@@ -346,9 +359,15 @@ export function PedirPipaPage() {
   const liveChosen = chosen ? (quotes.find((q) => q.provider_id === chosen.provider_id) ?? chosen) : null
   // Con pipa elegida se puede pagar su precio o proponer el mío; sin pipa elegida solo se propone.
   const isOffer = payChoice === 'offer' || liveChosen === null
-  // Pipa que aún no abre: la entrega se agenda para cuando abra y la oferta solo va a ella.
-  const scheduledAt = liveChosen?.next_open_at ?? null
-  const scheduledLabel = scheduledAt ? openFromLabel(scheduledAt, serverNowS() * 1000) : null
+  // Pipa que aún no abre: la entrega se agenda dentro de su horario (por defecto, cuando abre) y la oferta solo va a ella.
+  const isLater = Boolean(liveChosen?.next_open_at)
+  const nowMs = serverNowS() * 1000
+  const slots = slotsFor(liveChosen, nowMs)
+  const scheduling = isLater || !asap
+  // La hora elegida debe seguir en la lista (las horas pasadas salen al refrescar); si no, la de apertura o la primera libre.
+  const wantMs = schedValue ? Date.parse(schedValue) : liveChosen?.next_open_at ? Date.parse(liveChosen.next_open_at) : NaN
+  const schedSlot = slots.find((x) => Date.parse(x.iso) === wantMs) ?? slots[0]
+  const scheduledAt = liveChosen && scheduling ? (schedSlot?.iso ?? null) : null
   const counterOffer = isOffer && liveChosen !== null && offerValue > 0 && offerValue < liveChosen.total
   const sendsBid = isOffer && offerValue > 0 && (liveChosen === null || offerValue < liveChosen.total)
 
@@ -385,6 +404,8 @@ export function PedirPipaPage() {
   function startConfirm(q: Quote, choice: 'listed' | 'offer' = 'listed') {
     setChosen(q)
     setPayChoice(choice)
+    setAsap(!q.next_open_at)
+    setSchedValue(null)
     setOfferTo('one')
     setOfferInput('')
     setOfferError(null)
@@ -459,7 +480,7 @@ export function PedirPipaPage() {
         water_type: waterType,
         funding_hours: shared ? fundingHours : undefined,
         provider_id: liveChosen && offerTo === 'one' ? liveChosen.provider_id : undefined,
-        scheduled_at: liveChosen && offerTo === 'one' && scheduledAt ? scheduledAt : undefined,
+        scheduled_at: scheduledAt ?? undefined,
       })
       await finish(order)
     } catch (err) {
@@ -562,8 +583,7 @@ export function PedirPipaPage() {
         </button>
         {sel?.next_open_at && (
           <p className="nota text-ink-muted">
-            Entrega agendada: {openFromLabel(sel.next_open_at, serverNowS() * 1000).toLowerCase()}, cuando el pipero
-            acepte.
+            {openFromLabel(sel.next_open_at, serverNowS() * 1000)}. En el siguiente paso eliges la hora de entrega.
           </p>
         )}
         <div className={`grid grid-cols-1 gap-2 ${sel && !sel.next_open_at ? 'min-[480px]:grid-cols-2 lg:grid-cols-2' : ''}`}>
@@ -592,6 +612,7 @@ export function PedirPipaPage() {
     )
   } else if (step === 3) {
     const needsPrice = isOffer && !(offerValue > 0)
+    const needsTime = scheduling && liveChosen !== null && !scheduledAt
     footer = (
       <>
         {submitError && (
@@ -599,11 +620,13 @@ export function PedirPipaPage() {
             {submitError}
           </p>
         )}
-        <button type="button" disabled={busy || needsPrice} onClick={() => void handleConfirm()} className={PRIMARY}>
+        <button type="button" disabled={busy || needsPrice || needsTime} onClick={() => void handleConfirm()} className={PRIMARY}>
           {sendsBid ? <HandCoins className="h-4 w-4" aria-hidden /> : <Navigation className="h-4 w-4" aria-hidden />}
           {needsPrice
             ? 'Escribe tu precio'
-            : sendsBid
+            : needsTime
+              ? 'Elige día y hora'
+              : sendsBid
               ? busy
                 ? 'Enviando oferta...'
                 : `Ofertar $${mxn(offerValue)}`
@@ -625,7 +648,7 @@ export function PedirPipaPage() {
       {list.map((q) => {
         const active = selectedId === q.provider_id
         return (
-          <li key={q.provider_id}>
+          <li key={q.provider_id} id={`pipa-card-${q.provider_id}`}>
             <div
               className={`rounded-2xl border p-3 transition ${
                 active
@@ -1066,11 +1089,17 @@ export function PedirPipaPage() {
                   )}
                 </div>
 
-                {scheduledLabel && (
-                  <p className="flex items-start gap-2 rounded-xl bg-ambar-50 px-3 py-2 text-xs font-semibold text-ink ring-1 ring-ambar-500/40">
-                    <Clock className="mt-0.5 h-4 w-4 shrink-0 text-ambar-500" aria-hidden />
-                    Entrega agendada: {scheduledLabel.toLowerCase()}, cuando el pipero acepte.
-                  </p>
+                {liveChosen && (
+                  <SchedulePicker
+                    slots={slots}
+                    value={scheduledAt}
+                    onChange={setSchedValue}
+                    asap={!scheduling}
+                    onAsap={setAsap}
+                    allowAsap={!isLater}
+                    nowMs={nowMs}
+                    providerName={liveChosen.name}
+                  />
                 )}
 
                 {shared ? (
@@ -1174,7 +1203,7 @@ export function PedirPipaPage() {
                           className="w-full rounded-xl border border-line-strong bg-surface-raised py-2.5 pr-3 pl-7 text-lg font-extrabold"
                         />
                       </div>
-                      {liveChosen && !scheduledAt && (
+                      {liveChosen && !isLater && (
                         <div className="grid grid-cols-2 gap-2" role="radiogroup" aria-label="¿A quién le mandas tu oferta?">
                           {(
                             [
