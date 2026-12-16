@@ -29,7 +29,8 @@ export function StepIndicator({
         ))}
       </div>
     </div>
-    <ol aria-label={label} className="flex items-center gap-1 max-sm:sr-only">
+    <div className="@container max-sm:sr-only">
+    <ol aria-label={label} className="flex min-w-0 items-center gap-1">
       {steps.map((name, i) => {
         const done = i < current
         const active = i === current
@@ -51,18 +52,19 @@ export function StepIndicator({
               {done ? <Check className="h-3.5 w-3.5" aria-hidden /> : i + 1}
             </span>
             <span
-              className={`etiqueta whitespace-nowrap ${active ? 'text-ink' : 'hidden text-ink-subtle xl:inline'}`}
+              className={`etiqueta whitespace-nowrap ${active ? 'text-ink' : 'hidden text-ink-subtle @[34rem]:inline'}`}
             >
               {name}
               <span className="sr-only">{done ? ' (listo)' : active ? ' (paso actual)' : ''}</span>
             </span>
             {i < steps.length - 1 && (
-              <span aria-hidden className={`h-0.5 min-w-4 flex-1 rounded ${done ? 'bg-turquesa-600' : 'bg-line'}`} />
+              <span aria-hidden className={`h-0.5 min-w-3 flex-1 rounded ${done ? 'bg-turquesa-600' : 'bg-line'}`} />
             )}
           </li>
         )
       })}
     </ol>
+    </div>
     </>
   )
 }
