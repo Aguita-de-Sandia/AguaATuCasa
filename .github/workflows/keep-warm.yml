@@ -15,9 +15,11 @@ permissions: {}
 jobs:
   ping:
     runs-on: ubuntu-latest
-    timeout-minutes: 2
+    timeout-minutes: 5
     steps:
       - name: GET /api/health
         run: |
-          curl --silent --show-error --fail --max-time 60 --retry 2 --retry-delay 5 \
+          # Si estaba dormida, Render contesta 502 mientras arranca: se reintenta hasta ~3 min.
+          curl --silent --show-error --fail --max-time 60 \
+            --retry 15 --retry-delay 10 --retry-max-time 180 --retry-all-errors \
             https://agua-en-tu-casa-api.onrender.com/api/health
